@@ -149,8 +149,9 @@ def test_missing_owner_alone_not_high():
 
 
 def test_actual_deadline_still_high():
-    from datetime import date, timedelta
-    result = calculate_case_risk(_case(primary_deadline=date.today() - timedelta(days=1)))
+    from datetime import timedelta
+    from app.clock import berlin_today
+    result = calculate_case_risk(_case(primary_deadline=berlin_today() - timedelta(days=1)))
     assert result.level == 'High'
 
 

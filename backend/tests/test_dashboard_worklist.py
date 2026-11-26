@@ -11,7 +11,8 @@ from app import models, schemas
 from app.auth import get_current_user
 from app.database import get_db
 from app.routes import dashboard
-from app.services.dashboard_worklist import berlin_today, build_worklist, preparation_lead_days, format_calendar_date
+from app.clock import berlin_today
+from app.services.dashboard_worklist import build_worklist, preparation_lead_days, format_calendar_date
 
 
 TODAY = date(2026, 11, 17)

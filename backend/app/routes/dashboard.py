@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 from app import models, schemas
 from app.auth import get_current_user
 from app.database import get_db
+from app.clock import berlin_today
 from app.services.case_access import scope_case_query
-from app.services.dashboard_worklist import berlin_today, build_worklist, preparation_lead_days
+from app.services.dashboard_worklist import build_worklist, preparation_lead_days
 
 router = APIRouter(
     prefix="/dashboard",
@@ -43,7 +44,7 @@ def dashboard_summary(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    today = date.today()
+    today = berlin_today()
     next_seven_days = today + timedelta(days=7)
 
     active_case_filters = (

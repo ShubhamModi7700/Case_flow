@@ -1,14 +1,7 @@
 import os
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 from app import models, schemas
-
-
-def berlin_today(now: datetime | None = None) -> date:
-    return (now or datetime.now(ZoneInfo("Europe/Berlin"))).astimezone(
-        ZoneInfo("Europe/Berlin")
-    ).date()
 
 
 def format_calendar_date(value: date) -> str:

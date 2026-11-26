@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.auth import get_current_user, require_editor
+from app.clock import berlin_today
 from app.database import get_db
 from app.services.case_access import require_case_edit, require_case_view
 
@@ -43,7 +44,7 @@ def get_case_timeline(
 ):
     case = get_case_or_404(case_id, db)
     require_case_view(db, current_user, case_id)
-    now = datetime.now(timezone.utc)
+    today = berlin_today()
     events: list[schemas.TimelineEventResponse] = []
 
     history_entries = (
@@ -91,7 +92,7 @@ def get_case_timeline(
                 description=task.description,
                 person=task.responsible_person,
                 occurred_at=occurred_at,
-                is_future=occurred_at > now and task.status != "Completed",
+                is_future=task.due_date > today and task.status != "Completed",
             ))
 
     milestones = [
@@ -109,7 +110,7 @@ def get_case_timeline(
                 description=description,
                 person=case.responsible_person,
                 occurred_at=occurred_at,
-                is_future=occurred_at > now,
+                is_future=milestone_date > today,
             ))
 
     return sorted(events, key=lambda event: event.occurred_at, reverse=True)

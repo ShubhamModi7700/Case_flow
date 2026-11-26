@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from app import models
+from app.clock import berlin_today
 
 
 DEFAULT_HIGH_FINANCIAL_THRESHOLD = Decimal("50000")
@@ -144,6 +145,7 @@ def build_case_text(
 
 def calculate_case_risk(
     case: models.Case,
+    today: date | None = None,
 ) -> RiskSuggestion:
     """
     Return a transparent, rule-based risk recommendation.
@@ -151,7 +153,7 @@ def calculate_case_risk(
     The recommendation does not automatically replace
     the manually confirmed risk.
     """
-    today = date.today()
+    today = today or berlin_today()
 
     high_reasons: list[str] = []
     medium_reasons: list[str] = []

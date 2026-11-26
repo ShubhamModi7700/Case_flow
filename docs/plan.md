@@ -76,12 +76,12 @@ Sources are shown as "Kaufvertrag, Ziff. 4.2" and "Entwurf, Abs. 3". The applica
 
 ## Code findings that gate the UI work
 
-Four findings sit directly under the first screens and are fixed first. They are separate from the technical audit, whose status is in the section above, and none of the four is fixed yet.
+Four findings sit directly under the first screens and are fixed first. They are separate from the technical audit, whose status is in the section above. The "today" finding is fixed in the backend; the other three are open.
 
 | Finding | Where | Why it gates the UI | Fix |
 | --- | --- | --- | --- |
 | Two separate priority calculations | SQL score in `routes/cases.py` (`list_cases`); Python rules in `services/dashboard_worklist.py` | "3 von 10" on the home page and ranks 01–10 on the case list must be the same order. Today they can differ. | One ranking service at case level, used by both endpoints. It returns rank, Einstufung and the reason for it. |
-| Inconsistent "today" | Worklist uses Europe/Berlin; `list_cases`, `/dashboard/summary` and `services/risk.py` use `date.today()` in server time | Around midnight "Frist morgen" and "überfällig" can differ between two screens. For a deadline tool that is a correctness error. | Use `berlin_today()` everywhere. |
+| Inconsistent "today" | Worklist uses Europe/Berlin; `list_cases`, `/dashboard/summary` and `services/risk.py` use `date.today()` in server time | Around midnight "Frist morgen" and "überfällig" can differ between two screens. For a deadline tool that is a correctness error. | **Backend fixed in code.** `berlin_today()` moved to `app/clock.py` and is used by the case list filters and priority, the dashboard summary, the risk suggestion, the assistant work status (`services/case_work_status.py`) and the timeline "Anstehend" flag (`routes/timeline.py`). Timestamps stay UTC. Tests: `tests/test_berlin_today.py`. **Frontend open:** `CaseList.tsx` (`isOverdue`, uses the UTC date), `TaskList.tsx` (`isTaskOverdue`) and `OverviewTab.tsx` (overdue deadline and tasks) use the browser clock; `TimelineTab.tsx` shows deadlines as midnight UTC, i.e. one day early west of UTC. To be switched to the date the API returns. |
 | Every user sees every case | `services/case_access.py`: `can_view_case` always returns true, `scope_case_query` returns the query unchanged | "Meine Fälle" and "Heute wichtig" need a definition of whose cases are listed. For a law firm pilot, firm-wide read access to all files, documents and AI answers needs an explicit decision. | Decision first (see below), then scope by responsibility or access entry. The access table already exists. |
 | Case tab is not in the URL | `CaseDetail.tsx` keeps the tab in `useState` | All navigation on p. 1–4 depends on links that open a specific case tab. | Route `/cases/:id/:tab`. |
 

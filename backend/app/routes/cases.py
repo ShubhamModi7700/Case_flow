@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.auth import get_current_user, require_editor, require_manager
+from app.clock import berlin_today
 from app.database import get_db
 from app.services.case_access import (
     ensure_responsible_access,
@@ -132,7 +133,7 @@ def list_cases(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    today = date.today()
+    today = berlin_today()
     next_seven_days = today + timedelta(days=7)
 
     query = scope_case_query(db.query(models.Case), current_user)

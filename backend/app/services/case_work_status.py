@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 from app import models, schemas
+from app.clock import berlin_today
 
 
 DECISION_CATEGORIES = {"decision", "entscheidung", "freigabe"}
@@ -24,7 +25,7 @@ def build_case_work_status(
     tasks: list[models.Task],
     today: date | None = None,
 ) -> schemas.AssistantCaseWorkStatus:
-    current_date = today or date.today()
+    current_date = today or berlin_today()
     open_tasks = [task for task in tasks if (task.status or "").strip().casefold() not in {"completed", "done", "erledigt", "abgeschlossen"}]
 
     task_items = [
