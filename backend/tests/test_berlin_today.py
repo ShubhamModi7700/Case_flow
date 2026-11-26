@@ -61,6 +61,7 @@ CLOCK_MODULES = [
     "app.routes.timeline",
     "app.services.risk",
     "app.services.case_work_status",
+    "app.services.case_ranking",
 ]
 
 INSTANTS = {
@@ -178,6 +179,28 @@ def test_case_list_filters_and_priority_use_berlin_today(world):
 
     ranked = client.get("/cases/", params={"sort": "priority"}).json()
     assert _keys(world, ranked) == ["gestern", "aufgabe", "heute", "drei", "sieben"]
+
+
+def test_dashboard_today_and_week_use_berlin_today(world):
+    client = world["client"]
+    ranked = client.get("/cases/", params={"sort": "priority"}).json()
+    home = client.get("/dashboard/today", params={"limit": 5}).json()
+    assert home["today"] == world["berlin"].isoformat()
+    assert home["total_open_cases"] == 5
+    assert _keys(world, home["items"], "case_id") == ["gestern", "aufgabe", "heute", "drei", "sieben"]
+    assert _keys(world, home["items"], "case_id") == _keys(world, ranked)
+    assert [item["classification"] for item in home["items"]] == ["Hoch"] * 4 + ["Mittel"]
+    assert home["items"][2]["classification_reasons"] == ["Frist heute", "Wiedervorlage am "
+        + (world["berlin"] + timedelta(days=1)).strftime("%d.%m.%Y")]
+
+    week = client.get("/dashboard/week").json()
+    assert week["today"] == world["berlin"].isoformat()
+    groups = {group["day"]: _keys(world, group["items"], "case_id") for group in week["groups"]}
+    assert groups == {
+        (world["berlin"] + timedelta(days=1)).isoformat(): ["heute"],  # follow-up tomorrow
+        (world["berlin"] + timedelta(days=3)).isoformat(): ["drei"],
+        (world["berlin"] + timedelta(days=7)).isoformat(): ["sieben"],
+    }
 
 
 def test_dashboard_summary_uses_berlin_today(world):

@@ -2,7 +2,7 @@ from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, case as sql_case, exists, or_
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
 from app import models, schemas
@@ -18,6 +18,7 @@ from app.services.case_access import (
     require_case_view,
     scope_case_query,
 )
+from app.services.case_ranking import RankedCase, load_ranking, ranking_fields
 from app.services.risk import refresh_risk_suggestion
 
 
@@ -41,11 +42,13 @@ def _serialize_case(
     case: models.Case,
     current_user: models.User,
     db: Session,
+    ranking: RankedCase | None = None,
 ) -> schemas.CaseResponse:
     data = {
         column.name: getattr(case, column.name)
         for column in models.Case.__table__.columns
     }
+    data.update(ranking_fields(ranking))
     data["user_can_edit"] = can_edit_case(db, current_user, case.id)
     data["access"] = [
         {
@@ -269,67 +272,13 @@ def list_cases(
             ),
         )
 
-    priority_score = (
-        sql_case(
-            (
-                or_(
-                    case_deadline_overdue,
-                    overdue_task_exists,
-                ),
-                100,
-            ),
-            else_=0,
-        )
-        + sql_case(
-            (
-                models.Case.risk == "High",
-                50,
-            ),
-            else_=0,
-        )
-        + sql_case(
-            (
-                models.Case.status
-                == "Critical",
-                40,
-            ),
-            else_=0,
-        )
-        + sql_case(
-            (
-                or_(
-                    models.Case.next_action.is_(
-                        None,
-                    ),
-                    models.Case.next_action
-                    == "",
-                ),
-                20,
-            ),
-            else_=0,
-        )
-        + sql_case(
-            (
-                or_(
-                    models.Case.responsible_person.is_(
-                        None,
-                    ),
-                    models.Case.responsible_person
-                    == "",
-                ),
-                15,
-            ),
-            else_=0,
-        )
-        + sql_case(
-            (
-                models.Case.risk
-                == "Medium",
-                10,
-            ),
-            else_=0,
-        )
-    )
+    # The same case-level ranking as /dashboard/today and /dashboard/week.
+    # Ranks are global among all visible open cases, so a filtered list shows
+    # the same rank as the home page; closed cases have no rank.
+    ranking = {
+        item.case_id: item
+        for item in load_ranking(db, current_user, today)
+    }
 
     if sort == "caseAsc":
         query = query.order_by(
@@ -353,17 +302,25 @@ def list_cases(
             models.Case.id.asc(),
         )
 
-    else:
-        query = query.order_by(
-            priority_score.desc(),
-            models.Case.primary_deadline
-            .asc()
-            .nullslast(),
-            models.Case.updated_at.desc(),
-            models.Case.id.asc(),
-        )
+    rows = query.all()
 
-    return [_serialize_case(item, current_user, db) for item in query.all()]
+    if sort == "priority":
+        ranked_rows = sorted(
+            (row for row in rows if row.id in ranking),
+            key=lambda row: ranking[row.id].rank,
+        )
+        closed_rows = sorted(
+            (row for row in rows if row.id not in ranking),
+            key=lambda row: row.id,
+        )
+        # Stable second pass: updated_at descending, then id ascending.
+        closed_rows.sort(key=lambda row: row.updated_at, reverse=True)
+        rows = ranked_rows + closed_rows
+
+    return [
+        _serialize_case(item, current_user, db, ranking.get(item.id))
+        for item in rows
+    ]
 
 
 @router.get(

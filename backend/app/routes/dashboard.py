@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,7 @@ from app.auth import get_current_user
 from app.database import get_db
 from app.clock import berlin_today
 from app.services.case_access import scope_case_query
+from app.services.case_ranking import load_ranking, ranked_item_fields, week_groups
 from app.services.dashboard_worklist import build_worklist, preparation_lead_days
 
 router = APIRouter(
@@ -36,6 +37,50 @@ def dashboard_worklist(
     ).all()
     return build_worklist(
         cases=cases, tasks=tasks, today=berlin_today(), lead_days=preparation_lead_days(),
+    )
+
+
+@router.get("/today", response_model=schemas.DashboardToday)
+def dashboard_today(
+    limit: int = Query(default=3, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Heute wichtig: the first ``limit`` cases of the case-level ranking."""
+    today = berlin_today()
+    ranking = load_ranking(db, current_user, today)
+    return schemas.DashboardToday(
+        today=today,
+        total_open_cases=len(ranking),
+        items=[schemas.RankedCaseItem(**ranked_item_fields(item)) for item in ranking[:limit]],
+    )
+
+
+@router.get("/week", response_model=schemas.DashboardWeek)
+def dashboard_week(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Diese Woche: cases with a relevant date in the next seven days, by date."""
+    today = berlin_today()
+    through, groups = week_groups(load_ranking(db, current_user, today), today, days=7)
+    return schemas.DashboardWeek(
+        today=today,
+        through=through,
+        groups=[
+            schemas.DashboardWeekGroup(
+                day=day,
+                items=[
+                    schemas.DashboardWeekItem(
+                        **ranked_item_fields(item),
+                        entry_kind=entry.kind,
+                        entry_step=entry.step,
+                    )
+                    for item, entry in entries
+                ],
+            )
+            for day, entries in groups
+        ],
     )
 
 

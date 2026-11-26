@@ -250,7 +250,22 @@ class CaseUpdate(BaseModel):
         return clean_optional_text(value)
 
 
-class CaseResponse(CaseBase):
+RankingClass = Literal["Hoch", "Mittel", "Im Blick", "Geplant"]
+RankingDateKind = Literal["deadline", "task", "follow_up"]
+
+
+class CaseRankingFields(BaseModel):
+    """Case-level ranking (services/case_ranking.py). Empty for closed cases."""
+
+    rank: int | None = None
+    classification: RankingClass | None = None
+    classification_reasons: list[str] = Field(default_factory=list)
+    next_step: str | None = None
+    next_date: date | None = None
+    next_date_kind: RankingDateKind | None = None
+
+
+class CaseResponse(CaseBase, CaseRankingFields):
     id: int
     is_archived: bool
     access: list[CaseAccessResponse] = Field(default_factory=list)
@@ -384,6 +399,41 @@ class DashboardWorklist(BaseModel):
     today_items: list[DashboardWorkItem]
     next_seven_days_items: list[DashboardWorkItem]
     undated_items: list[DashboardWorkItem] = Field(default_factory=list)
+
+
+class RankedCaseItem(CaseRankingFields):
+    case_id: int
+    title: str
+    company: str | None = None
+    responsible_person: str | None = None
+    rank: int
+    classification: RankingClass
+
+
+class DashboardToday(BaseModel):
+    today: date
+    timezone: str = "Europe/Berlin"
+    total_open_cases: int
+    items: list[RankedCaseItem]
+
+
+class DashboardWeekItem(RankedCaseItem):
+    """next_* describe the case overall; entry_* the date this group is about."""
+
+    entry_kind: RankingDateKind
+    entry_step: str
+
+
+class DashboardWeekGroup(BaseModel):
+    day: date
+    items: list[DashboardWeekItem]
+
+
+class DashboardWeek(BaseModel):
+    today: date
+    through: date
+    timezone: str = "Europe/Berlin"
+    groups: list[DashboardWeekGroup]
 
 
 

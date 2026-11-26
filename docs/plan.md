@@ -36,9 +36,9 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Simulation view (PDF page) | Existing basis in the code | Verdict | Work required |
 | --- | --- | --- | --- |
 | Navigation shell: sidebar, top bar, search field (all pages) | `ApplicationLayout` in `App.tsx` | Adapt | New sidebar entries, top bar, blue design tokens instead of slate. |
-| Heute wichtig (p. 1) | `Dashboard.tsx`, `DashboardWorklist.tsx`, `GET /dashboard/worklist` | Adapt | Today the list mixes task rows and case rows, so one case can appear several times. The simulation shows one row per case, top 3 of N. KPI cards are dropped. |
-| Diese Woche (p. 2) | `next_seven_days_items` from the same endpoint, today a toggle inside the worklist | Adapt | Own route, grouped by date. |
-| Alle Vorgänge (p. 3) | `CaseList.tsx`, `GET /cases?sort=priority` | Adapt | Rank column, "Nächster Schritt / Termin", Einstufung badge. Existing filters and search stay, collapsed. |
+| Heute wichtig (p. 1) | `Dashboard.tsx`, `DashboardWorklist.tsx`, `GET /dashboard/worklist` | Adapt | Today the list mixes task rows and case rows, so one case can appear several times. The simulation shows one row per case, top 3 of N. KPI cards are dropped. Backend ready: `GET /dashboard/today` (top N, default 3, plus the number of open cases). |
+| Diese Woche (p. 2) | `next_seven_days_items` from the same endpoint, today a toggle inside the worklist | Adapt | Own route, grouped by date. Backend ready: `GET /dashboard/week`. |
+| Alle Vorgänge (p. 3) | `CaseList.tsx`, `GET /cases?sort=priority` | Adapt | Rank column, "Nächster Schritt / Termin", Einstufung badge. Existing filters and search stay, collapsed. Backend ready: `/cases` returns `rank`, `classification`, `classification_reasons`, `next_step`, `next_date`, `next_date_kind`. |
 | Case header and seven tabs (p. 4–10) | `CaseDetail.tsx`, `TabButton.tsx` | Adapt | The active tab is local state. It must move into the URL (`/cases/:id/:tab`) so the home page, "Nächste Schritte" and back links can deep-link. |
 | Fallübersicht (p. 4) | `OverviewTab.tsx`: signal cards, latest development, approved summary | Adapt | Re-layout into "Fall auf einen Blick", recommendation card, next steps, four tiles. The data is present. |
 | Sachverhalt & Chronologie (p. 5) | `ChronologyView` and `key_events` from case intelligence, approved management summary | Adapt | Lift out of the assistant into its own tab. The current "Verlauf" tab is an activity log (uploads, edits), not the factual chronology. |
@@ -76,11 +76,11 @@ Sources are shown as "Kaufvertrag, Ziff. 4.2" and "Entwurf, Abs. 3". The applica
 
 ## Code findings that gate the UI work
 
-Four findings sit directly under the first screens and are fixed first. They are separate from the technical audit, whose status is in the section above. The "today" finding is fixed in the backend and the case tab route in the frontend; the other two are open.
+Four findings sit directly under the first screens and are fixed first. They are separate from the technical audit, whose status is in the section above. The "today" finding and the priority calculation are fixed in the backend, and the case tab route in the frontend; the access finding is open.
 
 | Finding | Where | Why it gates the UI | Fix |
 | --- | --- | --- | --- |
-| Two separate priority calculations | SQL score in `routes/cases.py` (`list_cases`); Python rules in `services/dashboard_worklist.py` | "3 von 10" on the home page and ranks 01–10 on the case list must be the same order. Today they can differ. | One ranking service at case level, used by both endpoints. It returns rank, Einstufung and the reason for it. |
+| Two separate priority calculations | SQL score in `routes/cases.py` (`list_cases`); Python rules in `services/dashboard_worklist.py` | "3 von 10" on the home page and ranks 01–10 on the case list must be the same order. Today they can differ. | **Backend fixed in code.** `services/case_ranking.py` ranks at case level (one row per case; open tasks feed into it) and returns rank, Einstufung, reasons, next step and next date. `GET /cases` uses it for `sort=priority` instead of the SQL score; `GET /dashboard/today` and `GET /dashboard/week` are new and use the same ranking. The classification rule is provisional (section below). `/dashboard/worklist` and `/dashboard/summary` are unchanged until the frontend moves. Tests: `tests/test_case_ranking.py`, `tests/test_case_ranking_api.py`, `tests/test_berlin_today.py`. **Frontend open.** |
 | Inconsistent "today" | Worklist uses Europe/Berlin; `list_cases`, `/dashboard/summary` and `services/risk.py` use `date.today()` in server time | Around midnight "Frist morgen" and "überfällig" can differ between two screens. For a deadline tool that is a correctness error. | **Backend fixed in code.** `berlin_today()` moved to `app/clock.py` and is used by the case list filters and priority, the dashboard summary, the risk suggestion, the assistant work status (`services/case_work_status.py`) and the timeline "Anstehend" flag (`routes/timeline.py`). Timestamps stay UTC. Tests: `tests/test_berlin_today.py`. **Frontend open:** `CaseList.tsx` (`isOverdue`, uses the UTC date), `TaskList.tsx` (`isTaskOverdue`) and `OverviewTab.tsx` (overdue deadline and tasks) use the browser clock; `TimelineTab.tsx` shows deadlines as midnight UTC, i.e. one day early west of UTC. To be switched to the date the API returns. |
 | Every user sees every case | `services/case_access.py`: `can_view_case` always returns true, `scope_case_query` returns the query unchanged | "Meine Fälle" and "Heute wichtig" need a definition of whose cases are listed. For a law firm pilot, firm-wide read access to all files, documents and AI answers needs an explicit decision. | Decision first (see below), then scope by responsibility or access entry. The access table already exists. |
 | Case tab is not in the URL | `CaseDetail.tsx` keeps the tab in `useState` | All navigation on p. 1–4 depends on links that open a specific case tab. | **Fixed in code (frontend).** Route `/cases/:id/:tab`; `/cases/:id` opens Übersicht, an unknown tab name redirects to it. URL names: `uebersicht`, `handlungsempfehlung`, `dokumente`, `aufgaben`, `verlauf`, `ki-assistent`, `ki-vorschlaege`, defined only in `components/case-detail/caseTabs.ts`, which also takes former names for redirects when tabs are renamed. Browser back and forward move between tabs. Existing links still open the case without a tab. Tests: `tests/CaseDetailTabs.test.tsx`, `tests/caseTabs.test.tsx`. |
@@ -88,6 +88,76 @@ Four findings sit directly under the first screens and are fixed first. They are
 One further point is independent of the UI and should be done immediately: the project archive contains `backend/.env` with the live database URL, the Supabase service-role key, the OpenAI key, the session secret and seven user passwords. The file is excluded from git but travels with every ZIP of the folder. All of these should be rotated and the seeded passwords changed.
 
 Not gating the first step, but required before the pilot: login has no attempt limiting (`routes/auth.py`), and there is no CI configuration in the archive.
+
+## Provisional ranking rule
+
+The rule that assigns Hoch, Mittel, Im Blick and Geplant is not decided. Until it is, the code uses the rule below. It is derived from the worklist rules (`services/dashboard_worklist.py`) and the former SQL score in `routes/cases.py`. Every threshold and weight sits in one marked block at the top of `services/case_ranking.py`, so the rule can be replaced without touching the endpoints.
+
+A case is ranked on its own fields, its open tasks and its newly uploaded documents. The relevant dates are the main deadline, the follow-up date and the due dates of open tasks. A case gets the highest class with a matching row; the reasons list every matching row, most severe first.
+
+| Einstufung | Condition | Reason shown | Derived from |
+| --- | --- | --- | --- |
+| Hoch | Deadline or task due date in the past | "Frist überfällig seit …", "Aufgabe überfällig seit …" | SQL +100; worklist "overdue" |
+| Hoch | Deadline or task due date within 3 days | "Frist heute", "Frist morgen", "Frist am …", "Aufgabe fällig am …" | Worklist preparation lead of 3 days |
+| Hoch | Status "Critical" | "Kritischer Fallstatus" | SQL +40; worklist "urgent" |
+| Hoch | Risk "High" | "Hohes Fallrisiko" | SQL +50; worklist "urgent" |
+| Mittel | Document uploaded to the case in the last 3 calendar days | "Neuer Eingang (n Dokument/e)" | New; simulation, Südwerk |
+| Mittel | Deadline or task due date in 4 to 7 days | "Frist am …" | Worklist "Frist in den nächsten 7 Tagen" |
+| Mittel | Follow-up date today or earlier | "Wiedervorlage fällig" | Worklist |
+| Mittel | Open task with priority High | "Hohe Aufgabenpriorität" | Worklist "urgent" |
+| Mittel | No responsible person, or no next action | "Verantwortung offen", "Nächste Maßnahme offen" | Worklist; SQL +15 / +20 |
+| Im Blick | Follow-up date in 1 to 7 days | "Wiedervorlage am …" | Worklist "next 7 days" |
+| Geplant | Everything else | "Nächster Termin am …" or "Kein Termin hinterlegt" | — |
+
+Order: class first, then the next relevant date (cases without a date last), then the former SQL score (overdue 100, risk High 50, Critical 40, no next action 20, no owner 15, risk Medium 10), then the case number. The order is therefore always the same for the same data. The next step is the title of the task that sets the next date, otherwise the case's next action, otherwise "Neuen Eingang prüfen" or "Nächste Maßnahme festlegen". AI suggestions do not count.
+
+Three choices in this rule need confirmation: risk High alone makes a case Hoch, a deadline 4 to 7 days out is Mittel rather than Im Blick, and a high-priority task only makes a case Mittel.
+
+What the rule gives for the simulation's example list (18.11.2026), assuming every case has a responsible person and a next action, risk not High and status not Critical:
+
+| Case | Data assumed from the simulation | Rule gives | Simulation shows |
+| --- | --- | --- | --- |
+| Nordwerk | Deadline 19.11. | Hoch, rank 1 | Hoch, rank 1 |
+| Südwerk | No date, document uploaded 18.11. | Mittel, rank 2 | Mittel, rank 2 |
+| Westpark | Follow-up 24.11. | Im Blick, rank 3 | Im Blick, rank 3 |
+| Rheinwerk | Follow-up 25.11. | Im Blick, rank 4 | Im Blick on p. 3, Geplant on p. 2 |
+| Altstadt, Komet, Bergland, Elbtor, Weitblick, Hafenblick | Dates from 26.11. to 07.12. | Geplant, ranks 5 to 10 by date | Geplant, ranks 5 to 10 |
+| Heute wichtig (p. 1) | — | Nordwerk, Südwerk, Westpark; 3 of 10 | Same |
+
+Every row matches except Rheinwerk on p. 2, where the simulation contradicts its own p. 3. Hoch plus Mittel is two cases, which matches "two cases need immediate action". The detail "2 Abweichungen" for Südwerk has no data behind it; the application can only say "Neuer Eingang (1 Dokument)". The test `test_simulation_example_list_pages_1_and_3` checks this table.
+
+**Signal for "new incoming document".** The only signal today is the upload time of a document assigned to the case. It is not reliable:
+
+- It is the upload time, not the date of receipt. Importing old files makes them "new".
+- Nothing records that someone has looked at a document, so a document stays "new" for three days even after it has been read.
+- A document assigned to a case later keeps its upload time. The assignment time exists only in the routing history.
+- Pending AI suggestions exist only after someone clicks "Analysieren", so they cannot serve as the signal either.
+
+A reliable signal needs a "gesehen" or "Neuer Eingang" attribute per document. This is the same attribute the Dokumente tab needs.
+
+**What the worklist shows that the case-level ranking no longer shows:**
+
+- Each open task as its own row with its title, responsible person and due date. Only the task that sets the next date remains visible, as the next step.
+- The responsible person of a task, as distinct from the responsible person of the case.
+- The preparation date ("Vorbereitung ab …") and the separate attention date.
+- The list of cases without a date. These now sit at the end of Geplant, unless a Mittel reason applies.
+- Every case that needs attention today. Heute wichtig shows the top three and the total number of open cases; the rest is on Alle Vorgänge.
+- The setting `DASHBOARD_PREPARATION_LEAD_DAYS`. The ranking has its own 3-day threshold.
+- The labels overdue, urgent and normal.
+
+The ranking also shows something the worklist hides: cases with a distant date and no other reason now appear as Geplant.
+
+**Database queries, measured in `test_query_count_is_constant_for_dashboard_endpoints`:**
+
+| Endpoint | 10 cases | 500 cases |
+| --- | --- | --- |
+| `GET /dashboard/today`, `GET /dashboard/week` | 3 | 3 |
+| `GET /cases?sort=priority`, manager | 14 | 504 |
+| `GET /cases?sort=priority`, other roles | 24 | 1,004 |
+
+The dashboard endpoints use three queries regardless of the number of cases: cases, open tasks, new documents. The case list adds the same three to its filtered query. The part that grows with the number of cases is older: access entries and, for roles other than manager, the edit permission are loaded one case at a time. That can be fixed separately and is not part of this change.
+
+Backend tests: 369 before this change, 431 after.
 
 Tests on 26 November 2026, after the audit fixes: backend 355 passing, frontend 26 passing, frontend type check clean. 18 of the frontend tests cover the current dashboard and will be rewritten with it.
 
@@ -145,7 +215,7 @@ Four decisions are needed by Dec 1, 2026 to hold the phase 1 date; the rest can 
 
 Needed for phase 1:
 
-- [ ] Ranking rule: what makes a case Hoch, Mittel, Im Blick or Geplant, and how a new incoming document ranks against a deadline. One page from Arpad Kiss is enough.
+- [ ] Ranking rule: what makes a case Hoch, Mittel, Im Blick or Geplant, and how a new incoming document ranks against a deadline. One page from Arpad Kiss is enough. A provisional rule is in code (section "Provisional ranking rule"); confirm or correct it.
 - [ ] "Meine Fälle": does a user see all cases of the firm, or only cases they are responsible for or have access to?
 - [ ] "Heute wichtig": always the top three, or every case above a threshold?
 - [ ] Where the five functions without a screen go (table above), or approval of the proposals there.
