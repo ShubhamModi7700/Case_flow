@@ -200,10 +200,13 @@ def test_html_only_email_is_searchable_and_ignores_scripts():
 
 
 def test_plain_text_preferred_over_html_alternative():
+    # Audit 2.1: plain text stays the main body; HTML-only lines are appended once.
     message = EmailMessage()
     message.set_content('Original plain text')
     message.add_alternative('<p>HTML duplicate</p>', subtype='html')
     extracted = extract_eml(message.as_bytes())
-    assert 'Original plain text' in extracted.sections[0].text
-    assert 'HTML duplicate' not in extracted.sections[0].text
+    text = extracted.sections[0].text
+    heading = 'Zusätzlich nur in der HTML-Fassung:'
+    assert text.index('Original plain text') < text.index(heading) < text.index('HTML duplicate')
+    assert text.count('HTML duplicate') == 1
 

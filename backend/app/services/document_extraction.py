@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from email import policy
 from email.parser import BytesParser
@@ -245,6 +246,9 @@ class _EmailHTMLText(HTMLParser):
             self.suppressed += 1
         elif not self.suppressed and tag in {"p", "div", "br", "li", "tr", "h1", "h2", "h3"}:
             self.parts.append("\n")
+        elif not self.suppressed and tag in {"td", "th"}:
+            # Keep adjacent table cells apart ("<td>A</td><td>B</td>" -> "A B").
+            self.parts.append(" ")
 
     def handle_endtag(self, tag):
         if tag in {"script", "style", "head"}:
@@ -263,10 +267,73 @@ def _html_to_text(value: str) -> str:
     return "\n".join(line.strip() for line in "".join(parser.parts).splitlines() if line.strip())
 
 
+_HTML_SUPPLEMENT_HEADING = "Zusätzlich nur in der HTML-Fassung:"
+_ZERO_WIDTH_CHARACTERS = re.compile("[​‌‍﻿]")
+_QUOTE_MARKERS = re.compile(r"^[\s>]+", re.MULTILINE)
+
+
+def _normalise_for_comparison(value: str) -> str:
+    """Casefold and collapse every whitespace run (incl. line breaks) to one space."""
+    return " ".join(_ZERO_WIDTH_CHARACTERS.sub("", value).casefold().split())
+
+
+def _html_lines_missing_from_plain(plain_parts: list[str], html_parts: list[str]) -> list[str]:
+    """Return HTML lines whose content does not occur in the plain-text body (audit 2.1).
+
+    Each HTML line is searched in the whole plain body joined into one
+    whitespace-normalised string, not compared with single plain lines, so
+    different line wrapping in the two versions does not produce false
+    "missing" lines. The match is padded with spaces so that a short line
+    (e.g. "Ja") is not found inside a longer word (e.g. "Januar").
+    """
+    plain_text = _QUOTE_MARKERS.sub("", "\n".join(plain_parts))
+    plain_blob = f" {_normalise_for_comparison(plain_text)} "
+    missing: list[str] = []
+    seen: set[str] = set()
+    for html_text in html_parts:
+        for line in html_text.splitlines():
+            normalised = _normalise_for_comparison(line)
+            if not any(character.isalnum() for character in normalised):
+                continue
+            if normalised in seen or f" {normalised} " in plain_blob:
+                continue
+            seen.add(normalised)
+            missing.append(line.strip())
+    return missing
+
+
+def _decode_email_body_fallback(part: Any) -> tuple[str | None, str]:
+    """Decode a body part whose charset is unknown or broken (audit 2.6).
+
+    Returns the text decoded as UTF-8 with replacement characters, or None
+    if the payload cannot be read, plus a German warning in both cases.
+    """
+    try:
+        payload = part.get_payload(decode=True)
+    except Exception:
+        payload = None
+    if not isinstance(payload, (bytes, bytearray)):
+        return None, "Ein Textteil der E-Mail konnte nicht gelesen werden und fehlt im Text."
+    text = bytes(payload).decode("utf-8", errors="replace")
+    charset = part.get_param("charset") or "unbekannt"
+    warning = (
+        f'Textteil der E-Mail mit unbekanntem oder fehlerhaftem Zeichensatz "{charset}" '
+        "wurde ersatzweise als UTF-8 gelesen; Sonderzeichen können fehlerhaft sein."
+    )
+    replaced_count = text.count(_REPLACEMENT_CHARACTER)
+    if replaced_count:
+        warning += (
+            f" {replaced_count} Zeichen wurden durch Ersatzzeichen "
+            f"({_REPLACEMENT_CHARACTER}) ersetzt."
+        )
+    return text, warning
+
+
 def extract_eml(content: bytes) -> ExtractedDocument:
     message = BytesParser(policy=policy.default).parsebytes(content)
     body_parts: list[str] = []
     html_parts: list[str] = []
+    extraction_warnings: list[str] = []
     for part in message.walk():
         if part.is_multipart() or part.get_filename() or part.get_content_disposition() == "attachment":
             continue
@@ -275,18 +342,23 @@ def extract_eml(content: bytes) -> ExtractedDocument:
             continue
         try:
             value = part.get_content()
-            if not isinstance(value, str) or not value.strip():
-                continue
-            if content_type == "text/plain":
-                body_parts.append(value.strip())
-            else:
-                converted = _html_to_text(value)
-                if converted:
-                    html_parts.append(converted)
         except (UnicodeError, ValueError, TypeError, LookupError):
+            value, warning = _decode_email_body_fallback(part)
+            if value is None or value.strip():
+                extraction_warnings.append(warning)
+        if not isinstance(value, str) or not value.strip():
             continue
+        if content_type == "text/plain":
+            body_parts.append(value.strip())
+        else:
+            converted = _html_to_text(value)
+            if converted:
+                html_parts.append(converted)
+    html_supplement: list[str] = []
     if not body_parts:
         body_parts = html_parts
+    else:
+        html_supplement = _html_lines_missing_from_plain(body_parts, html_parts)
 
     sender = str(message.get("From", "") or "").strip() or None
     recipient = str(message.get("To", "") or "").strip() or None
@@ -330,22 +402,28 @@ def extract_eml(content: bytes) -> ExtractedDocument:
         )
 
     text = f"{header}\n\n" + "\n\n".join(body_parts)
+    if html_supplement:
+        text += f"\n\n{_HTML_SUPPLEMENT_HEADING}\n" + "\n".join(html_supplement)
     if attachment_names:
         text += "\n\nAnhänge: " + ", ".join(attachment_names)
+
+    metadata: dict[str, Any] = {
+        "attachments": attachment_names,
+        "attachment_count": len(attachment_names),
+        "attachment_detected_count": len(attachment_parts),
+        "attachment_errors": attachment_errors,
+        "sender": sender,
+        "recipient": recipient,
+        "subject": subject,
+        "document_date": document_date,
+    }
+    if extraction_warnings:
+        metadata["extraction_warnings"] = extraction_warnings
 
     return ExtractedDocument(
         "eml",
         [ExtractedSection(text.strip(), email_section="message")],
-        {
-            "attachments": attachment_names,
-            "attachment_count": len(attachment_names),
-            "attachment_detected_count": len(attachment_parts),
-            "attachment_errors": attachment_errors,
-            "sender": sender,
-            "recipient": recipient,
-            "subject": subject,
-            "document_date": document_date,
-        },
+        metadata,
         attachments,
     )
 
