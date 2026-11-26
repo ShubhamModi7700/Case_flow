@@ -39,6 +39,31 @@ export function ClassificationLabel({ classification }: { classification: Rankin
   );
 }
 
+// Filled badge as on Alle Vorgänge (simulation p. 3). Its colours differ from
+// the dots on p. 1 and 2 (Mittel amber, Im Blick blue); see docs/plan.md.
+const CLASSIFICATION_BADGE: Record<RankingClass, string> = {
+  Hoch: "bg-danger-soft text-danger",
+  Mittel: "bg-warning-soft text-warning",
+  "Im Blick": "bg-brand-soft text-brand",
+  Geplant: "bg-surface-muted text-muted",
+};
+
+export function ClassificationBadge({ classification }: { classification: RankingClass }) {
+  return (
+    <span
+      className={`inline-flex rounded-control px-3 py-1 text-sm font-semibold ${CLASSIFICATION_BADGE[classification]}`}
+    >
+      <span className="sr-only">Einstufung </span>
+      {classification}
+    </span>
+  );
+}
+
+/** Rank as two digits: 1 -> "01"; 100 and above unchanged. */
+export function formatRank(rank: number): string {
+  return String(rank).padStart(2, "0");
+}
+
 type LoadErrorProps = { message: string; onRetry: () => void };
 
 export function LoadError({ message, onRetry }: LoadErrorProps) {

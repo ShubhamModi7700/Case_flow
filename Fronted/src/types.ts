@@ -1,3 +1,5 @@
+import type { RankingClass, RankingDateKind } from "./types/dashboard";
+
 export type RiskLevel = "Low" | "Medium" | "High";
 
 export type CaseStatus =
@@ -65,6 +67,13 @@ export type CaseItem = {
   updated_at: string;
   access: CaseAccessEntry[];
   user_can_edit: boolean;
+  // Case-level ranking (GET /cases); absent or null for closed cases.
+  rank?: number | null;
+  classification?: RankingClass | null;
+  classification_reasons?: string[];
+  next_step?: string | null;
+  next_date?: string | null;
+  next_date_kind?: RankingDateKind | null;
 };
 
 export type TaskPriority = "Low" | "Medium" | "High";

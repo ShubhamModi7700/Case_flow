@@ -86,6 +86,13 @@ function currentLinks() {
 beforeEach(() => {
   auth.logout.mockClear();
   vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {
+    // The case list also reads the server date and the review count.
+    if (url === "/dashboard/today") {
+      return { data: { today: "2026-11-26", timezone: "Europe/Berlin", total_open_cases: 0, items: [] } };
+    }
+    if (url === "/dashboard/summary") {
+      return { data: { pending_ai_suggestions: 0, pending_management_summaries: 0 } };
+    }
     if (url !== "/cases/") throw new Error(`unexpected GET ${url}`);
     return { data: [] };
   });
@@ -149,7 +156,7 @@ describe("search field in the top bar", () => {
 
     expect(window.location.pathname).toBe("/cases");
     expect(new URLSearchParams(window.location.search).get("search")).toBe("Müller & Co");
-    expect(await screen.findByRole("heading", { name: "Fälle" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Alle Vorgänge" })).toBeTruthy();
     expect((field as HTMLInputElement).value).toBe("");
   });
 
@@ -165,12 +172,12 @@ describe("search field in the top bar", () => {
 
     expect(new URLSearchParams(window.location.search).get("search")).toBe("neu");
     await waitFor(() => expect((pageField as HTMLInputElement).value).toBe("neu"));
-    await waitFor(() =>
-      expect(api.get).toHaveBeenLastCalledWith(
-        "/cases/",
+    await waitFor(() => {
+      const caseCalls = vi.mocked(api.get).mock.calls.filter(([url]) => url === "/cases/");
+      expect(caseCalls.at(-1)?.[1]).toEqual(
         expect.objectContaining({ params: expect.objectContaining({ search: "neu" }) }),
-      ),
-    );
+      );
+    });
   });
 });
 
@@ -221,7 +228,7 @@ describe("Fall anlegen on the case list", () => {
     ["Shareholder", false],
   ])("for the role %s: shown = %s", async (role, shown) => {
     open("/cases", role);
-    expect(await screen.findByRole("heading", { name: "Fälle" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Alle Vorgänge" })).toBeTruthy();
     const link = screen.queryByRole("link", { name: "+ Fall anlegen" });
     expect(link !== null).toBe(shown);
     if (link) expect(link.getAttribute("href")).toBe("/cases/new");
