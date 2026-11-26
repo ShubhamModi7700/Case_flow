@@ -10,7 +10,7 @@ from uuid import uuid4
 from app import models
 from app.database import SessionLocal
 from app.services.document_indexing import index_document
-from app.services.document_jobs import claim, finish, renew_lease
+from app.services.document_jobs import claim, finish, needs_indexing, renew_lease
 from app.services.case_access import require_case_edit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -94,7 +94,7 @@ def run_once() -> bool:
             document = db.get(models.Document, document_id)
             if document is None:
                 raise RuntimeError("Document was deleted")
-            if document.embedding_status != "Ready" or document.processing_status not in {"Ready", "Partial"}:
+            if needs_indexing(document):
                 index_document(document=document, db=db)
         try:
             with SessionLocal() as db:

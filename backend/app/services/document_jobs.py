@@ -7,14 +7,33 @@ from app import models
 
 MAX_ATTEMPTS = 3
 LEASE_MINUTES = 30
+IN_PROGRESS_DOCUMENT_STATUSES = ("Extracting", "Chunking", "Embedding")
+LEASE_EXPIRED_DOCUMENT_ERROR = (
+    "Die Verarbeitung wurde abgebrochen, weil der letzte Verarbeitungsversuch "
+    "nicht rechtzeitig abgeschlossen wurde. Bitte die Verarbeitung erneut starten."
+)
 
 
 def now():
     return datetime.now(timezone.utc)
 
 
+def needs_indexing(document: models.Document) -> bool:
+    """Shared skip rule for the worker and the cron path.
+
+    Already indexed documents (Ready/Partial with Ready embeddings) are not
+    re-indexed. A user retry marks embeddings 'Outdated' (see ``enqueue``),
+    which forces a full re-download and re-extraction.
+    """
+    return document.embedding_status != "Ready" or document.processing_status not in {"Ready", "Partial"}
+
+
 def enqueue(db: Session, document_id: int, *, retry: bool = False) -> bool:
-    """Queue a document unless an active job already owns it."""
+    """Queue a document unless an active job already owns it.
+
+    With ``retry=True`` (user-requested), an already indexed document is
+    marked ``embedding_status='Outdated'`` so the worker re-indexes it fully.
+    """
     current = now()
     job = (
         db.query(models.DocumentProcessingJob)
@@ -42,6 +61,15 @@ def enqueue(db: Session, document_id: int, *, retry: bool = False) -> bool:
                 updated_at=current,
             )
         )
+    if retry:
+        (
+            db.query(models.Document)
+            .filter(
+                models.Document.id == document_id,
+                models.Document.embedding_status == "Ready",
+            )
+            .update({models.Document.embedding_status: "Outdated"}, synchronize_session=False)
+        )
     db.flush()
     return True
 
@@ -53,7 +81,7 @@ def claim(db: Session):
     """
     current = now()
 
-    (
+    expired = (
         db.query(models.DocumentProcessingJob)
         .filter(
             models.DocumentProcessingJob.status == "Running",
@@ -61,18 +89,33 @@ def claim(db: Session):
             models.DocumentProcessingJob.lease_until.isnot(None),
             models.DocumentProcessingJob.lease_until <= current,
         )
-        .update(
-            {
-                models.DocumentProcessingJob.status: "Failed",
-                models.DocumentProcessingJob.lease_until: None,
-                models.DocumentProcessingJob.updated_at: current,
-                models.DocumentProcessingJob.last_error: (
-                    "Processing lease expired after the final allowed attempt"
-                ),
-            },
-            synchronize_session=False,
-        )
+        .with_for_update(skip_locked=True)
+        .all()
     )
+    for expired_job in expired:
+        expired_job.status = "Failed"
+        expired_job.lease_until = None
+        expired_job.updated_at = current
+        expired_job.last_error = "Processing lease expired after the final allowed attempt"
+    if expired:
+        # Same transaction: a document left mid-processing becomes Failed and
+        # retryable. Documents that finished indexing keep their result.
+        (
+            db.query(models.Document)
+            .filter(
+                models.Document.id.in_([job.document_id for job in expired]),
+                models.Document.processing_status.in_(IN_PROGRESS_DOCUMENT_STATUSES),
+            )
+            .update(
+                {
+                    models.Document.processing_status: "Failed",
+                    models.Document.embedding_status: "Failed",
+                    models.Document.processing_error: LEASE_EXPIRED_DOCUMENT_ERROR,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.flush()
 
     job = (
         db.query(models.DocumentProcessingJob)

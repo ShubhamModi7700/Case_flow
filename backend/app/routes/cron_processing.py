@@ -4,7 +4,7 @@ import os
 from fastapi import APIRouter, Header, HTTPException
 from app import models
 from app.database import SessionLocal
-from app.services.document_jobs import claim, finish
+from app.services.document_jobs import claim, finish, needs_indexing
 from app.services.document_indexing import index_document
 
 router = APIRouter(prefix="/internal", tags=["internal"])
@@ -23,7 +23,7 @@ def _process_one():
             document = db.get(models.Document, document_id)
             if document is None:
                 raise RuntimeError("Document was deleted")
-            if document.embedding_status != "Ready" or document.processing_status not in {"Ready", "Partial"}:
+            if needs_indexing(document):
                 index_document(document=document, db=db)
     except Exception as exc:
         error = str(exc)
