@@ -21,3 +21,6 @@
 - Every fix gets a regression test that fails on the old code.
 - Do not commit; I commit myself.
 - UI text is German.
+- Never run ad hoc Python that imports app modules outside pytest
+  (no `python -c "from app ..."`); write a temporary test instead.
+- Old-code checks: use a scratch copy without .env, as before.

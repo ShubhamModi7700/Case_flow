@@ -55,7 +55,6 @@ def get_database_url() -> str:
     print(
         "Database configuration loaded:",
         f"driver={parsed_url.drivername}, "
-        f"host={parsed_url.host}, "
         f"port={parsed_url.port or 5432}, "
         f"database={parsed_url.database}",
     )
