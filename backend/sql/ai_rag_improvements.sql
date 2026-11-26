@@ -37,6 +37,7 @@ check (
     'Chunking',
     'Embedding',
     'Ready',
+    'Partial',
     'Failed'
   )
 );
