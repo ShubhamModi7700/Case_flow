@@ -2,6 +2,7 @@ from app import models, schemas
 from app.services.case_access import require_case_view
 from app.services.case_qa import answer_case_question, validate_answer_sources
 from app.services.issue_consolidation import consolidate_issues
+from app.services.semantic_consolidation import semantic_group, propose_groups
 
 
 def load_case_chunks(db, user, case_id):
@@ -22,7 +23,6 @@ def batches(sources, max_chars=24000, max_sources=12):
     batch, size = [], 0
     for source in sources:
         content = source['content']
-        # Preserve every character; split unusually long chunks under the same source ID.
         for start in range(0, len(content), max_chars):
             part = {**source, 'content': content[start:start + max_chars]}
             cost = len(part['content'])
@@ -47,7 +47,6 @@ def merge_intelligence(parts, sources):
                 ids = [s for s in item.source_ids if s in valid]
                 if not ids:
                     continue
-                # Include all non-source fields: do not merge conflicting roles/statuses.
                 key = item.model_dump_json(exclude={'source_ids'}).casefold()
                 if key not in seen:
                     seen[key] = item.model_copy(deep=True, update={'source_ids': list(dict.fromkeys(ids))})
@@ -59,7 +58,7 @@ def merge_intelligence(parts, sources):
     return merged
 
 
-def analyze_batches(question, sources, documents, analyze=answer_case_question):
+def analyze_batches(question, sources, documents, analyze=answer_case_question, propose=None):
     parts = []
     for batch in batches(sources):
         result = analyze(question=question + '\nAnalysiere diesen Teilbestand. Lücken gelten nur für diesen Teilbestand; keine abschließende Fallbewertung.', sources=batch, task_type='intelligence')
@@ -68,6 +67,13 @@ def analyze_batches(question, sources, documents, analyze=answer_case_question):
             raise RuntimeError('Teilbestand konnte nicht strukturiert analysiert werden.')
         parts.append(result.intelligence)
     merged = merge_intelligence(parts, sources)
+    if len(parts) > 1:
+        merged.issues, grouping_status = semantic_group(
+            merged.issues, {s['source_id'] for s in sources},
+            propose=propose if propose is not None else propose_groups,
+        )
+        if grouping_status in ('fallback', 'limit'):
+            merged.information_gaps.append('Semantische Themengruppierung nicht durchgeführt; ursprüngliche Befunde bleiben erhalten.')
     supplied = {s['document_id'] for s in sources}
     merged.information_gaps.insert(0, f'Analyseumfang: {len(supplied)} von {len(documents)} Dokumenten, {len(sources)} Textabschnitte, {len(parts)} Teilanalysen. Keine vollständige Rechtsprüfung; teilbestandsübergreifende Widersprüche sind nicht abschließend geprüft.')
     missing = [d.file_name for d in documents if d.id not in supplied]
