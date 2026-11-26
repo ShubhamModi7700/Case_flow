@@ -201,6 +201,19 @@ describe("rank order", () => {
     expect(suedwerk.textContent).toContain("Einstufung Mittel");
   });
 
+  it("shows the case number above the title in the Vorgang column, also for cases without rank", async () => {
+    server.cases = [
+      ranked(2, 1, { company: "Südwerk", title: "Leistungsabrechnung", classification: "Mittel" }),
+      makeCase(12, { status: "Completed" }),
+    ];
+    open();
+
+    const suedwerk = await rowOf("Südwerk · Leistungsabrechnung");
+    const vorgang = within(suedwerk).getAllByRole("cell")[1];
+    expect(within(vorgang).getByText("CF-0002")).toBeTruthy();
+    expect(within(await rowOf("Firma 12 · Titel 12")).getByText("CF-0012")).toBeTruthy();
+  });
+
   it("shows ranks above 99 unchanged", async () => {
     server.cases = [ranked(1, 104)];
     open();

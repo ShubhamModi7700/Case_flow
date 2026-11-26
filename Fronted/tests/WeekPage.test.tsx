@@ -128,6 +128,32 @@ describe("Diese Woche", () => {
     expect(card.getByText("Hoch")).toBeTruthy();
   });
 
+  it("shows the case number above the title on each card", async () => {
+    mockWeek(week([
+      { day: "2026-11-19", items: [nordwerk] },
+      { day: "2026-11-24", items: [westpark] },
+    ]));
+    open();
+
+    await screen.findAllByRole("listitem");
+    const first = within(within(groupSection("19.11.2026")).getByRole("listitem"));
+    expect(first.getByText("CF-0001")).toBeTruthy();
+    expect(first.getByRole("heading", { level: 3 }).textContent).toBe("Nordwerk · Kaufpreisforderung");
+    expect(within(groupSection("24.11.2026")).getByText("CF-0003")).toBeTruthy();
+  });
+
+  it("colours the dot like the Alle Vorgänge badge (Hoch red, Mittel amber, Im Blick blue, Geplant grey)", async () => {
+    const suedwerk = item(2, "Südwerk", "Leistungsabrechnung", "Mittel", "task", "Prüfen");
+    mockWeek(week([{ day: "2026-11-19", items: [nordwerk, suedwerk, westpark, rheinwerk] }]));
+    open();
+
+    const cards = await screen.findAllByRole("listitem");
+    const tones = cards.map((card) =>
+      card.querySelector('span.rounded-full[aria-hidden="true"]')?.className.match(/\bbg-([a-z-]+)/)?.[1],
+    );
+    expect(tones).toEqual(["danger", "warning", "brand", "muted"]);
+  });
+
   it("links each card to its case", async () => {
     mockWeek(week([
       { day: "2026-11-19", items: [nordwerk] },

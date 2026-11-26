@@ -5,11 +5,12 @@ import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import {
   CARD_CLASS,
-  CLASSIFICATION_DOT,
+  ClassificationDot,
   DATE_KIND_LABEL,
   LoadError,
   caseTitle,
 } from "../components/ranking/rankingDisplay";
+import { formatCaseNumber } from "../types";
 import type { DashboardTodayData, RankedCaseItem } from "../types/dashboard";
 import { daysBetween, formatApiDate } from "../utils/apiDate";
 
@@ -205,12 +206,10 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
 
   return (
     <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto]`}>
-      <span
-        aria-hidden="true"
-        className={`h-3 w-3 rounded-full ${CLASSIFICATION_DOT[item.classification]}`}
-      />
+      <ClassificationDot classification={item.classification} className="h-3 w-3" />
 
       <div className="min-w-0">
+        <p className="text-xs text-muted tabular-nums">{formatCaseNumber(item.case_id)}</p>
         <h3 id={titleId} className="text-lg font-semibold text-ink">
           <span className="sr-only">Einstufung {item.classification}: </span>
           {caseTitle(item)}

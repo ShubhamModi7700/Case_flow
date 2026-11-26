@@ -19,7 +19,7 @@ import {
   caseTitle,
   formatRank,
 } from "../components/ranking/rankingDisplay";
-import { type CaseItem } from "../types";
+import { type CaseItem, formatCaseNumber } from "../types";
 import type {
   DashboardData,
   DashboardTodayData,
@@ -719,6 +719,9 @@ function CaseRow({
       </td>
 
       <td className={`${cell} break-words`}>
+        <p className="text-xs text-muted tabular-nums">
+          {formatCaseNumber(caseItem.id)}
+        </p>
         <Link
           to={href}
           className="font-semibold text-ink hover:underline"

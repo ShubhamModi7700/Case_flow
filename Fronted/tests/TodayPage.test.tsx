@@ -86,6 +86,12 @@ function rowTitles(items: HTMLElement[]) {
   );
 }
 
+// Colour token of the classification dot in a card: "bg-warning" -> "warning".
+function dotTone(row: HTMLElement) {
+  const dot = row.querySelector('span.rounded-full[aria-hidden="true"]');
+  return dot?.className.match(/\bbg-([a-z-]+)/)?.[1];
+}
+
 beforeEach(() => {
   vi.mocked(api.get).mockReset();
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -180,6 +186,28 @@ describe("Heute wichtig", () => {
     expect(within(first).getByText("Hoch: Frist morgen")).toBeTruthy();
     expect(within(first).getByText("Einstufung Hoch:")).toBeTruthy();
     expect(within(second).getByText("Mittel: Neuer Eingang (1 Dokument)")).toBeTruthy();
+  });
+
+  it("shows the case number above the title on each card", async () => {
+    mockToday(response(simulation));
+    open();
+
+    const [first, second] = await rows();
+    expect(within(first).getByText("CF-0001")).toBeTruthy();
+    expect(within(second).getByText("CF-0002")).toBeTruthy();
+    // The number is not part of the title heading.
+    expect(rowTitles([first])).toEqual(["Nordwerk · Kaufpreisforderung"]);
+  });
+
+  it("colours the dot like the Alle Vorgänge badge (Hoch red, Mittel amber, Im Blick blue, Geplant grey)", async () => {
+    mockToday(response(simulation));
+    open();
+    expect((await rows()).map(dotTone)).toEqual(["danger", "warning", "brand"]);
+
+    cleanup();
+    mockToday(response(simulation.slice(4), 6));
+    open();
+    expect((await rows()).map(dotTone)).toEqual(["muted", "muted", "muted"]);
   });
 
   it("shows an error with a retry button that loads again", async () => {

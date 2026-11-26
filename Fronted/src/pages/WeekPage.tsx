@@ -14,6 +14,7 @@ import type {
   DashboardWeekGroup,
   DashboardWeekItem,
 } from "../types/dashboard";
+import { formatCaseNumber } from "../types";
 import { addDays, formatApiDate } from "../utils/apiDate";
 
 // "Diese Woche" (UX simulation V5.2, p. 2) on GET /dashboard/week.
@@ -124,6 +125,7 @@ function WeekCard({ item }: { item: DashboardWeekItem }) {
   return (
     <li className={`flex flex-wrap items-center justify-between gap-4 ${CARD_CLASS} px-6 py-5`}>
       <div className="min-w-0">
+        <p className="text-xs text-muted tabular-nums">{formatCaseNumber(item.case_id)}</p>
         <h3 className="text-lg font-semibold text-ink">
           <Link to={`/cases/${item.case_id}`} className="hover:text-brand hover:underline">
             {caseTitle(item)}
