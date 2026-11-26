@@ -9,7 +9,11 @@ from sqlalchemy.orm import Session
 from app import models
 from app.models import utc_now
 from app.services.chunking import split_text
-from app.services.document_extraction import ExtractedDocument, extract_document
+from app.services.document_extraction import (
+    ExtractedDocument,
+    detect_document_format,
+    extract_document,
+)
 from app.services.embeddings import create_embeddings
 from app.services.openai_client import embedding_model
 from app.storage import download_object
@@ -20,7 +24,7 @@ MAX_ATTACHMENT_DEPTH = int(os.getenv("MAX_ATTACHMENT_DEPTH", "5"))
 MAX_TOTAL_ATTACHMENT_BYTES = int(os.getenv("MAX_TOTAL_ATTACHMENT_MB", "250")) * 1024 * 1024
 MAX_ATTACHMENT_COUNT = int(os.getenv("MAX_ATTACHMENT_COUNT", "200"))
 SUPPORTED_ATTACHMENT_EXTENSIONS = {
-    ".pdf", ".docx", ".xlsx", ".eml", ".msg", ".txt", ".csv",
+    ".pdf", ".docx", ".xlsx", ".eml", ".msg", ".txt", ".csv", ".ics",
     ".png", ".jpg", ".jpeg", ".webp",
 }
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -31,15 +35,18 @@ DECORATIVE_IMAGE_WORDS = {
 MIN_OCR_IMAGE_BYTES = 15_000
 
 
-def should_ocr_image_attachment(*, file_name: str, content: bytes) -> bool:
+def should_ocr_image_attachment(
+    *, file_name: str, content: bytes, image_format: str | None = None
+) -> bool:
     """Skip common email decoration while OCR-ing real image attachments.
 
     This is deliberately conservative for Outlook-style embedded images.
     PDFs are not filtered here; scanned PDFs keep using the existing PDF
-    vision fallback in document_extraction.py.
+    vision fallback in document_extraction.py. ``image_format`` is the
+    detected format for names without an image extension.
     """
     name = Path(file_name).name.lower()
-    extension = Path(name).suffix.lower()
+    extension = image_format or Path(name).suffix.lower()
     if extension not in IMAGE_EXTENSIONS:
         return False
     if not content or len(content) < MIN_OCR_IMAGE_BYTES:
@@ -139,13 +146,30 @@ def _prepare_extracted_document(
 
     for attachment in extracted.attachments:
         attachment_name = Path(attachment.file_name).name
+        if attachment.embedded_image and len(attachment.content) < MIN_OCR_IMAGE_BYTES:
+            # Small unnamed image referenced from the HTML body (signature
+            # logo): decoration, listed in the email's "embedded_images"
+            # metadata. No warning and no budget, as before audit 2.3.
+            continue
         extension = Path(attachment_name).suffix.lower()
-        if extension == ".p7s":
+        # Names without a known extension: Content-Type and magic bytes (audit 2.4).
+        document_format = detect_document_format(
+            file_name=attachment_name,
+            content=attachment.content,
+            content_type=attachment.content_type,
+        )
+        if document_format == ".p7s":
             warnings.append(f"Anhang {attachment_name}: Signaturdatei wird nicht als Text indexiert.")
             continue
-        if extension not in SUPPORTED_ATTACHMENT_EXTENSIONS:
+        if document_format not in SUPPORTED_ATTACHMENT_EXTENSIONS:
+            if extension:
+                format_label = extension
+            elif attachment.content_type:
+                format_label = f"unbekannt ({attachment.content_type})"
+            else:
+                format_label = "unbekannt"
             warnings.append(
-                f"Anhang {attachment_name}: Format {extension or 'unbekannt'} wird nicht indexiert."
+                f"Anhang {attachment_name}: Format {format_label} wird nicht indexiert."
             )
             continue
         attachment_size = len(attachment.content)
@@ -163,9 +187,10 @@ def _prepare_extracted_document(
         budget["count"] += 1
         budget["bytes"] += attachment_size
 
-        if extension in IMAGE_EXTENSIONS and not should_ocr_image_attachment(
+        if document_format in IMAGE_EXTENSIONS and not should_ocr_image_attachment(
             file_name=attachment_name,
             content=attachment.content,
+            image_format=document_format,
         ):
             warnings.append(f"Anhang {attachment_name}: als dekoratives oder zu kleines Bild von OCR ausgenommen.")
             continue
@@ -174,6 +199,7 @@ def _prepare_extracted_document(
             child = extract_document(
                 file_name=attachment_name,
                 content=attachment.content,
+                content_type=attachment.content_type,
             )
         except Exception as exc:
             warnings.append(f"Anhang {attachment_name}: {exc}")

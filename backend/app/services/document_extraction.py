@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import zipfile
 from dataclasses import dataclass, field
 from email import policy
 from email.parser import BytesParser
@@ -8,6 +9,7 @@ from io import BytesIO
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import extract_msg
 from docx import Document as WordDocument
@@ -39,6 +41,9 @@ class ExtractedAttachment:
     file_name: str
     content: bytes
     content_type: str | None = None
+    # Unnamed image referenced from the HTML body via "cid:" (e.g. a signature
+    # logo). Small ones are skipped without a warning during indexing.
+    embedded_image: bool = False
 
 
 @dataclass
@@ -233,6 +238,97 @@ def extract_text(content: bytes, *, source_type: str = "text") -> ExtractedDocum
     return ExtractedDocument(source_type, [ExtractedSection(text)], metadata)
 
 
+# Formats extract_document can process; ".jpeg" is an alias of ".jpg".
+SUPPORTED_DOCUMENT_FORMATS = frozenset(
+    {".pdf", ".docx", ".xlsx", ".eml", ".msg", ".txt", ".csv", ".ics", ".png", ".jpg", ".jpeg", ".webp"}
+)
+# A file name with one of these extensions is routed by its extension alone.
+_KNOWN_EXTENSIONS = SUPPORTED_DOCUMENT_FORMATS | {".p7s", ".doc", ".xls"}
+_TEXT_CONTENT_TYPES = {"text/plain": ".txt", "text/csv": ".csv", "text/calendar": ".ics"}
+_SIGNATURE_CONTENT_TYPES = {"application/pkcs7-signature", "application/x-pkcs7-signature"}
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+# Every Outlook MSG has this stream in its root storage (names are UTF-16LE).
+_MSG_STREAM_MARKER = "__properties_version1.0".encode("utf-16-le")
+_TEXT_SAMPLE_BYTES = 8192
+_MAX_CONTROL_BYTE_RATIO = 0.05
+_TEXT_CONTROL_BYTES = frozenset({9, 10, 12, 13})
+
+
+def _sniff_zip_office_format(content: bytes) -> str | None:
+    """DOCX and XLSX are ZIP archives; tell them apart from any other ZIP."""
+    try:
+        with zipfile.ZipFile(BytesIO(content)) as archive:
+            names = set(archive.namelist())
+    except Exception:
+        return None
+    if "word/document.xml" in names:
+        return ".docx"
+    if "xl/workbook.xml" in names:
+        return ".xlsx"
+    return None
+
+
+def _sniff_magic(content: bytes) -> str | None:
+    """Identify a supported binary format by its leading bytes."""
+    if b"%PDF-" in content[:1024]:
+        return ".pdf"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp"
+    if content.startswith(b"PK\x03\x04"):
+        return _sniff_zip_office_format(content)
+    if content.startswith(_OLE_MAGIC) and _MSG_STREAM_MARKER in content:
+        return ".msg"
+    return None
+
+
+def _looks_like_text(content: bytes) -> bool:
+    """True for BOM/UTF-16 text or bytes without NUL and with few control bytes."""
+    if not content:
+        return False
+    if any(content.startswith(byte_order_mark) for byte_order_mark, _ in _BYTE_ORDER_MARKS):
+        return True
+    if _guess_utf16_without_bom(content):
+        return True
+    sample = content[:_TEXT_SAMPLE_BYTES]
+    if 0 in sample:
+        return False
+    control_bytes = sum(
+        1 for byte in sample if (byte < 32 and byte not in _TEXT_CONTROL_BYTES) or byte == 127
+    )
+    return control_bytes / len(sample) <= _MAX_CONTROL_BYTE_RATIO
+
+
+def detect_document_format(
+    *, file_name: str, content: bytes, content_type: str | None = None
+) -> str | None:
+    """Return the canonical extension of a document, or None if unknown (audit 2.4).
+
+    A known file extension decides alone, so named files behave as before.
+    Otherwise the magic bytes decide when they identify a format, also over a
+    wrong or generic Content-Type (application/octet-stream). A declared
+    binary type that the bytes do not confirm is rejected. Declared text
+    types (text/plain, text/csv, text/calendar) are accepted only if the
+    bytes look like text, so unknown binary data is never indexed as text.
+    """
+    extension = Path(file_name or "").suffix.lower()
+    if extension in _KNOWN_EXTENSIONS:
+        return extension
+    sniffed = _sniff_magic(content)
+    if sniffed:
+        return sniffed
+    declared = (content_type or "").split(";", 1)[0].strip().lower()
+    text_format = _TEXT_CONTENT_TYPES.get(declared)
+    if text_format and _looks_like_text(content):
+        return text_format
+    if declared in _SIGNATURE_CONTENT_TYPES:
+        return ".p7s"
+    return None
+
+
 class _EmailHTMLText(HTMLParser):
     """Convert HTML-only mail bodies into searchable plain text without scripts."""
 
@@ -329,17 +425,62 @@ def _decode_email_body_fallback(part: Any) -> tuple[str | None, str]:
     return text, warning
 
 
+_CID_REFERENCE = re.compile(r"cid:([^\"'\s>)]+)", re.IGNORECASE)
+
+
+def _is_body_part(part: Any) -> bool:
+    """A leaf text/plain or text/html part without file name that is not an attachment."""
+    return (
+        not part.is_multipart()
+        and not part.get_filename()
+        and part.get_content_disposition() != "attachment"
+        and part.get_content_type() in {"text/plain", "text/html"}
+    )
+
+
+def _content_id(part: Any) -> str | None:
+    value = str(part.get("Content-ID", "") or "").strip().strip("<>").strip()
+    return value.casefold() or None
+
+
+def _referenced_content_ids(raw_html_parts: list[str]) -> set[str]:
+    return {
+        unquote(match).strip("<>").casefold()
+        for html in raw_html_parts
+        for match in _CID_REFERENCE.findall(html)
+    }
+
+
+def _generated_attachment_name(
+    part: Any, index: int, payload: bytes, referenced_content_ids: set[str]
+) -> tuple[str, bool]:
+    """Readable name for a part without file name (audit 2.3).
+
+    Returns the name and whether the part is an image embedded in the HTML
+    body via "cid:" (typically a signature logo).
+    """
+    content_type = part.get_content_type()
+    extension = detect_document_format(
+        file_name="", content=payload, content_type=content_type
+    ) or ""
+    if content_type == "text/calendar":
+        return f"Kalendereinladung_{index}{extension}", False
+    content_id = _content_id(part)
+    if part.get_content_maintype() == "image" and content_id in referenced_content_ids:
+        return f"Eingebettetes_Bild_{index}{extension}", True
+    return f"Anhang_ohne_Namen_{index}{extension}", False
+
+
 def extract_eml(content: bytes) -> ExtractedDocument:
     message = BytesParser(policy=policy.default).parsebytes(content)
     body_parts: list[str] = []
     html_parts: list[str] = []
+    raw_html_parts: list[str] = []
     extraction_warnings: list[str] = []
     for part in message.walk():
-        if part.is_multipart() or part.get_filename() or part.get_content_disposition() == "attachment":
+        if not _is_body_part(part):
             continue
         content_type = part.get_content_type()
-        if content_type not in {"text/plain", "text/html"}:
-            continue
         try:
             value = part.get_content()
         except (UnicodeError, ValueError, TypeError, LookupError):
@@ -351,6 +492,7 @@ def extract_eml(content: bytes) -> ExtractedDocument:
         if content_type == "text/plain":
             body_parts.append(value.strip())
         else:
+            raw_html_parts.append(value)
             converted = _html_to_text(value)
             if converted:
                 html_parts.append(converted)
@@ -376,28 +518,43 @@ def extract_eml(content: bytes) -> ExtractedDocument:
 
     attachments: list[ExtractedAttachment] = []
     attachment_names: list[str] = []
+    embedded_image_names: list[str] = []
     attachment_errors: list[str] = []
+    # Every leaf part that is not body text is an attachment, also without
+    # file name or "Content-Disposition: attachment" (audit 2.3).
     attachment_parts = [
         part for part in message.walk()
-        if not part.is_multipart() and (
-            part.get_filename() or part.get_content_disposition() == "attachment"
-        )
+        if not part.is_multipart() and not _is_body_part(part)
     ]
+    referenced_content_ids = _referenced_content_ids(raw_html_parts)
     for index, part in enumerate(attachment_parts, start=1):
-        file_name = Path(part.get_filename() or f"attachment-{index}").name
+        original_name = part.get_filename()
         try:
             payload = part.get_payload(decode=True)
         except Exception:
             payload = None
         if not isinstance(payload, (bytes, bytearray)):
-            attachment_errors.append(f"Anhang {file_name}: MIME-Nutzdaten konnten nicht gelesen werden.")
+            label = Path(original_name).name if original_name else f"Anhang_ohne_Namen_{index}"
+            attachment_errors.append(f"Anhang {label}: MIME-Nutzdaten konnten nicht gelesen werden.")
             continue
-        attachment_names.append(file_name)
+        payload = bytes(payload)
+        embedded_image = False
+        if original_name:
+            file_name = Path(original_name).name
+        else:
+            file_name, embedded_image = _generated_attachment_name(
+                part, index, payload, referenced_content_ids
+            )
+        if embedded_image:
+            embedded_image_names.append(file_name)
+        else:
+            attachment_names.append(file_name)
         attachments.append(
             ExtractedAttachment(
                 file_name=file_name,
-                content=bytes(payload),
+                content=payload,
                 content_type=part.get_content_type(),
+                embedded_image=embedded_image,
             )
         )
 
@@ -410,13 +567,15 @@ def extract_eml(content: bytes) -> ExtractedDocument:
     metadata: dict[str, Any] = {
         "attachments": attachment_names,
         "attachment_count": len(attachment_names),
-        "attachment_detected_count": len(attachment_parts),
+        "attachment_detected_count": len(attachment_parts) - len(embedded_image_names),
         "attachment_errors": attachment_errors,
         "sender": sender,
         "recipient": recipient,
         "subject": subject,
         "document_date": document_date,
     }
+    if embedded_image_names:
+        metadata["embedded_images"] = embedded_image_names
     if extraction_warnings:
         metadata["extraction_warnings"] = extraction_warnings
 
@@ -528,25 +687,35 @@ def extract_image(content: bytes, *, file_name: str) -> ExtractedDocument:
     )
 
 
-def extract_document(*, file_name: str, content: bytes) -> ExtractedDocument:
+def extract_document(
+    *, file_name: str, content: bytes, content_type: str | None = None
+) -> ExtractedDocument:
     extension = Path(file_name).suffix.lower()
-    if extension == ".pdf":
+    document_format = detect_document_format(
+        file_name=file_name, content=content, content_type=content_type
+    )
+    if document_format == ".pdf":
         return extract_pdf(content, file_name=file_name)
-    if extension in {".png", ".jpg", ".jpeg", ".webp"}:
-        return extract_image(content, file_name=file_name)
-    if extension == ".docx":
+    if document_format in {".png", ".jpg", ".jpeg", ".webp"}:
+        # The vision call derives the MIME type from the name, so a name
+        # without image extension gets the detected one for that call only.
+        vision_name = file_name if extension == document_format else f"{file_name}{document_format}"
+        return extract_image(content, file_name=vision_name)
+    if document_format == ".docx":
         return extract_docx(content)
-    if extension == ".xlsx":
+    if document_format == ".xlsx":
         return extract_xlsx(content)
-    if extension == ".eml":
+    if document_format == ".eml":
         return extract_eml(content)
-    if extension == ".msg":
+    if document_format == ".msg":
         return extract_msg_document(content)
-    if extension == ".txt":
+    if document_format == ".txt":
         return extract_text(content, source_type="txt")
-    if extension == ".csv":
+    if document_format == ".csv":
         return extract_text(content, source_type="csv")
-    if extension in {".doc", ".xls"}:
+    if document_format == ".ics":
+        return extract_text(content, source_type="ics")
+    if document_format in {".doc", ".xls"}:
         raise ValueError(
             "Legacy-DOC/XLS muss vor der KI-Verarbeitung in DOCX/XLSX umgewandelt werden."
         )
