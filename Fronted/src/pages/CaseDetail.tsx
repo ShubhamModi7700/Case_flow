@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
@@ -14,6 +14,10 @@ import RecommendedActionTab from "../components/case-detail/RecommendedActionTab
 import TabButton from "../components/case-detail/TabButton";
 import TasksTab from "../components/case-detail/TasksTab";
 import TimelineTab from "../components/case-detail/TimelineTab";
+import {
+  caseTabUrl,
+  resolveCaseTab,
+} from "../components/case-detail/caseTabs";
 import type {
   CaseUpdatePayload,
   TabName,
@@ -27,12 +31,25 @@ import {
 } from "../types";
 
 export default function CaseDetail() {
-  const { caseId } = useParams<{ caseId: string }>();
+  const { caseId, tab: tabUrlName } = useParams<{
+    caseId: string;
+    tab?: string;
+  }>();
   const navigate = useNavigate();
   const { user } = useAuth();
   const isManager = user?.role === "Manager";
 
-  const [activeTab, setActiveTab] = useState<TabName>("overview");
+  const resolvedTab = resolveCaseTab(tabUrlName);
+  const activeTab = resolvedTab.tab;
+
+  function openTab(tab: TabName): void {
+    if (!caseId || tab === activeTab) {
+      return;
+    }
+
+    navigate(caseTabUrl(caseId, tab));
+  }
+
   const [caseItem, setCaseItem] = useState<CaseItem | null>(null);
   const canEdit = Boolean(caseItem?.user_can_edit);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -215,6 +232,10 @@ export default function CaseDetail() {
     void loadCaseDetail();
   }, [caseId]);
 
+  if (caseId && !resolvedTab.canonical) {
+    return <Navigate to={caseTabUrl(caseId, resolvedTab.tab)} replace />;
+  }
+
   if (loading) {
     return (
       <div className="p-8 text-slate-500">
@@ -321,43 +342,43 @@ export default function CaseDetail() {
           <TabButton
             label="Übersicht"
             active={activeTab === "overview"}
-            onClick={() => setActiveTab("overview")}
+            onClick={() => openTab("overview")}
           />
 
           <TabButton
             label="Handlungsempfehlung"
             active={activeTab === "recommended-action"}
-            onClick={() => setActiveTab("recommended-action")}
+            onClick={() => openTab("recommended-action")}
           />
 
           <TabButton
             label={`Dokumente (${documents.length})`}
             active={activeTab === "documents"}
-            onClick={() => setActiveTab("documents")}
+            onClick={() => openTab("documents")}
           />
 
           <TabButton
             label={`Aufgaben (${tasks.length})`}
             active={activeTab === "tasks"}
-            onClick={() => setActiveTab("tasks")}
+            onClick={() => openTab("tasks")}
           />
 
           <TabButton
             label={`Verlauf (${timeline.length})`}
             active={activeTab === "timeline"}
-            onClick={() => setActiveTab("timeline")}
+            onClick={() => openTab("timeline")}
           />
 
           <TabButton
             label="KI-Assistent"
             active={activeTab === "assistant"}
-            onClick={() => setActiveTab("assistant")}
+            onClick={() => openTab("assistant")}
           />
 
           <TabButton
             label="KI-Vorschläge prüfen"
             active={activeTab === "KI"}
-            onClick={() => setActiveTab("KI")}
+            onClick={() => openTab("KI")}
           />
         </nav>
       </div>
@@ -386,7 +407,7 @@ export default function CaseDetail() {
           <RecommendedActionTab
             caseId={caseItem.id}
             documents={documents}
-            onOpenAI={() => setActiveTab("KI")}
+            onOpenAI={() => openTab("KI")}
           />
         )}
 
@@ -420,7 +441,7 @@ export default function CaseDetail() {
               reload={loadCaseDetail}
               canEdit={canEdit}
               isManager={isManager}
-              onOpenAI={() => setActiveTab("KI")}
+              onOpenAI={() => openTab("KI")}
             />
           </div>
         )}

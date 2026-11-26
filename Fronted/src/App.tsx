@@ -11,6 +11,7 @@ import {
   useAuth,
 } from "./AuthContext";
 import ProtectedRoute from "./ProtectedRoute";
+import { CASE_DETAIL_ROUTE } from "./components/case-detail/caseTabs";
 
 import CaseDetail from "./pages/CaseDetail";
 import CaseList from "./pages/CaseList";
@@ -139,7 +140,7 @@ function ApplicationLayout() {
           />
 
           <Route
-            path="/cases/:caseId"
+            path={CASE_DETAIL_ROUTE}
             element={<CaseDetail />}
           />
 

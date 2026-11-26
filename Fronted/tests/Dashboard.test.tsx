@@ -43,7 +43,7 @@ describe("dashboard with prioritized measures", () => {
       [/Fall anlegen/, "/cases/new"],
     ] as const) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
     expect(await screen.findByRole("heading", { name: "Priorisierte Maßnahmen" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Kommende 7 Tage (0)" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Kommende 7 Tage (0)" }));
     expect(screen.getByText(/Keine zusätzlichen Maßnahmen/)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Handlungsbedarf" })).toBeNull();
     expect(api.get).toHaveBeenCalledTimes(2);

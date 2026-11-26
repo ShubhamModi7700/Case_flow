@@ -31,3 +31,5 @@
 - At the end of a session, remove any scratch copy you created.
   If it contains a junction, remove the junction with
   `cmd /c rmdir` first, then the folder.
+- Run vitest from PowerShell, not from Git Bash (Git Bash fails
+  with "failed to find the runner").
