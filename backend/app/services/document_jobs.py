@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models
@@ -153,8 +154,61 @@ def claim(db: Session):
     return result
 
 
-def finish(db: Session, job_id: int, error: str | None, *, attempt: int) -> bool:
-    """Finalize only a current, unexpired claim; reject stale workers."""
+def acquire_lease(db: Session, document_id: int):
+    """Take the document's job lease for a synchronous (in-request) indexing run.
+
+    The lease is the per-document mutex shared with ``claim()``: it is stored
+    data, so it survives the several commits inside ``index_document`` (a row
+    lock or transaction-level advisory lock would not). Returns
+    (job_id, attempt) or None while another run holds a valid lease. The
+    caller must release it with ``finish(..., attempt=attempt)``.
+    """
+    current = now()
+    job = (
+        db.query(models.DocumentProcessingJob)
+        .filter_by(document_id=document_id)
+        .with_for_update()
+        .first()
+    )
+    if job is None:
+        job = models.DocumentProcessingJob(
+            document_id=document_id,
+            status="Running",
+            attempts=1,
+            available_at=current,
+            lease_until=current + timedelta(minutes=LEASE_MINUTES),
+            updated_at=current,
+        )
+        db.add(job)
+        try:
+            # A concurrent insert collides on unique(document_id).
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            return None
+    else:
+        if job.status == "Running" and job.lease_until and job.lease_until > current:
+            db.rollback()
+            return None
+        job.status = "Running"
+        # New fencing token: a stale holder can no longer finish/renew.
+        job.attempts += 1
+        job.lease_until = current + timedelta(minutes=LEASE_MINUTES)
+        job.last_error = None
+        job.updated_at = current
+    result = (job.id, job.attempts)
+    db.commit()
+    return result
+
+
+def finish(
+    db: Session, job_id: int, error: str | None, *, attempt: int, retry: bool = True
+) -> bool:
+    """Finalize only a current, unexpired claim; reject stale workers.
+
+    ``retry=False`` (synchronous runs, whose error the user already got) marks
+    a failed job Failed instead of scheduling a background retry.
+    """
     job = (
         db.query(models.DocumentProcessingJob)
         .filter_by(id=job_id)
@@ -176,7 +230,7 @@ def finish(db: Session, job_id: int, error: str | None, *, attempt: int) -> bool
     job.updated_at = current
     if error:
         job.last_error = error[:4000]
-        if job.attempts >= MAX_ATTEMPTS:
+        if not retry or job.attempts >= MAX_ATTEMPTS:
             job.status = "Failed"
         else:
             job.status = "Pending"

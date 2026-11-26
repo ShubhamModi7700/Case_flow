@@ -45,7 +45,7 @@ from app.storage import (
     get_object_size,
 )
 from app.services.document_indexing import index_document
-from app.services.document_jobs import enqueue
+from app.services.document_jobs import acquire_lease, enqueue, finish
 from app.services.case_embeddings import refresh_case_embedding
 from app.services.document_case_routing import (
     CaseCandidate,
@@ -742,6 +742,37 @@ def queue_pending_documents(
     db.commit()
     return {"queued": count}
 
+DOCUMENT_BUSY_DETAIL = (
+    "Das Dokument wird bereits verarbeitet. Bitte warten Sie, "
+    "bis die laufende Verarbeitung abgeschlossen ist."
+)
+
+
+def _index_with_lease(db: Session, document: models.Document) -> None:
+    """Index synchronously while holding the document's job lease (finding 4.4).
+
+    The lease is the same mutex the worker and cron path take via ``claim()``,
+    so only one indexing run per document can be active. It is released via
+    ``finish`` on every outcome; a failed synchronous run is not retried in
+    the background because the caller already reports the error.
+    """
+    lease = acquire_lease(db, document.id)
+    if lease is None:
+        raise HTTPException(status_code=409, detail=DOCUMENT_BUSY_DETAIL)
+    job_id, attempt = lease
+    error = None
+    try:
+        index_document(document=document, db=db)
+    except Exception as exc:
+        error = str(exc) or type(exc).__name__
+        db.rollback()
+        if isinstance(exc, (ValueError, RuntimeError)):
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise
+    finally:
+        finish(db, job_id, error, attempt=attempt, retry=False)
+
+
 @router.post(
     "/documents/{document_id}/process",
     response_model=schemas.DocumentProcessingResponse,
@@ -757,11 +788,8 @@ def process_document(
     elif not has_global_case_access(current_user):
         raise HTTPException(status_code=403, detail="Kein Zugriff auf dieses Dokument")
     if document.processing_status in {"Extracting", "Chunking", "Embedding"}:
-        raise HTTPException(status_code=409, detail="Das Dokument wird bereits verarbeitet.")
-    try:
-        index_document(document=document, db=db)
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail=DOCUMENT_BUSY_DETAIL)
+    _index_with_lease(db, document)
     return schemas.DocumentProcessingResponse(
         document_id=document.id,
         processing_status=document.processing_status,
@@ -830,10 +858,7 @@ def suggest_case_for_document(
         raise HTTPException(status_code=403, detail="Kein Zugriff auf dieses Dokument")
 
     if document.embedding_status != "Ready":
-        try:
-            index_document(document=document, db=db)
-        except (ValueError, RuntimeError) as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _index_with_lease(db, document)
 
     chunks = (
         db.query(models.DocumentChunk)
