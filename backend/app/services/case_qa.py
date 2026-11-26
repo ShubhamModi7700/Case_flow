@@ -267,6 +267,12 @@ def _source_context(source: dict[str, Any]) -> str:
             lines.append(f"Anhang aus: {source['parent_filename']}")
         if source.get("root_email_filename") and source.get("root_email_filename") != source.get("parent_filename"):
             lines.append(f"Ursprüngliche E-Mail: {source['root_email_filename']}")
+    if source.get("document_incomplete"):
+        warning = (source.get("document_warning") or "ohne Angabe")[:500]
+        lines.append(
+            f"Hinweis: Dokument nur teilweise verarbeitet ({warning}). "
+            "Fehlende Inhalte nicht als „nicht vorhanden“ werten."
+        )
     lines.extend(["", "Inhalt:", source["content"]])
     return "\n".join(lines)
 

@@ -433,9 +433,15 @@ export type AssistantSource = {
   parent_filename: string | null;
   root_email_filename: string | null;
   attachment_depth: number;
+  // Source document is Partial: only its readable content was analysed.
+  // Optional: older stored responses do not have these fields.
+  document_incomplete?: boolean;
+  document_warning?: string | null;
 };
 
-export type EvidenceCoverage = { total_documents: number; ready_documents: number; failed_documents: number; other_documents: number; supplied_documents: number; supplied_chunks: number; omitted_documents: {document_id: number; filename: string}[] };
+export type IncompleteCoverageDocument = { document_id: number; filename: string; processing_error: string | null; supplied: boolean };
+
+export type EvidenceCoverage = { total_documents: number; ready_documents: number; failed_documents: number; other_documents: number; supplied_documents: number; supplied_chunks: number; omitted_documents: {document_id: number; filename: string}[]; partial_documents?: number; incomplete_documents?: IncompleteCoverageDocument[] };
 
 export type CaseAssistantResponse = {
   coverage?: EvidenceCoverage | null;

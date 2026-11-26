@@ -11,6 +11,7 @@ from app.services.case_intelligence_persistence import (
     response_from_snapshot,
 )
 from app.services.case_qa import CASE_ASSISTANT_PROMPT_VERSION, build_sources, public_sources
+from app.services.evidence_coverage import mark_incomplete_sources
 from app.services.intelligence_batches import load_case_chunks, analyze_batches
 from app.services.case_access import require_case_view
 from app.services.case_work_status import build_case_work_status
@@ -70,7 +71,7 @@ def build_case_intelligence(
     )
     try:
         chunks = load_case_chunks(db, user, case.id)
-        sources = build_sources(chunks)
+        sources = mark_incomplete_sources(build_sources(chunks), documents)
         record_ai_query_sources(db=db, query=query, chunks=chunks, sources=sources)
         result = analyze_batches(INTELLIGENCE_REQUEST, sources, documents)
         mark_ai_query_completed(db=db, query_id=query.id, result=result)

@@ -1,3 +1,5 @@
+from sqlalchemy import and_, or_
+
 from app import models, schemas
 from app.services.case_access import require_case_view
 from app.services.case_qa import answer_case_question, validate_answer_sources
@@ -12,7 +14,8 @@ def load_case_chunks(db, user, case_id):
                      c.sheet_name, c.email_section, c.metadata_json)
             .join(d, d.id == c.document_id)
             .filter(d.case_id == case_id, c.case_id == case_id,
-                    d.processing_status == 'Ready')
+                    or_(d.processing_status == 'Ready',
+                        and_(d.processing_status == 'Partial', d.embedding_status == 'Ready')))
             .order_by(c.document_id, c.chunk_index, c.id).all())
     return [dict(chunk_id=r[0], document_id=r[1], file_name=r[2], content=r[3],
                  page_number=r[4], sheet_name=r[5], email_section=r[6], metadata=r[7])
@@ -79,4 +82,8 @@ def analyze_batches(question, sources, documents, analyze=answer_case_question, 
     missing = [d.file_name for d in documents if d.id not in supplied]
     if missing:
         merged.information_gaps.insert(1, 'Nicht analysierte Dokumente: ' + '; '.join(missing))
+    incomplete = [f"{d.file_name} – {(getattr(d, 'processing_error', None) or 'ohne Angabe')[:300]}"
+                  for d in documents if getattr(d, 'processing_status', None) == 'Partial' and d.id in supplied]
+    if incomplete:
+        merged.information_gaps.insert(2 if missing else 1, 'Unvollständig verarbeitete Dokumente (nur lesbare Inhalte analysiert): ' + '; '.join(incomplete))
     return schemas.CaseAssistantModelAnswer(answer='Fallwissen aus Teilanalysen zusammengeführt.', intelligence=merged)

@@ -1,0 +1,9 @@
+*text=auto
+*.pdf binary
+*.eml binary
+*.msg binary
+*.docx binary
+*.xlsx binary
+*.png binary
+*.jpg binary
+backend/tests/fixtures/** binary

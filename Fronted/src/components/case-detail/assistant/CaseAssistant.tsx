@@ -39,6 +39,25 @@ function errorMessage(error: unknown): string {
   return "Die Anfrage an den KI-Assistenten konnte nicht verarbeitet werden.";
 }
 
+function IncompleteSourceNote({ source }: { source: AssistantSource }) {
+  if (!source.document_incomplete) return null;
+  return (
+    <div className="text-xs text-amber-800">
+      Dokument unvollständig verarbeitet{source.document_warning ? `: ${source.document_warning}` : ""}
+    </div>
+  );
+}
+
+function incompleteDocuments(sources: AssistantSource[]): { document_id: number; filename: string; warning: string | null }[] {
+  const byId = new Map<number, { document_id: number; filename: string; warning: string | null }>();
+  for (const source of sources) {
+    if (source.document_incomplete && !byId.has(source.document_id)) {
+      byId.set(source.document_id, { document_id: source.document_id, filename: source.filename, warning: source.document_warning ?? null });
+    }
+  }
+  return [...byId.values()];
+}
+
 function sourceLocation(source: AssistantSource): string {
   const parts: string[] = [];
   if (source.page_number !== null) parts.push(`Seite ${source.page_number}`);
@@ -65,9 +84,10 @@ function SourceBadges({
         {uniqueIds.map((sourceId) => {
           const source = sourcesById.get(sourceId);
           return (
-            <span key={sourceId} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700">
+            <span key={sourceId} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700" title={source?.document_incomplete ? `Dokument unvollständig verarbeitet${source.document_warning ? `: ${source.document_warning}` : ""}` : undefined}>
               [{sourceId}] {source?.filename ?? "Quelle nicht zugeordnet"}
               {source && sourceLocation(source) ? ` · ${sourceLocation(source)}` : ""}
+              {source?.document_incomplete && <span className="text-amber-800"> · unvollständig</span>}
             </span>
           );
         })}
@@ -78,10 +98,12 @@ function SourceBadges({
 
 function CoverageView({ coverage, compact = false }: { coverage: CaseAssistantResponse["coverage"]; compact?: boolean }) {
   if (!coverage) return null;
+  const incomplete = coverage.incomplete_documents ?? [];
   return <details className={compact ? "text-xs text-slate-600 [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden" : "rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700"}>
-    <summary className="cursor-pointer font-semibold" title="Dokumentenabdeckung anzeigen" aria-label="Dokumentenabdeckung anzeigen">{compact ? <span className="inline-flex items-center gap-1"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/></svg>{coverage.failed_documents > 0 && <span className="text-amber-800">{coverage.failed_documents} fehlgeschlagen</span>}{coverage.supplied_documents < coverage.total_documents && <span className="text-amber-800">Teilabdeckung</span>}</span> : `Dokumentenabdeckung: ${coverage.supplied_documents} von ${coverage.total_documents} Dokumenten im KI-Kontext`}</summary>
-    <p className="mt-2">{coverage.supplied_documents} von {coverage.total_documents} Dokumenten im KI-Kontext</p><p className="mt-2">{coverage.ready_documents} vollständig verarbeitet · {coverage.failed_documents} fehlgeschlagen · {coverage.other_documents} sonstiger Status · {coverage.supplied_chunks} Textauszüge</p>
+    <summary className="cursor-pointer font-semibold" title="Dokumentenabdeckung anzeigen" aria-label="Dokumentenabdeckung anzeigen">{compact ? <span className="inline-flex items-center gap-1"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/></svg>{coverage.failed_documents > 0 && <span className="text-amber-800">{coverage.failed_documents} fehlgeschlagen</span>}{incomplete.length > 0 && <span className="text-amber-800">{incomplete.length} unvollständig</span>}{coverage.supplied_documents < coverage.total_documents && <span className="text-amber-800">Teilabdeckung</span>}</span> : `Dokumentenabdeckung: ${coverage.supplied_documents} von ${coverage.total_documents} Dokumenten im KI-Kontext`}</summary>
+    <p className="mt-2">{coverage.supplied_documents} von {coverage.total_documents} Dokumenten im KI-Kontext</p><p className="mt-2">{coverage.ready_documents} vollständig verarbeitet · {coverage.partial_documents ?? 0} unvollständig verarbeitet · {coverage.failed_documents} fehlgeschlagen · {coverage.other_documents} sonstiger Status · {coverage.supplied_chunks} Textauszüge</p>
     <p className="mt-2 text-amber-800">Ausgewählte Textauszüge, keine vollständige Dokumenten- oder Rechtsprüfung.</p>
+    {incomplete.length > 0 && <details className="mt-2 text-amber-900"><summary className="cursor-pointer">Unvollständig verarbeitet ({incomplete.length})</summary><ul className="mt-2 max-h-48 overflow-auto list-disc pl-5">{incomplete.map(doc => <li key={doc.document_id}>{doc.filename}{doc.processing_error ? ` – ${doc.processing_error}` : ""}{doc.supplied ? "" : " · nicht im KI-Kontext"}</li>)}</ul></details>}
     {coverage.omitted_documents.length > 0 && <details className="mt-2"><summary className="cursor-pointer">Nicht im KI-Kontext ({coverage.omitted_documents.length})</summary><ul className="mt-2 max-h-48 overflow-auto list-disc pl-5">{coverage.omitted_documents.map(doc => <li key={doc.document_id}>{doc.filename}</li>)}</ul></details>}
   </details>;
 }
@@ -101,6 +123,7 @@ function SourcesDisclosure({ sources }: { sources: AssistantSource[] }) {
             {source.sender && <div className="text-xs text-slate-600">Absender: {source.sender}</div>}
             {source.is_attachment && source.parent_filename && <div className="text-xs text-slate-600">Anhang aus: {source.parent_filename}</div>}
             {sourceLocation(source) && <div className="text-xs text-slate-600">{sourceLocation(source)}</div>}
+            <IncompleteSourceNote source={source} />
           </div>
         ))}
       </div>
@@ -619,6 +642,7 @@ function CaseIntelligenceView({ item }: { item: AssistantCaseIntelligenceRespons
     [item.sources],
   );
   const intel = item.intelligence;
+  const incomplete = useMemo(() => incompleteDocuments(item.sources), [item.sources]);
   return (
     <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
       <div>
@@ -634,6 +658,14 @@ function CaseIntelligenceView({ item }: { item: AssistantCaseIntelligenceRespons
         )}
         {intel.executive_summary.length > 0 && <div className="mt-3"><EvidenceList items={intel.executive_summary} sourcesById={sourcesById} /></div>}
       </div>
+      {incomplete.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Unvollständig verarbeitete Dokumente – analysiert wurden nur die lesbaren Inhalte:</strong>
+          <ul className="mt-1 list-disc pl-5">
+            {incomplete.map((doc) => <li key={doc.document_id}>{doc.filename}{doc.warning ? ` – ${doc.warning}` : ""}</li>)}
+          </ul>
+        </div>
+      )}
       {!!intel.issues?.length && <section className="space-y-2"><h4 className="font-semibold">Fallthemen und Belege</h4><p className="text-xs text-slate-500">Aus ausgewählten Textauszügen; keine vollständige Aktenprüfung.</p>{intel.issues.map((issue, index) => <details key={index} className="rounded-lg border border-slate-200 p-3"><summary className="cursor-pointer font-semibold">{issue.title}</summary><div className="mt-3 space-y-3">{([{label: "Belegte Tatsachen", items: issue.facts}, {label: "Parteibehauptungen", items: issue.party_claims}, {label: "Gegenbelege", items: issue.counterevidence}]).map(group => group.items.length > 0 && <div key={group.label}><h5 className="text-sm font-semibold">{group.label}</h5><EvidenceList items={group.items} sourcesById={sourcesById} /></div>)}{issue.gaps.length > 0 && <div><h5 className="text-sm font-semibold">Offene Nachweise</h5><ul className="list-disc pl-5 text-sm">{issue.gaps.map((gap, i) => <li key={i}>{gap}</li>)}</ul></div>}</div></details>)}</section>}
       {intel.key_facts.length > 0 && <div><h4 className="mb-2 font-semibold">Wichtigste Kerntatsachen</h4><EvidenceList items={intel.key_facts.slice(0, 5)} sourcesById={sourcesById} /></div>}
       {intel.documented_obligations?.length > 0 && <div><h4 className="mb-2 font-semibold">Dokumentierte Verpflichtungen</h4><EvidenceList items={intel.documented_obligations} sourcesById={sourcesById} /></div>}
@@ -1033,6 +1065,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
                                 <div key={source.source_id} id={`chat-${turn.id}-source-${source.source_id}`} className={`rounded-md p-2 text-xs text-slate-700 ${selectedChatSource === `chat-${turn.id}-source-${source.source_id}` ? "bg-blue-100 ring-2 ring-blue-500" : "bg-white"}`} tabIndex={-1}>
                                   <strong>[{source.source_id}] {source.filename}</strong>
                                   {sourceLocation(source) && <span> · {sourceLocation(source)}</span>}
+                                  <IncompleteSourceNote source={source} />
                                 </div>
                               ))}
                             </div>

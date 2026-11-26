@@ -6,7 +6,7 @@ from app import models, schemas
 from app.auth import get_current_user
 from app.database import get_db
 from app.services.case_access import require_case_view
-from app.services.evidence_coverage import select_prompt_chunks, summarize_coverage
+from app.services.evidence_coverage import mark_incomplete_sources, select_prompt_chunks, summarize_coverage
 from app.services.ai_audit import (
     create_ai_query_log,
     mark_ai_query_completed,
@@ -133,7 +133,7 @@ def query_case_assistant(
         chunks = select_prompt_chunks(chunks, payload.task_type)
         documents = db.query(models.Document).filter(models.Document.case_id == case_id).order_by(models.Document.id).all()
         coverage = summarize_coverage(documents, chunks)
-        sources = build_sources(chunks)
+        sources = mark_incomplete_sources(build_sources(chunks), documents)
 
         record_ai_query_sources(
             db=db,

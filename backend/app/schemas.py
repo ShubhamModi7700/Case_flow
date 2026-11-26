@@ -754,6 +754,9 @@ class AssistantSource(BaseModel):
     parent_filename: str | None = None
     root_email_filename: str | None = None
     attachment_depth: int = 0
+    # Source document is Partial: only its readable content was available.
+    document_incomplete: bool = False
+    document_warning: str | None = None
 
 
 class AssistantCaseIssue(BaseModel):
@@ -801,6 +804,11 @@ class CoverageDocument(BaseModel):
     filename: str
 
 
+class IncompleteCoverageDocument(CoverageDocument):
+    processing_error: str | None = None
+    supplied: bool = False
+
+
 class EvidenceCoverage(BaseModel):
     total_documents: int
     ready_documents: int
@@ -809,6 +817,8 @@ class EvidenceCoverage(BaseModel):
     supplied_documents: int
     supplied_chunks: int
     omitted_documents: list[CoverageDocument] = Field(default_factory=list)
+    partial_documents: int = 0
+    incomplete_documents: list[IncompleteCoverageDocument] = Field(default_factory=list)
 
 
 class CaseAssistantResponse(CaseAssistantModelAnswer):
