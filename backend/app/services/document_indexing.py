@@ -37,6 +37,7 @@ MIN_OCR_IMAGE_BYTES = 15_000
 MIN_OCR_IMAGE_SIDE = 100           # px, shorter side
 MIN_OCR_IMAGE_PIXELS = 40_000      # px area, about 200 x 200
 LARGE_IMAGE_PIXELS = 480_000       # px area, about 800 x 600: photo, scan, screenshot
+MIN_EMBEDDED_OCR_SIDE = 250        # px, shorter side; medium cid image below: logo or banner
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # SOF0-SOF15 carry the frame size; C4 (DHT), C8 (JPG) and CC (DAC) are no frames.
@@ -126,7 +127,8 @@ def image_ocr_skip_reason(*, content: bytes, embedded: bool) -> str | None:
     the HTML body via "cid:" (``embedded``), not by file name (audit 2.7):
     - too small to carry readable text: skipped;
     - large (photo, scan, screenshot): OCR, also when embedded;
-    - medium and embedded in the body: logo or signature banner, skipped;
+    - medium and embedded in the body: skipped as logo or banner if the
+      short side is below MIN_EMBEDDED_OCR_SIDE, else OCR (pasted screenshot);
     - medium attachment, or size unknown: OCR from MIN_OCR_IMAGE_BYTES.
     PDFs are not filtered here; scanned PDFs keep using the PDF vision
     fallback in document_extraction.py.
@@ -144,7 +146,9 @@ def image_ocr_skip_reason(*, content: bytes, embedded: bool) -> str | None:
     if width * height >= LARGE_IMAGE_PIXELS:
         return None
     if embedded:
-        return f"im E-Mail-Text eingebettet, {pixel_size}, vermutlich Logo oder Signatur"
+        if min(width, height) < MIN_EMBEDDED_OCR_SIDE:
+            return f"im E-Mail-Text eingebettet, {pixel_size}, vermutlich Logo oder Signatur"
+        return None
     if len(content) < MIN_OCR_IMAGE_BYTES:
         return f"klein, {pixel_size}, {byte_size}"
     return None

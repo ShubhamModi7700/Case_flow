@@ -256,6 +256,32 @@ def test_notes_of_a_forwarded_message_stay_on_its_own_chunks(ocr):
     ]
 
 
+def test_screenshot_pasted_into_the_body_is_ocr_indexed(ocr):
+    # 700×450 px is below LARGE_IMAGE_PIXELS; it was skipped as a logo before
+    # and the document still ended as Ready.
+    message = EmailMessage()
+    message["From"] = "mandant@example.test"
+    message["Subject"] = "Fehlermeldung"
+    message.set_content("MK_SCREENSHOT_BODY Siehe Screenshot.")
+    message.add_alternative(
+        '<p>MK_SCREENSHOT_BODY Siehe Screenshot.</p><img src="cid:image001.png@01DB">',
+        subtype="html",
+    )
+    message.get_payload()[1].add_related(
+        _png(700, 450, 40_000), maintype="image", subtype="png",
+        cid="<image001.png@01DB>", filename="image001.png",
+    )
+
+    prepared, warnings = prepare_document_chunks(file_name="screenshot.eml", content=message.as_bytes())
+
+    assert warnings == []
+    assert _mail_notes(prepared) == []
+    assert [call.kwargs["file_name"] for call in ocr.call_args_list] == ["image001.png"]
+    chunks = [item for item in prepared if item["metadata"].get("attachment_filename") == "image001.png"]
+    assert chunks and chunks[0]["source_type"] == "image_ocr"
+    assert "MK_OCR_TEXT" in _text(chunks)
+
+
 # ---- Image decision by size and cid (2.7) ----
 
 
@@ -266,7 +292,13 @@ def test_notes_of_a_forwarded_message_stay_on_its_own_chunks(ocr):
         (_png(1200, 80, 50_000), False, "zu klein, 1200×80 px"),
         (_png(1280, 800, 60_000), True, None),  # screenshot pasted into the body
         (_png(1240, 1754, 10_000), False, None),  # 1-bit A4 scan, few bytes
+        (_png(300, 100, 12_000), True, "zu klein, 300×100 px"),  # signature logo
         (_png(600, 200, 45_000), True, "im E-Mail-Text eingebettet, 600×200 px, vermutlich Logo oder Signatur"),
+        (_png(800, 249, 30_000), True, "im E-Mail-Text eingebettet, 800×249 px, vermutlich Logo oder Signatur"),
+        (_png(800, 250, 30_000), True, None),  # short side at the limit: OCR
+        (_png(700, 450, 40_000), True, None),  # screenshot pasted into the body
+        (_png(400, 800, 40_000), True, None),  # phone screenshot pasted into the body
+        (_png(700, 450, 8_000), True, None),  # flat screenshot: no byte rule for cid images
         (_png(600, 400, 30_000), False, None),
         (_png(400, 150, 8_000), False, "klein, 400×150 px, 8000 Bytes"),
         (PNG_MAGIC + b"\x00" * 20_000, True, None),  # header unreadable: byte rule
@@ -274,7 +306,10 @@ def test_notes_of_a_forwarded_message_stay_on_its_own_chunks(ocr):
     ],
     ids=[
         "tiny", "thin-banner", "large-cid-screenshot", "large-scan-few-bytes",
-        "medium-cid-logo", "medium-attachment", "medium-attachment-few-bytes",
+        "cid-signature-logo", "medium-cid-logo", "medium-cid-short-side-below-limit",
+        "medium-cid-short-side-at-limit", "medium-cid-pasted-screenshot",
+        "medium-cid-phone-screenshot", "medium-cid-screenshot-few-bytes",
+        "medium-attachment", "medium-attachment-few-bytes",
         "unknown-dims-large", "unknown-dims-small",
     ],
 )
