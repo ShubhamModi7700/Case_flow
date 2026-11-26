@@ -238,8 +238,6 @@ def _build_context(
                     f"- Dokument-ID {item.document_id}; "
                     f"Zusammenfassung: {item.suggested_summary or 'Nicht angegeben'}; "
                     f"Letzte Entwicklung: {item.suggested_latest_development or 'Nicht angegeben'}; "
-                    f"Neue Erkenntnisse: "
-                    f"{'; '.join(item.new_facts or []) or 'Keine'}; "
                     f"Nächste Maßnahme: {item.suggested_next_action or 'Nicht angegeben'}"
                 )
                 for item in confirmed_suggestions
@@ -326,9 +324,7 @@ def _build_management_context(
                     f"Vorgeschlagene Frist: {item.suggested_deadline or 'Nicht angegeben'}; "
                     f"Nächste Maßnahme: {item.suggested_next_action or 'Nicht angegeben'}; "
                     f"Risikohinweis: {item.suggested_risk or 'Nicht angegeben'}; "
-                    f"Risikobegründung: {item.suggested_risk_reason or 'Nicht angegeben'}; "
-                    f"Neue Erkenntnisse: "
-                    f"{'; '.join(item.new_facts or []) or 'Keine'}"
+                    f"Risikobegründung: {item.suggested_risk_reason or 'Nicht angegeben'}"
                 )
                 for item in confirmed_suggestions
             )
@@ -507,11 +503,6 @@ def analyze_document(
         relevant_document_ids=[
             item.document_id for item in analysis.relevant_documents
         ],
-        new_facts=analysis.new_facts,
-        proposed_tasks=[
-            item.model_dump(mode="json") for item in analysis.proposed_tasks
-        ],
-        created_task_ids=[],
         status="Pending",
         model_name=analysis_model(),
         prompt_version=DOCUMENT_ANALYSIS_PROMPT_VERSION,
@@ -594,52 +585,6 @@ def approve_suggestion(
             if payload.deadline is not None:
                 case.primary_deadline = payload.deadline
 
-        proposed_tasks = suggestion.proposed_tasks or []
-        selected_indexes = sorted(set(payload.selected_task_indexes))
-        invalid_indexes = [
-            index
-            for index in selected_indexes
-            if index < 0 or index >= len(proposed_tasks)
-        ]
-        if invalid_indexes:
-            raise HTTPException(
-                422,
-                "Mindestens eine ausgewählte KI-Aufgabe ist nicht mehr verfügbar.",
-            )
-
-        created_task_ids: list[int] = []
-        created_task_titles: list[str] = []
-        for index in selected_indexes:
-            task_payload = dict(proposed_tasks[index])
-            task_payload.pop("evidence", None)
-            if not task_payload.get("priority"):
-                task_payload["priority"] = schemas.TaskPriority.MEDIUM.value
-            task_payload["status"] = schemas.TaskStatus.OPEN.value
-            validated_task = schemas.TaskCreate.model_validate(task_payload)
-
-            duplicate = (
-                db.query(models.Task)
-                .filter(
-                    models.Task.case_id == case.id,
-                    models.Task.title == validated_task.title,
-                    models.Task.status == schemas.TaskStatus.OPEN.value,
-                )
-                .first()
-            )
-            if duplicate is not None:
-                continue
-
-            task = models.Task(
-                case_id=case.id,
-                **validated_task.model_dump(),
-            )
-            db.add(task)
-            db.flush()
-            created_task_ids.append(task.id)
-            created_task_titles.append(task.title)
-
-        suggestion.created_task_ids = created_task_ids
-
         document.case_id = case.id
         db.query(models.DocumentChunk).filter(
             models.DocumentChunk.document_id == document.id
@@ -686,14 +631,6 @@ def approve_suggestion(
                 approved_changes.append(
                     f"Risikobegründung: {payload.risk_reason}"
                 )
-        if suggestion.new_facts:
-            approved_changes.append(
-                "Neue Erkenntnisse: " + "; ".join(suggestion.new_facts)
-            )
-        if created_task_titles:
-            approved_changes.append(
-                "Übernommene Aufgaben: " + "; ".join(created_task_titles)
-            )
         if suggestion.current_case_id != case.id:
             approved_changes.append(
                 f"Dokument dem Fall CF-{case.id:04d} zugeordnet"
@@ -746,7 +683,6 @@ def approve_suggestion(
         "status": "approved",
         "case_id": case.id,
         "management_summary_created": management_summary_created,
-        "tasks_created": len(suggestion.created_task_ids or []),
     }
 
 
