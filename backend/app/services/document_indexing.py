@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 import os
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,8 @@ from app.services.openai_client import embedding_model
 from app.storage import download_object
 
 
+logger = logging.getLogger(__name__)
+
 MAX_ATTACHMENT_BYTES = int(os.getenv("MAX_ATTACHMENT_MB", "50")) * 1024 * 1024
 MAX_ATTACHMENT_DEPTH = int(os.getenv("MAX_ATTACHMENT_DEPTH", "5"))
 MAX_TOTAL_ATTACHMENT_BYTES = int(os.getenv("MAX_TOTAL_ATTACHMENT_MB", "250")) * 1024 * 1024
@@ -28,37 +32,122 @@ SUPPORTED_ATTACHMENT_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".webp",
 }
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
-DECORATIVE_IMAGE_WORDS = {
-    "logo", "icon", "linkedin", "facebook", "instagram", "twitter",
-    "signature", "email-signature", "profile", "avatar", "employee-photo",
-}
+# Image filter (audit 2.7): decided by size and "cid:" embedding, never by name.
 MIN_OCR_IMAGE_BYTES = 15_000
+MIN_OCR_IMAGE_SIDE = 100           # px, shorter side
+MIN_OCR_IMAGE_PIXELS = 40_000      # px area, about 200 x 200
+LARGE_IMAGE_PIXELS = 480_000       # px area, about 800 x 600: photo, scan, screenshot
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# SOF0-SOF15 carry the frame size; C4 (DHT), C8 (JPG) and CC (DAC) are no frames.
+_JPEG_SOF_MARKERS = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+# TEM and RST0-RST7 have no length field.
+_JPEG_STANDALONE_MARKERS = frozenset({0x01, *range(0xD0, 0xD8)})
 
 
-def should_ocr_image_attachment(
-    *, file_name: str, content: bytes, image_format: str | None = None
-) -> bool:
-    """Skip common email decoration while OCR-ing real image attachments.
+def _png_dimensions(content: bytes) -> tuple[int, int] | None:
+    if content[12:16] != b"IHDR":
+        return None
+    return struct.unpack(">II", content[16:24])
 
-    This is deliberately conservative for Outlook-style embedded images.
-    PDFs are not filtered here; scanned PDFs keep using the existing PDF
-    vision fallback in document_extraction.py. ``image_format`` is the
-    detected format for names without an image extension.
+
+def _jpeg_dimensions(content: bytes) -> tuple[int, int] | None:
+    position = 2
+    while position + 4 <= len(content):
+        if content[position] != 0xFF:
+            return None
+        marker = content[position + 1]
+        if marker == 0xFF:  # fill byte
+            position += 1
+            continue
+        if marker in _JPEG_STANDALONE_MARKERS:
+            position += 2
+            continue
+        if marker in {0xD9, 0xDA}:  # end of image or scan data before any frame header
+            return None
+        if marker in _JPEG_SOF_MARKERS:
+            height, width = struct.unpack(">HH", content[position + 5:position + 9])
+            return width, height
+        (length,) = struct.unpack(">H", content[position + 2:position + 4])
+        if length < 2:
+            return None
+        position += 2 + length
+    return None
+
+
+def _webp_dimensions(content: bytes) -> tuple[int, int] | None:
+    if len(content) < 30:
+        return None
+    chunk = content[12:16]
+    if chunk == b"VP8 ":  # lossy: start code, then 14-bit width and height
+        if content[23:26] != b"\x9d\x01\x2a":
+            return None
+        width, height = struct.unpack("<HH", content[26:30])
+        return width & 0x3FFF, height & 0x3FFF
+    if chunk == b"VP8L":  # lossless: signature 0x2F, then 14 bits each, minus one
+        if content[20] != 0x2F:
+            return None
+        bits = int.from_bytes(content[21:25], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if chunk == b"VP8X":  # extended: 24 bits each, minus one
+        return (
+            int.from_bytes(content[24:27], "little") + 1,
+            int.from_bytes(content[27:30], "little") + 1,
+        )
+    return None
+
+
+def _image_dimensions(content: bytes) -> tuple[int, int] | None:
+    """Width and height in pixels from the file header, or None if unreadable.
+
+    Only the header is read; the image is not decoded. The format is taken
+    from the magic bytes, so a wrong file extension does not matter.
     """
-    name = Path(file_name).name.lower()
-    extension = image_format or Path(name).suffix.lower()
-    if extension not in IMAGE_EXTENSIONS:
-        return False
-    if not content or len(content) < MIN_OCR_IMAGE_BYTES:
-        return False
-    if any(word in name for word in DECORATIVE_IMAGE_WORDS):
-        return False
+    try:
+        if content.startswith(_PNG_SIGNATURE):
+            dimensions = _png_dimensions(content)
+        elif content.startswith(b"\xff\xd8\xff"):
+            dimensions = _jpeg_dimensions(content)
+        elif content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+            dimensions = _webp_dimensions(content)
+        else:
+            return None
+    except (struct.error, IndexError):
+        return None
+    if dimensions is None or dimensions[0] <= 0 or dimensions[1] <= 0:
+        return None
+    return dimensions
 
-    stem = Path(name).stem
-    if stem.startswith("image") and stem[5:].isdigit():
-        return False
 
-    return True
+def image_ocr_skip_reason(*, content: bytes, embedded: bool) -> str | None:
+    """Return why an image attachment is not sent to OCR, or None to OCR it.
+
+    Decided by pixel size, byte size and whether the image is referenced from
+    the HTML body via "cid:" (``embedded``), not by file name (audit 2.7):
+    - too small to carry readable text: skipped;
+    - large (photo, scan, screenshot): OCR, also when embedded;
+    - medium and embedded in the body: logo or signature banner, skipped;
+    - medium attachment, or size unknown: OCR from MIN_OCR_IMAGE_BYTES.
+    PDFs are not filtered here; scanned PDFs keep using the PDF vision
+    fallback in document_extraction.py.
+    """
+    byte_size = f"{len(content)} Bytes"
+    dimensions = _image_dimensions(content)
+    if dimensions is None:
+        if len(content) < MIN_OCR_IMAGE_BYTES:
+            return f"{byte_size}, Abmessungen nicht lesbar"
+        return None
+    width, height = dimensions
+    pixel_size = f"{width}×{height} px"
+    if min(width, height) < MIN_OCR_IMAGE_SIDE or width * height < MIN_OCR_IMAGE_PIXELS:
+        return f"zu klein, {pixel_size}"
+    if width * height >= LARGE_IMAGE_PIXELS:
+        return None
+    if embedded:
+        return f"im E-Mail-Text eingebettet, {pixel_size}, vermutlich Logo oder Signatur"
+    if len(content) < MIN_OCR_IMAGE_BYTES:
+        return f"klein, {pixel_size}, {byte_size}"
+    return None
 
 
 def _document_level_metadata(extracted: ExtractedDocument) -> dict[str, Any]:
@@ -85,9 +174,17 @@ def _prepare_extracted_document(
     Attachment contents are not written back to storage and no original file is
     modified. Every attachment chunk retains enough provenance to show the
     attachment filename and the parent/root email in citations.
+
+    Returns the chunks and the warnings: events after which content may be
+    missing or wrong; they make the document Partial. Notes (nothing of value
+    was lost, e.g. a logo or a signature file skipped) are not returned but
+    stored as "processing_notes" in the metadata of this document's own
+    chunks.
     """
     prepared: list[dict[str, Any]] = []
     warnings: list[str] = []
+    notes: list[str] = []
+    own_section_metadata: list[dict[str, Any]] = []
     if budget is None:
         budget = {"count": 0, "bytes": 0}
 
@@ -121,6 +218,7 @@ def _prepare_extracted_document(
         if is_attachment:
             section_metadata["attachment_filename"] = current_filename
             section_metadata["root_email_filename"] = root_filename
+        own_section_metadata.append(section_metadata)
 
         for chunk in split_text(section.text):
             prepared.append(
@@ -146,11 +244,6 @@ def _prepare_extracted_document(
 
     for attachment in extracted.attachments:
         attachment_name = Path(attachment.file_name).name
-        if attachment.embedded_image and len(attachment.content) < MIN_OCR_IMAGE_BYTES:
-            # Small unnamed image referenced from the HTML body (signature
-            # logo): decoration, listed in the email's "embedded_images"
-            # metadata. No warning and no budget, as before audit 2.3.
-            continue
         extension = Path(attachment_name).suffix.lower()
         # Names without a known extension: Content-Type and magic bytes (audit 2.4).
         document_format = detect_document_format(
@@ -159,7 +252,21 @@ def _prepare_extracted_document(
             content_type=attachment.content_type,
         )
         if document_format == ".p7s":
-            warnings.append(f"Anhang {attachment_name}: Signaturdatei wird nicht als Text indexiert.")
+            # A detached signature holds no content of the email: a note.
+            notes.append(f"Anhang {attachment_name}: Signaturdatei wird nicht als Text indexiert.")
+            continue
+        if (
+            attachment.embedded_image
+            and document_format not in IMAGE_EXTENSIONS
+            and (attachment.content_type or "").startswith("image/")
+            and len(attachment.content) < MIN_OCR_IMAGE_BYTES
+        ):
+            # Small image in another format (e.g. GIF) inside the HTML body:
+            # signature decoration, skipped silently before; now a note.
+            notes.append(
+                f"Anhang {attachment_name}: Bild nicht per OCR verarbeitet "
+                f"(im E-Mail-Text eingebettet, {len(attachment.content)} Bytes)."
+            )
             continue
         if document_format not in SUPPORTED_ATTACHMENT_EXTENSIONS:
             if extension:
@@ -179,21 +286,25 @@ def _prepare_extracted_document(
                 f"das konfigurierte Limit von {MAX_ATTACHMENT_BYTES / 1048576:.0f} MB."
             )
             continue
+        # The image filter runs before the budget is charged, so a skipped
+        # logo does not take the place of a real attachment (audit 2.8).
+        if document_format in IMAGE_EXTENSIONS:
+            skip_reason = image_ocr_skip_reason(
+                content=attachment.content, embedded=attachment.embedded_image
+            )
+            if skip_reason:
+                notes.append(
+                    f"Anhang {attachment_name}: Bild nicht per OCR verarbeitet ({skip_reason})."
+                )
+                continue
         if budget["count"] >= MAX_ATTACHMENT_COUNT or budget["bytes"] + attachment_size > MAX_TOTAL_ATTACHMENT_BYTES:
             warnings.append(
                 f"Anhang {attachment_name}: Gesamtlimit für Anzahl oder Datenmenge erreicht."
             )
             continue
+        # Charged before extraction: a failing extraction has used the work too.
         budget["count"] += 1
         budget["bytes"] += attachment_size
-
-        if document_format in IMAGE_EXTENSIONS and not should_ocr_image_attachment(
-            file_name=attachment_name,
-            content=attachment.content,
-            image_format=document_format,
-        ):
-            warnings.append(f"Anhang {attachment_name}: als dekoratives oder zu kleines Bild von OCR ausgenommen.")
-            continue
 
         try:
             child = extract_document(
@@ -217,6 +328,9 @@ def _prepare_extracted_document(
         prepared.extend(child_prepared)
         warnings.extend(child_warnings)
 
+    if notes:
+        for section_metadata in own_section_metadata:
+            section_metadata["processing_notes"] = list(notes)
     return prepared, warnings
 
 
@@ -285,6 +399,19 @@ def prepare_document_chunks(*, file_name: str, content: bytes) -> tuple[list[dic
     return _remove_nul_characters(prepared, warnings)
 
 
+def _processing_notes(prepared: list[dict[str, Any]]) -> list[str]:
+    """Notes from the chunk metadata; a metadata dict shared by chunks counts once."""
+    notes: list[str] = []
+    seen: set[int] = set()
+    for item in prepared:
+        metadata = item.get("metadata") or {}
+        if id(metadata) in seen:
+            continue
+        seen.add(id(metadata))
+        notes.extend(metadata.get("processing_notes", []))
+    return notes
+
+
 def index_document(*, document: models.Document, db: Session) -> None:
     document.processing_status = "Extracting"
     document.embedding_status = "Processing"
@@ -328,16 +455,23 @@ def index_document(*, document: models.Document, db: Session) -> None:
                 )
             )
 
+        # Only warnings make a document Partial; notes go to the log only
+        # (and stay in the chunk metadata).
         document.processing_status = "Partial" if warnings else "Ready"
         document.embedding_status = "Ready"
         document.chunk_count = len(prepared)
         document.processed_at = utc_now()
         document.processing_error = " | ".join(warnings)[:4000] if warnings else None
         if warnings:
-            import logging
-            logging.getLogger(__name__).warning(
+            logger.warning(
                 "Document %s indexed with attachment warnings: %s",
                 document.id, " | ".join(warnings[:20]),
+            )
+        notes = _processing_notes(prepared)
+        if notes:
+            logger.info(
+                "Document %s indexed with notes: %s",
+                document.id, " | ".join(notes[:20]),
             )
         db.commit()
     except Exception as exc:

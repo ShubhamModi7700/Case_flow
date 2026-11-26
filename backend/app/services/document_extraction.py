@@ -41,8 +41,9 @@ class ExtractedAttachment:
     file_name: str
     content: bytes
     content_type: str | None = None
-    # Unnamed image referenced from the HTML body via "cid:" (e.g. a signature
-    # logo). Small ones are skipped without a warning during indexing.
+    # Part referenced from the HTML body via "cid:", with or without file name
+    # (e.g. an Outlook signature logo "image001.png"). Indexing sends such an
+    # image to OCR only if it is large (audit 2.7).
     embedded_image: bool = False
 
 
@@ -608,14 +609,14 @@ def extract_eml(content: bytes) -> ExtractedDocument:
             attachment_errors.append(f"Anhang {label}: MIME-Nutzdaten konnten nicht gelesen werden.")
             continue
         payload = bytes(payload)
-        embedded_image = False
+        unnamed_embedded_image = False
         if original_name:
             file_name = Path(original_name).name
         else:
-            file_name, embedded_image = _generated_attachment_name(
+            file_name, unnamed_embedded_image = _generated_attachment_name(
                 part, index, payload, referenced_content_ids
             )
-        if embedded_image:
+        if unnamed_embedded_image:
             embedded_image_names.append(file_name)
         else:
             attachment_names.append(file_name)
@@ -624,7 +625,8 @@ def extract_eml(content: bytes) -> ExtractedDocument:
                 file_name=file_name,
                 content=payload,
                 content_type=part.get_content_type(),
-                embedded_image=embedded_image,
+                # Named parts too: Outlook names its inline images (audit 2.7).
+                embedded_image=_content_id(part) in referenced_content_ids,
             )
         )
 
@@ -672,6 +674,29 @@ def _msg_attachment_bytes(attachment: Any) -> bytes | None:
     return None
 
 
+def _msg_attachment_content_id(attachment: Any) -> str | None:
+    try:
+        value = getattr(attachment, "cid", None)
+    except Exception:
+        return None
+    value = str(value or "").strip().strip("<>").strip()
+    return value.casefold() or None
+
+
+def _msg_html_content_ids(message: Any) -> set[str]:
+    """Content IDs referenced from the HTML body of an MSG; empty if unreadable."""
+    try:
+        html = message.htmlBody
+    except Exception:
+        return set()
+    if isinstance(html, (bytes, bytearray)):
+        # "cid:" references are ASCII, so the exact HTML encoding does not matter.
+        html = bytes(html).decode("latin-1")
+    if not isinstance(html, str):
+        return set()
+    return _referenced_content_ids([html])
+
+
 def extract_msg_document(content: bytes) -> ExtractedDocument:
     message = extract_msg.Message(BytesIO(content))
     try:
@@ -696,6 +721,8 @@ def extract_msg_document(content: bytes) -> ExtractedDocument:
         attachment_names: list[str] = []
         attachment_errors: list[str] = []
         msg_attachments = list(getattr(message, "attachments", []) or [])
+        # Read only when needed: htmlBody may be generated from RTF.
+        referenced_content_ids: set[str] | None = None
         for index, attachment in enumerate(msg_attachments, start=1):
             file_name = (
                 getattr(attachment, "longFilename", None)
@@ -707,12 +734,16 @@ def extract_msg_document(content: bytes) -> ExtractedDocument:
             if payload is None:
                 attachment_errors.append(f"Anhang {file_name}: MSG-Nutzdaten konnten nicht gelesen werden (ggf. eingebettete E-Mail).")
                 continue
+            content_id = _msg_attachment_content_id(attachment)
+            if content_id and referenced_content_ids is None:
+                referenced_content_ids = _msg_html_content_ids(message)
             attachment_names.append(file_name)
             attachments.append(
                 ExtractedAttachment(
                     file_name=file_name,
                     content=payload,
                     content_type=getattr(attachment, "mimetype", None),
+                    embedded_image=bool(content_id) and content_id in (referenced_content_ids or set()),
                 )
             )
 

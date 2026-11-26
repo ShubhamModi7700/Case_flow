@@ -13,7 +13,8 @@ Fix: every leaf part that is not body text becomes an attachment; unnamed
 parts get a readable generated name. When the name has no known extension,
 the format is detected from magic bytes and the Content-Type; unknown binary
 data is never indexed as text. Small unnamed images referenced from the HTML
-body via "cid:" (signature logos) are skipped without warning and budget.
+body via "cid:" (signature logos) are skipped without budget, with a note
+instead of a warning (see test_email_image_notes.py for audit 2.7/2.8).
 
 Controls Q2-06 (e05), Q2-12 (e13) and Q2-13 (e14) must keep working.
 """
@@ -63,6 +64,11 @@ def _chunks_of(prepared, attachment_name: str):
         item for item in prepared
         if item["metadata"].get("attachment_filename") == attachment_name
     ]
+
+
+def _mail_notes(prepared) -> list[str]:
+    mail_chunk = next(item for item in prepared if not item["metadata"]["is_attachment"])
+    return mail_chunk["metadata"].get("processing_notes", [])
 
 
 def _attachment_names(prepared) -> set[str]:
@@ -354,7 +360,9 @@ def test_unnamed_signature_part_follows_p7s_rule(openai_calls):
 
     prepared, warnings = prepare_document_chunks(file_name="signiert.eml", content=message.as_bytes())
 
-    assert warnings == [
+    # A note, not a warning: the signature holds no content of the email.
+    assert warnings == []
+    assert _mail_notes(prepared) == [
         "Anhang Anhang_ohne_Namen_1.p7s: Signaturdatei wird nicht als Text indexiert."
     ]
     assert _attachment_names(prepared) == set()
@@ -366,8 +374,10 @@ def test_unnamed_small_image_without_cid_goes_through_image_filter(openai_calls)
 
     prepared, warnings = prepare_document_chunks(file_name="bild.eml", content=message.as_bytes())
 
-    assert warnings == [
-        "Anhang Anhang_ohne_Namen_1.png: als dekoratives oder zu kleines Bild von OCR ausgenommen."
+    assert warnings == []
+    assert _mail_notes(prepared) == [
+        "Anhang Anhang_ohne_Namen_1.png: Bild nicht per OCR verarbeitet "
+        "(2008 Bytes, Abmessungen nicht lesbar)."
     ]
     openai_calls.assert_not_called()
 

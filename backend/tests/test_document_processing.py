@@ -138,23 +138,28 @@ def test_case_relevant_image_attachment_is_ocr_indexed():
     assert ocr_chunks[0]["metadata"]["ocr"] is True
 
 
-def test_outlook_decorative_image_is_skipped_with_explanatory_warning():
+def test_image001_attachment_is_not_skipped_by_name():
+    # Audit 2.7: "image<digits>" used to be skipped by name. A real attachment
+    # not referenced from the HTML body is decided by size only; signature
+    # logos are covered in test_email_image_notes.py.
     payload = _email_with_image_attachment(
         attachment_name="image001.png",
         attachment_bytes=b"x" * 30_000,
     )
 
-    with patch("app.services.document_extraction.extract_image_with_openai") as ocr:
+    with patch(
+        "app.services.document_extraction.extract_image_with_openai",
+        return_value="Schadensbild Fahrzeugfront",
+    ) as ocr:
         prepared, warnings = prepare_document_chunks(
-            file_name="signature-mail.eml",
+            file_name="scan-mail.eml",
             content=payload,
         )
 
-    assert len(warnings) == 1
-    assert "image001.png" in warnings[0]
-    assert "von OCR ausgenommen" in warnings[0]
-    assert not any(item["source_type"] == "image_ocr" for item in prepared)
-    ocr.assert_not_called()
+    assert warnings == []
+    ocr.assert_called_once()
+    ocr_chunks = [item for item in prepared if item["source_type"] == "image_ocr"]
+    assert ocr_chunks and ocr_chunks[0]["metadata"]["attachment_filename"] == "image001.png"
 
 
 # ---- From test_document_preview_route.py ----
