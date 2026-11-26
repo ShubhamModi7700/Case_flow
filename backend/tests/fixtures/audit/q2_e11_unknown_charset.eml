@@ -1,0 +1,16 @@
+From: a@example.test
+To: b@example.test
+Subject: E11 Charset
+Date: Tue, 24 Nov 2026 10:00:00 +0100
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BND"
+
+--BND
+Content-Type: text/plain; charset="utf-8"
+
+MK_E11_OK gueltiger Teil
+--BND
+Content-Type: text/plain; charset="x-unknown-legacy"
+
+MK_E11_BADCHARSET wichtiger Inhalt im zweiten Teil
+--BND--

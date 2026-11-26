@@ -1,0 +1,23 @@
+Content-Type: multipart/mixed; boundary="===============4229099738849691393=="
+MIME-Version: 1.0
+From: absender@example.test
+To: empfaenger@example.test
+Subject: E7 Termin
+Date: Tue, 24 Nov 2026 10:00:00 +0100
+
+--===============4229099738849691393==
+Content-Type: text/plain; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+TUtfRTdfQk9EWQ==
+
+--===============4229099738849691393==
+Content-Type: text/calendar; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+QkVHSU46VkNBTEVOREFSCkJFR0lOOlZFVkVOVApTVU1NQVJZOk1LX0U3X0lDUyBHZXJpY2h0c3Rl
+cm1pbgpEVFNUQVJUOjIwMjYxMjE1VDA5MDAwMFoKRU5EOlZFVkVOVApFTkQ6VkNBTEVOREFSCg==
+
+--===============4229099738849691393==--

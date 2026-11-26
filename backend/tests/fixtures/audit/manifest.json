@@ -1,0 +1,455 @@
+{
+  "q1_text_30p.pdf": {
+    "bytes": 24172,
+    "markers": [
+      "MK_PDF_P0001",
+      "MK_PDF_P0002",
+      "MK_PDF_P0003",
+      "MK_PDF_P0004",
+      "MK_PDF_P0005",
+      "MK_PDF_P0006",
+      "MK_PDF_P0007",
+      "MK_PDF_P0008",
+      "MK_PDF_P0009",
+      "MK_PDF_P0010",
+      "MK_PDF_P0011",
+      "MK_PDF_P0012",
+      "MK_PDF_P0013",
+      "MK_PDF_P0014",
+      "MK_PDF_P0015",
+      "MK_PDF_P0016",
+      "MK_PDF_P0017",
+      "MK_PDF_P0018",
+      "MK_PDF_P0019",
+      "MK_PDF_P0020",
+      "MK_PDF_P0021",
+      "MK_PDF_P0022",
+      "MK_PDF_P0023",
+      "MK_PDF_P0024",
+      "MK_PDF_P0025",
+      "MK_PDF_P0026",
+      "MK_PDF_P0027",
+      "MK_PDF_P0028",
+      "MK_PDF_P0029",
+      "MK_PDF_P0030"
+    ],
+    "note": ""
+  },
+  "q1_mixed_1text_2scan.pdf": {
+    "bytes": 313396,
+    "markers": [
+      "MK_MIX_P1",
+      "MK_MIX_P2",
+      "MK_MIX_P3"
+    ],
+    "note": "Seite 1 Textlayer, Seiten 2-3 nur Bild"
+  },
+  "q1_scanned_3p.pdf": {
+    "bytes": 471528,
+    "markers": [
+      "MK_SCAN_P1",
+      "MK_SCAN_P2",
+      "MK_SCAN_P3"
+    ],
+    "note": "nur Bildseiten"
+  },
+  "perf_text_10p.pdf": {
+    "bytes": 17767,
+    "markers": [],
+    "note": "Performance, ca. 3.000 Zeichen/Seite"
+  },
+  "perf_text_100p.pdf": {
+    "bytes": 170829,
+    "markers": [],
+    "note": "Performance, ca. 3.000 Zeichen/Seite"
+  },
+  "perf_text_300p.pdf": {
+    "bytes": 511180,
+    "markers": [],
+    "note": "Performance, ca. 3.000 Zeichen/Seite"
+  },
+  "perf_text_1000p.pdf": {
+    "bytes": 1705221,
+    "markers": [],
+    "note": "Performance, ca. 3.000 Zeichen/Seite"
+  },
+  "q1_docx_features.docx": {
+    "bytes": 38725,
+    "markers": [
+      "MK_DOCX_BEFORE",
+      "MK_DOCX_TABLE",
+      "MK_DOCX_AFTER",
+      "MK_DOCX_HEADER",
+      "MK_DOCX_FOOTER",
+      "MK_DOCX_NESTED",
+      "MK_DOCX_SDT",
+      "MK_DOCX_INS",
+      "MK_DOCX_TEXTBOX",
+      "MK_DOCX_COMMENT"
+    ],
+    "note": ""
+  },
+  "q1_xlsx_features.xlsx": {
+    "bytes": 6907,
+    "markers": [
+      "MK_XLSX_S1",
+      "MK_XLSX_FORMEL",
+      "MK_XLSX_COMMENT",
+      "MK_XLSX_HIDDEN",
+      "15.03.2026",
+      "1.234,50"
+    ],
+    "note": ""
+  },
+  "perf_xlsx_10k_rows.xlsx": {
+    "bytes": 391975,
+    "markers": [],
+    "note": ""
+  },
+  "q2_e01_plain_plus_html.eml": {
+    "bytes": 806,
+    "markers": [
+      "MK_E1_PLAIN",
+      "MK_E1_HTML_ONLY"
+    ],
+    "note": "Inhalt nur in HTML-Alternative"
+  },
+  "q2_e02_forward_rfc822.eml": {
+    "bytes": 3326,
+    "markers": [
+      "MK_E2_OUTER",
+      "MK_E2_INNER_SUBJECT",
+      "MK_E2_INNER_FROM",
+      "MK_E2_INNER_BODY",
+      "MK_E2_INNER_PDF"
+    ],
+    "note": ""
+  },
+  "q2_e02b_forward_rfc822_named.eml": {
+    "bytes": 3363,
+    "markers": [
+      "MK_E2B_OUTER",
+      "MK_E2_INNER_SUBJECT",
+      "MK_E2_INNER_FROM",
+      "MK_E2_INNER_BODY",
+      "MK_E2_INNER_PDF"
+    ],
+    "note": ""
+  },
+  "q2_e03_pdf_without_filename.eml": {
+    "bytes": 2626,
+    "markers": [
+      "MK_E3_BODY",
+      "MK_E3_NONAME"
+    ],
+    "note": ""
+  },
+  "q2_e04_pdf_without_extension.eml": {
+    "bytes": 2680,
+    "markers": [
+      "MK_E4_BODY",
+      "MK_E4_NOEXT"
+    ],
+    "note": ""
+  },
+  "q2_e05_encoded_filenames.eml": {
+    "bytes": 4997,
+    "markers": [
+      "MK_E5_BODY",
+      "MK_E5_RFC2231",
+      "MK_E5_RFC2047"
+    ],
+    "note": ""
+  },
+  "q2_e06_inline_pdf_without_name.eml": {
+    "bytes": 2623,
+    "markers": [
+      "MK_E6_BODY",
+      "MK_E6_INLINE"
+    ],
+    "note": ""
+  },
+  "q2_e07_calendar.eml": {
+    "bytes": 719,
+    "markers": [
+      "MK_E7_BODY",
+      "MK_E7_ICS"
+    ],
+    "note": ""
+  },
+  "q2_e08_zip.eml": {
+    "bytes": 2803,
+    "markers": [
+      "MK_E8_BODY",
+      "MK_E8_ZIP"
+    ],
+    "note": ""
+  },
+  "q2_e09_winmail_dat.eml": {
+    "bytes": 750,
+    "markers": [
+      "MK_E9_BODY",
+      "MK_E9_TNEF"
+    ],
+    "note": "synthetisches TNEF (kein echter Encoder verfuegbar)"
+  },
+  "q2_e10_image001_real_scan.eml": {
+    "bytes": 348486,
+    "markers": [
+      "MK_E10_BODY",
+      "image001.png->OCR",
+      "Schadensfoto.png->OCR"
+    ],
+    "note": "PNG-Groesse 127043 Bytes"
+  },
+  "q2_e11_unknown_charset.eml": {
+    "bytes": 373,
+    "markers": [
+      "MK_E11_OK",
+      "MK_E11_BADCHARSET"
+    ],
+    "note": ""
+  },
+  "q2_e12_budget_logos.eml": {
+    "bytes": 49805,
+    "markers": [
+      "MK_E12_BODY",
+      "MK_E12_TXT001",
+      "MK_E12_TXT002",
+      "MK_E12_TXT003",
+      "MK_E12_TXT004",
+      "MK_E12_TXT005",
+      "MK_E12_TXT006",
+      "MK_E12_TXT007",
+      "MK_E12_TXT008",
+      "MK_E12_TXT009",
+      "MK_E12_TXT010",
+      "MK_E12_TXT011",
+      "MK_E12_TXT012",
+      "MK_E12_TXT013",
+      "MK_E12_TXT014",
+      "MK_E12_TXT015",
+      "MK_E12_TXT016",
+      "MK_E12_TXT017",
+      "MK_E12_TXT018",
+      "MK_E12_TXT019",
+      "MK_E12_TXT020",
+      "MK_E12_TXT021",
+      "MK_E12_TXT022",
+      "MK_E12_TXT023",
+      "MK_E12_TXT024",
+      "MK_E12_TXT025",
+      "MK_E12_TXT026",
+      "MK_E12_TXT027",
+      "MK_E12_TXT028",
+      "MK_E12_TXT029",
+      "MK_E12_TXT030",
+      "MK_E12_TXT031",
+      "MK_E12_TXT032",
+      "MK_E12_TXT033",
+      "MK_E12_TXT034",
+      "MK_E12_TXT035",
+      "MK_E12_TXT036",
+      "MK_E12_TXT037",
+      "MK_E12_TXT038",
+      "MK_E12_TXT039",
+      "MK_E12_TXT040",
+      "MK_E12_TXT041",
+      "MK_E12_TXT042",
+      "MK_E12_TXT043",
+      "MK_E12_TXT044",
+      "MK_E12_TXT045",
+      "MK_E12_TXT046",
+      "MK_E12_TXT047",
+      "MK_E12_TXT048",
+      "MK_E12_TXT049",
+      "MK_E12_TXT050",
+      "MK_E12_TXT051",
+      "MK_E12_TXT052",
+      "MK_E12_TXT053",
+      "MK_E12_TXT054",
+      "MK_E12_TXT055",
+      "MK_E12_TXT056",
+      "MK_E12_TXT057",
+      "MK_E12_TXT058",
+      "MK_E12_TXT059",
+      "MK_E12_TXT060",
+      "MK_E12_TXT061",
+      "MK_E12_TXT062",
+      "MK_E12_TXT063",
+      "MK_E12_TXT064",
+      "MK_E12_TXT065",
+      "MK_E12_TXT066",
+      "MK_E12_TXT067",
+      "MK_E12_TXT068",
+      "MK_E12_TXT069",
+      "MK_E12_TXT070",
+      "MK_E12_TXT071",
+      "MK_E12_TXT072",
+      "MK_E12_TXT073",
+      "MK_E12_TXT074",
+      "MK_E12_TXT075",
+      "MK_E12_TXT076",
+      "MK_E12_TXT077",
+      "MK_E12_TXT078",
+      "MK_E12_TXT079",
+      "MK_E12_TXT080",
+      "MK_E12_TXT081",
+      "MK_E12_TXT082",
+      "MK_E12_TXT083",
+      "MK_E12_TXT084",
+      "MK_E12_TXT085",
+      "MK_E12_TXT086",
+      "MK_E12_TXT087",
+      "MK_E12_TXT088",
+      "MK_E12_TXT089",
+      "MK_E12_TXT090",
+      "MK_E12_TXT091",
+      "MK_E12_TXT092",
+      "MK_E12_TXT093",
+      "MK_E12_TXT094",
+      "MK_E12_TXT095",
+      "MK_E12_TXT096",
+      "MK_E12_TXT097",
+      "MK_E12_TXT098",
+      "MK_E12_TXT099",
+      "MK_E12_TXT100",
+      "MK_E12_TXT101",
+      "MK_E12_TXT102",
+      "MK_E12_TXT103",
+      "MK_E12_TXT104",
+      "MK_E12_TXT105",
+      "MK_E12_TXT106",
+      "MK_E12_TXT107",
+      "MK_E12_TXT108",
+      "MK_E12_TXT109",
+      "MK_E12_TXT110",
+      "MK_E12_TXT111",
+      "MK_E12_TXT112",
+      "MK_E12_TXT113",
+      "MK_E12_TXT114",
+      "MK_E12_TXT115",
+      "MK_E12_TXT116",
+      "MK_E12_TXT117",
+      "MK_E12_TXT118",
+      "MK_E12_TXT119",
+      "MK_E12_TXT120",
+      "MK_E12_TXT121",
+      "MK_E12_TXT122",
+      "MK_E12_TXT123",
+      "MK_E12_TXT124",
+      "MK_E12_TXT125",
+      "MK_E12_TXT126",
+      "MK_E12_TXT127",
+      "MK_E12_TXT128",
+      "MK_E12_TXT129",
+      "MK_E12_TXT130",
+      "MK_E12_TXT131",
+      "MK_E12_TXT132",
+      "MK_E12_TXT133",
+      "MK_E12_TXT134",
+      "MK_E12_TXT135",
+      "MK_E12_TXT136",
+      "MK_E12_TXT137",
+      "MK_E12_TXT138",
+      "MK_E12_TXT139",
+      "MK_E12_TXT140",
+      "MK_E12_TXT141",
+      "MK_E12_TXT142",
+      "MK_E12_TXT143",
+      "MK_E12_TXT144",
+      "MK_E12_TXT145",
+      "MK_E12_TXT146",
+      "MK_E12_TXT147",
+      "MK_E12_TXT148",
+      "MK_E12_TXT149",
+      "MK_E12_TXT150",
+      "MK_E12_TXT151",
+      "MK_E12_TXT152",
+      "MK_E12_TXT153",
+      "MK_E12_TXT154",
+      "MK_E12_TXT155",
+      "MK_E12_TXT156",
+      "MK_E12_TXT157",
+      "MK_E12_TXT158",
+      "MK_E12_TXT159",
+      "MK_E12_TXT160",
+      "MK_E12_TXT161",
+      "MK_E12_TXT162",
+      "MK_E12_TXT163",
+      "MK_E12_TXT164",
+      "MK_E12_TXT165",
+      "MK_E12_TXT166",
+      "MK_E12_TXT167",
+      "MK_E12_TXT168",
+      "MK_E12_TXT169",
+      "MK_E12_TXT170",
+      "MK_E12_TXT171",
+      "MK_E12_TXT172",
+      "MK_E12_TXT173",
+      "MK_E12_TXT174",
+      "MK_E12_TXT175",
+      "MK_E12_TXT176",
+      "MK_E12_TXT177",
+      "MK_E12_TXT178",
+      "MK_E12_TXT179",
+      "MK_E12_TXT180",
+      "MK_E12_TXT181",
+      "MK_E12_TXT182",
+      "MK_E12_TXT183",
+      "MK_E12_TXT184",
+      "MK_E12_TXT185",
+      "MK_E12_TXT186",
+      "MK_E12_TXT187",
+      "MK_E12_TXT188",
+      "MK_E12_TXT189",
+      "MK_E12_TXT190",
+      "MK_E12_TXT191",
+      "MK_E12_TXT192",
+      "MK_E12_TXT193",
+      "MK_E12_TXT194",
+      "MK_E12_TXT195"
+    ],
+    "note": "10 Logos + 195 TXT = 205 > 200"
+  },
+  "q2_e13_eml_octet_stream.eml": {
+    "bytes": 4397,
+    "markers": [
+      "MK_E13_BODY",
+      "MK_E2_INNER_SUBJECT",
+      "MK_E2_INNER_FROM",
+      "MK_E2_INNER_BODY",
+      "MK_E2_INNER_PDF"
+    ],
+    "note": ""
+  },
+  "q2_e14_inline_pdf_named.eml": {
+    "bytes": 2672,
+    "markers": [
+      "MK_E14_BODY",
+      "MK_E14_INLINE_NAMED"
+    ],
+    "note": ""
+  },
+  "q2_e15_utf16_txt.eml": {
+    "bytes": 703,
+    "markers": [
+      "MK_E15_BODY",
+      "MK_E15_UTF16"
+    ],
+    "note": ""
+  },
+  "q3_s1_signed_with_p7s.eml": {
+    "bytes": 2908,
+    "markers": [
+      "MK_S1_BODY",
+      "MK_S1_PDF"
+    ],
+    "note": ""
+  },
+  "perf_eml_20_pdf_attachments.eml": {
+    "bytes": 260816,
+    "markers": [],
+    "note": ""
+  }
+}

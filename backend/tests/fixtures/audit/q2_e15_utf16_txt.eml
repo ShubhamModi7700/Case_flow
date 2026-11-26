@@ -1,0 +1,24 @@
+Content-Type: multipart/mixed; boundary="===============7980239997893977878=="
+MIME-Version: 1.0
+From: absender@example.test
+To: empfaenger@example.test
+Subject: E15 UTF-16
+Date: Tue, 24 Nov 2026 10:00:00 +0100
+
+--===============7980239997893977878==
+Content-Type: text/plain; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+TUtfRTE1X0JPRFk=
+
+--===============7980239997893977878==
+Content-Type: application/octet-stream
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="vermerk.txt"
+
+//5NAEsAXwBFADEANQBfAFUAVABGADEANgAgAFAAcgD8AGYAdgBlAHIAbQBlAHIAawAgAFoAZQB1
+AGcAZQA=
+
+--===============7980239997893977878==--

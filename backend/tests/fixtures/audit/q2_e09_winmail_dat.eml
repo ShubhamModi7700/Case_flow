@@ -1,0 +1,24 @@
+Content-Type: multipart/mixed; boundary="===============1704510845615726920=="
+MIME-Version: 1.0
+From: absender@example.test
+To: empfaenger@example.test
+Subject: E9 winmail
+Date: Tue, 24 Nov 2026 10:00:00 +0100
+
+--===============1704510845615726920==
+Content-Type: text/plain; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+TUtfRTlfQk9EWQ==
+
+--===============1704510845615726920==
+Content-Type: application/ms-tnef
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="winmail.dat"
+
+eJ8+Ik1LX0U5X1RORUYgQW5oYW5nIGluIFRORUYgdmVycGFja3QAAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+--===============1704510845615726920==--

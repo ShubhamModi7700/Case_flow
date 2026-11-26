@@ -1,0 +1,25 @@
+Content-Type: multipart/alternative;
+ boundary="===============4661961186465376074=="
+MIME-Version: 1.0
+From: a@example.test
+To: b@example.test
+Subject: E1 Alternative
+Date: Tue, 24 Nov 2026 10:00:00 +0100
+
+--===============4661961186465376074==
+Content-Type: text/plain; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+TUtfRTFfUExBSU4gS3VyemZhc3N1bmcuIERldGFpbHMgc2llaGUgSFRNTC1BbnNpY2h0Lg==
+
+--===============4661961186465376074==
+Content-Type: text/html; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+PHA+TUtfRTFfUExBSU4gS3VyemZhc3N1bmcuPC9wPjx0YWJsZT48dHI+PHRk
+Pk1LX0UxX0hUTUxfT05MWSBGcmlzdCAxNS4xMi4yMDI2LCBCZXRyYWcgNDguMDAwIEVVUjwvdGQ+
+PC90cj48L3RhYmxlPjwvYm9keT48L2h0bWw+
+
+--===============4661961186465376074==--
