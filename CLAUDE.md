@@ -1,0 +1,23 @@
+# CaseFlow
+
+## Project
+- Backend: FastAPI in backend/. Frontend: React + Vite in Fronted/.
+- Audit findings: docs/CaseFlow_Audit_Kurzbericht.pdf and docs/Anhang_Testnachweise.pdf
+- Target UI: docs/Case-Flow-UX-Simulation-V5.2-Anwaltstest.pdf
+- Plan: docs/plan.md
+
+## Checks (must stay green)
+- Backend tests: run `python -m pytest tests -q` from backend/.
+  If the active venv has no pytest, use
+  C:\Users\ShubhamModi\AppData\Local\Programs\Python\Python313\python.exe
+- Frontend: `npx tsc -b` and `npx vitest run` from Fronted/.
+
+## Rules
+- Never read, print or edit backend/.env.
+- Never run migrations or scripts against a real database.
+- Never call real OpenAI or Supabase in tests; mock them.
+- Adapt existing code; no rewrites. No new dependencies without asking.
+- One task per session. Show a plan and wait for my OK before editing.
+- Every fix gets a regression test that fails on the old code.
+- Do not commit; I commit myself.
+- UI text is German.
