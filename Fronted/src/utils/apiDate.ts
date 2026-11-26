@@ -26,6 +26,13 @@ export function formatApiDate(value: string): string {
   return `${day}.${month}.${year}`;
 }
 
+/** "2026-11-18" + 1 -> "2026-11-19"; null if the date is invalid. */
+export function addDays(value: string, days: number): string | null {
+  const time = parseApiDate(value);
+  if (time === null) return null;
+  return new Date(time + days * 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Whole days from `from` to `to` (both API dates); null if either is invalid. */
 export function daysBetween(from: string, to: string): number | null {
   const start = parseApiDate(from);

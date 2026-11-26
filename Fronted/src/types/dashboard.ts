@@ -85,4 +85,22 @@ export interface DashboardTodayData {
   items: RankedCaseItem[];
 }
 
+// GET /dashboard/week. next_* describe the case overall; entry_* the date of
+// the group the item is listed under.
+export interface DashboardWeekItem extends RankedCaseItem {
+  entry_kind: RankingDateKind;
+  entry_step: string;
+}
+
+export interface DashboardWeekGroup {
+  day: string;
+  items: DashboardWeekItem[];
+}
+
+export interface DashboardWeekData {
+  today: string;
+  through: string;
+  timezone: string;
+  groups: DashboardWeekGroup[];
+}
 

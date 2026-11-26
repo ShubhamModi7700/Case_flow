@@ -17,11 +17,11 @@ import TopBar from "./components/shell/TopBar";
 import CaseDetail from "./pages/CaseDetail";
 import CaseList from "./pages/CaseList";
 import CreateCase from "./pages/CreateCase";
-import Dashboard from "./pages/Dashboard";
 import DocumentsPage from "./pages/DocumentsPage";
 import Login from "./pages/Login";
 import TodayPage from "./pages/TodayPage";
 import Users from "./pages/Users";
+import WeekPage from "./pages/WeekPage";
 
 // Application frame from the UX simulation V5.2 (pages 1-4): top bar with
 // logo, case search and user menu; sidebar card with the main navigation.
@@ -73,11 +73,9 @@ function ApplicationLayout() {
               element={<TodayPage />}
             />
 
-            {/* "Diese Woche" shows the existing dashboard until its own
-                page is built (docs/plan.md, "Navigation shell"). */}
             <Route
               path="/woche"
-              element={<Dashboard />}
+              element={<WeekPage />}
             />
 
             <Route

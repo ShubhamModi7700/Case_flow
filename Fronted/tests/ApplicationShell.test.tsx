@@ -38,6 +38,9 @@ vi.mock("../src/AuthContext", () => ({
 vi.mock("../src/pages/Dashboard", () => ({
   default: () => <div>Dashboard-Inhalt</div>,
 }));
+vi.mock("../src/pages/WeekPage", () => ({
+  default: () => <div>Woche-Inhalt</div>,
+}));
 vi.mock("../src/pages/TodayPage", () => ({
   default: () => <div>Heute-Inhalt</div>,
 }));
@@ -107,9 +110,10 @@ describe("sidebar", () => {
     expect(currentLinks()).toEqual(["Meine Fälle"]);
   });
 
-  it("shows the dashboard under /woche with Diese Woche as current", async () => {
+  it("shows the week page, not the old dashboard, under /woche with Diese Woche as current", async () => {
     open("/woche");
-    expect(await screen.findByText("Dashboard-Inhalt")).toBeTruthy();
+    expect(await screen.findByText("Woche-Inhalt")).toBeTruthy();
+    expect(screen.queryByText("Dashboard-Inhalt")).toBeNull();
     expect(currentLinks()).toEqual(["Diese Woche"]);
   });
 

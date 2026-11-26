@@ -36,8 +36,8 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Simulation view (PDF page) | Existing basis in the code | Verdict | Work required |
 | --- | --- | --- | --- |
 | Navigation shell: sidebar, top bar, search field (all pages) | `ApplicationLayout` in `App.tsx` | Adapt | **Done in code (frontend).** New sidebar entries, top bar, blue design tokens instead of slate. Details in "Navigation shell and design tokens" below. |
-| Heute wichtig (p. 1) | `Dashboard.tsx`, `DashboardWorklist.tsx`, `GET /dashboard/worklist` | Adapt | **Done in code (frontend).** `/` is now `pages/TodayPage.tsx` on `GET /dashboard/today`: one row per case, no KPI cards, no worklist. Rows shown: every case classified Hoch, and at least three rows. The page requests `limit=100` (the API maximum); the API sorts by Einstufung first, so all Hoch cases lead and the page cuts after the last Hoch case or after row 3, whichever is later. With more than 100 Hoch cases the rest is only reachable via "Alle M anzeigen" (a backend filter by class would fix that). Dates and "heute / morgen / überfällig" use `today` from the API; only the greeting reads the clock (hour in Europe/Berlin). "Unterlagen hinzufügen" links to `/documents?upload=1` and is shown to Manager and User, the roles that can upload. The old dashboard stays at `/woche`. Tests: `tests/TodayPage.test.tsx` (16). |
-| Diese Woche (p. 2) | `next_seven_days_items` from the same endpoint, today a toggle inside the worklist | Adapt | Own route, grouped by date. Backend ready: `GET /dashboard/week`. |
+| Heute wichtig (p. 1) | `Dashboard.tsx`, `DashboardWorklist.tsx`, `GET /dashboard/worklist` | Adapt | **Done in code (frontend).** `/` is now `pages/TodayPage.tsx` on `GET /dashboard/today`: one row per case, no KPI cards, no worklist. Rows shown: every case classified Hoch, and at least three rows. The page requests `limit=100` (the API maximum); the API sorts by Einstufung first, so all Hoch cases lead and the page cuts after the last Hoch case or after row 3, whichever is later. With more than 100 Hoch cases the rest is only reachable via "Alle M anzeigen" (a backend filter by class would fix that). Dates and "heute / morgen / überfällig" use `today` from the API; only the greeting reads the clock (hour in Europe/Berlin). "Unterlagen hinzufügen" links to `/documents?upload=1` and is shown to Manager and User, the roles that can upload. Tests: `tests/TodayPage.test.tsx` (16). |
+| Diese Woche (p. 2) | `next_seven_days_items` from the same endpoint, today a toggle inside the worklist | Adapt | **Done in code (frontend).** `/woche` is now `pages/WeekPage.tsx` on `GET /dashboard/week`. Heading "Nächste 7 Tage", subline "Vorschau ab …" with the API's `today` plus one day, the first day of the API window (today+1 to today+7); the browser clock is not read. One group per date, in date order; each case once, under its earliest date in the window, with title, kind and step of that date (`entry_kind`, `entry_step`, not the case's overall next date), its Einstufung as a label, and a link to the case. The page also sorts and de-duplicates the groups itself, although the API already guarantees both. States: loading, error with "Erneut versuchen", and "Keine Termine in den nächsten 7 Tagen" with a link to Heute wichtig. Left out: the simulation's line "Eine unbestätigte Frist wird nicht als gesichert dargestellt", because the data has no "confirmed deadline" status (see the inconsistencies below). The simulation's labels ("Hohe Priorität", "Wiedervorlage", "Geplant") mix classification and date kind; the page shows the Einstufung throughout. Colours, card style, date kinds and the error box are shared with Heute wichtig (`components/ranking/rankingDisplay.tsx`). The old dashboard is no longer reachable (section "Old dashboard: what is no longer reachable"). Tests: `tests/WeekPage.test.tsx` (11). |
 | Alle Vorgänge (p. 3) | `CaseList.tsx`, `GET /cases?sort=priority` | Adapt | Rank column, "Nächster Schritt / Termin", Einstufung badge. Existing filters and search stay, collapsed. Backend ready: `/cases` returns `rank`, `classification`, `classification_reasons`, `next_step`, `next_date`, `next_date_kind`. |
 | Case header and seven tabs (p. 4–10) | `CaseDetail.tsx`, `TabButton.tsx` | Adapt | The active tab is local state. It must move into the URL (`/cases/:id/:tab`) so the home page, "Nächste Schritte" and back links can deep-link. |
 | Fallübersicht (p. 4) | `OverviewTab.tsx`: signal cards, latest development, approved summary | Adapt | Re-layout into "Fall auf einen Blick", recommendation card, next steps, four tiles. The data is present. |
@@ -63,7 +63,7 @@ The application frame from p. 1–4 is in place (`App.tsx`, `components/shell/`)
 
 Interim choices in this step:
 
-- **Diese Woche** (`/woche`) shows the existing dashboard until its own page is built.
+- **Diese Woche** (`/woche`) showed the existing dashboard until its own page was built; it now shows the week page (row "Diese Woche" above).
 - **Einstellungen** opens the existing user administration. It is shown to managers only, as the former "Benutzer" entry was.
 - **Search field** says "Fälle durchsuchen" and opens the existing case search (`/cases?search=…`). The simulation's "In diesem Fall suchen" needs the search inside a case, which does not exist yet. When the case list is already open, its own search field follows the new text.
 - **Fall anlegen** has no sidebar entry in the simulation. It stays as the button on Meine Fälle, shown only to Manager and User, the roles the backend lets create cases (`require_editor`). Shareholders used to see the sidebar link but got an error on saving; they no longer see it. `/cases/new` still works by URL.
@@ -127,9 +127,31 @@ The simulation is also internally inconsistent in four places that affect implem
 - Rheinwerk is "Im Blick" on p. 3 and "Geplant" on p. 2. The rule that assigns Hoch / Mittel / Im Blick / Geplant is not defined anywhere.
 - Südwerk has no deadline but ranks second. So the ranking is not by date alone; new incoming documents count. That rule also needs defining.
 - P. 1 shows three cases under "Heute wichtig"; p. 3 says two cases need immediate action.
-- P. 2 states that an unconfirmed deadline is not shown as secured. The data model has no "deadline confirmed" attribute.
+- P. 2 states that an unconfirmed deadline is not shown as secured. The data model has no "deadline confirmed" attribute. The week page therefore leaves the line out and marks no deadline as confirmed or unconfirmed until that status exists.
 
 Sources are shown as "Kaufvertrag, Ziff. 4.2" and "Entwurf, Abs. 3". The application stores document and page number per text chunk, so "S. 2" is possible today; clause and paragraph references are not.
+
+## Old dashboard: what is no longer reachable
+
+With Diese Woche on its own page, the old dashboard (`pages/Dashboard.tsx` with `components/DashboardWorklist.tsx`) has no route. The files and their tests stay in the code for now. Lost with it:
+
+| Shortcut on the old dashboard | Target | What remains |
+| --- | --- | --- |
+| KPI card "Kritisch" with count | `/cases?risk=High` | The URL filter works on Meine Fälle. The card said "Kritisch" but filtered risk High, not status Critical. |
+| KPI card "Überfällig" with count | `/cases?overdue=true` | The URL filter works; overdue cases are also Hoch on Heute wichtig. |
+| KPI card "Ohne Zuständigkeit" with count | `/cases?missing_owner=true` | The URL filter works; the reason "Verantwortung offen" appears in the ranking. |
+| KPI card "Maßnahme fehlt" with count | `/cases?missing_next_action=true` | The URL filter works; the reason "Nächste Maßnahme offen" appears in the ranking. |
+| Footer "Fristen in 7 Tagen" (count) | — | Diese Woche lists them, without a count. |
+| Footer "Vorschläge zur Prüfung" (pending AI suggestions and management summaries) | — | No other place shows this count. It belongs to the proposed review badge (section "Existing functions the simulation gives no place to"). |
+| Footer "offene Fälle" | — | On Heute wichtig. |
+| Task-level worklist | `/dashboard/worklist` | See "What the worklist shows that the case-level ranking no longer shows". |
+| "+ Fall anlegen" | `/cases/new` | Unchanged on Meine Fälle. |
+
+The four filters still work when the URL is typed, and Meine Fälle shows them in the "Aktiver Management-Filter" banner. What is gone is a way to reach them by clicking, and their counts.
+
+**Proposal, not built.** On Meine Fälle, a row of four "Schnellfilter" chips between Alle / Offen / Abgeschlossen and the search form: Überfällig, Hohes Risiko (renamed from "Kritisch" to say what it filters), Ohne Zuständigkeit, Maßnahme fehlt. Each chip switches the existing URL parameter on or off, so no backend change is needed; the active chip carries `aria-pressed`, and the banner with "Filter entfernen" stays. Counts on the chips are optional: either from `/dashboard/summary`, which still exists, or from a later count field on `/cases`.
+
+Frontend tests after the week page: 79 passing (68 before), type check clean.
 
 ## Code findings that gate the UI work
 

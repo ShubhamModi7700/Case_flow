@@ -3,12 +3,14 @@ import { Link } from "react-router-dom";
 
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
-import type {
-  DashboardTodayData,
-  RankedCaseItem,
-  RankingClass,
-  RankingDateKind,
-} from "../types/dashboard";
+import {
+  CARD_CLASS,
+  CLASSIFICATION_DOT,
+  DATE_KIND_LABEL,
+  LoadError,
+  caseTitle,
+} from "../components/ranking/rankingDisplay";
+import type { DashboardTodayData, RankedCaseItem } from "../types/dashboard";
 import { daysBetween, formatApiDate } from "../utils/apiDate";
 
 // "Heute wichtig" (UX simulation V5.2, p. 1) on GET /dashboard/today.
@@ -25,19 +27,6 @@ export function selectTodayRows(items: RankedCaseItem[]): RankedCaseItem[] {
     (item, index) => index < MIN_ROWS || item.classification === "Hoch",
   );
 }
-
-const DOT_CLASS: Record<RankingClass, string> = {
-  Hoch: "bg-danger",
-  Mittel: "bg-brand",
-  "Im Blick": "bg-success",
-  Geplant: "bg-muted",
-};
-
-const DATE_KIND_LABEL: Record<RankingDateKind, string> = {
-  deadline: "Frist",
-  task: "Aufgabe",
-  follow_up: "Wiedervorlage",
-};
 
 // The API sends a date, not a time. The greeting is the only thing that reads
 // the clock, and only the hour, in the API's time zone.
@@ -75,11 +64,6 @@ function nextDateLabel(item: RankedCaseItem, today: string): string {
   return `${kind}${relative} · ${formatApiDate(item.next_date)}`;
 }
 
-function caseTitle(item: RankedCaseItem): string {
-  const company = (item.company ?? "").trim();
-  return company ? `${company} · ${item.title}` : item.title;
-}
-
 export default function TodayPage() {
   const { user } = useAuth();
   const canUpload = user?.role === "Manager" || user?.role === "User";
@@ -106,23 +90,7 @@ export default function TodayPage() {
   }, [load]);
 
   if (failed) {
-    return (
-      <div className="p-8">
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-danger/30 bg-danger-soft p-5 text-danger"
-        >
-          <span>Heute wichtig konnte nicht geladen werden.</span>
-          <button
-            type="button"
-            onClick={load}
-            className="rounded-control bg-surface px-4 py-2 font-semibold text-danger ring-1 ring-danger/30 hover:bg-danger-soft"
-          >
-            Erneut versuchen
-          </button>
-        </div>
-      </div>
-    );
+    return <LoadError message="Heute wichtig konnte nicht geladen werden." onRetry={load} />;
   }
 
   if (!data) {
@@ -236,10 +204,10 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
   const urgent = item.classification === "Hoch" || item.classification === "Mittel";
 
   return (
-    <li className="grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 rounded-card border border-line bg-surface px-6 py-5 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+    <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto]`}>
       <span
         aria-hidden="true"
-        className={`h-3 w-3 rounded-full ${DOT_CLASS[item.classification]}`}
+        className={`h-3 w-3 rounded-full ${CLASSIFICATION_DOT[item.classification]}`}
       />
 
       <div className="min-w-0">
