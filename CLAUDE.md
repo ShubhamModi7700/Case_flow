@@ -24,3 +24,7 @@
 - Never run ad hoc Python that imports app modules outside pytest
   (no `python -c "from app ..."`); write a temporary test instead.
 - Old-code checks: use a scratch copy without .env, as before.
+- The git repository is C:\Case_flow\Case_flow (the inner folder).
+  For old-code checks use:
+  git -C C:\Case_flow\Case_flow archive HEAD backend
+  and unpack it into the scratchpad (it contains no .env).

@@ -246,6 +246,7 @@ SUPPORTED_DOCUMENT_FORMATS = frozenset(
 _KNOWN_EXTENSIONS = SUPPORTED_DOCUMENT_FORMATS | {".p7s", ".doc", ".xls"}
 _TEXT_CONTENT_TYPES = {"text/plain": ".txt", "text/csv": ".csv", "text/calendar": ".ics"}
 _SIGNATURE_CONTENT_TYPES = {"application/pkcs7-signature", "application/x-pkcs7-signature"}
+_FORWARDED_MESSAGE_TYPE = "message/rfc822"
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 # Every Outlook MSG has this stream in its root storage (names are UTF-16LE).
 _MSG_STREAM_MARKER = "__properties_version1.0".encode("utf-16-le")
@@ -324,6 +325,9 @@ def detect_document_format(
     text_format = _TEXT_CONTENT_TYPES.get(declared)
     if text_format and _looks_like_text(content):
         return text_format
+    if declared == _FORWARDED_MESSAGE_TYPE:
+        # Forwarded message serialised by extract_eml (audit 2.2).
+        return ".eml"
     if declared in _SIGNATURE_CONTENT_TYPES:
         return ".p7s"
     return None
@@ -471,13 +475,52 @@ def _generated_attachment_name(
     return f"Anhang_ohne_Namen_{index}{extension}", False
 
 
+def _is_forwarded_message(part: Any) -> bool:
+    return part.get_content_type() == _FORWARDED_MESSAGE_TYPE
+
+
+def _walk_outer_message(part: Any):
+    """Like Message.walk(), but a forwarded message is one leaf (audit 2.2).
+
+    walk() descends into message/rfc822 parts, which merged the body of a
+    forwarded message into the outer mail and attributed its attachments to
+    the outer mail. The forwarded message is handed over as an attachment
+    instead and extracted recursively by extract_eml.
+    """
+    yield part
+    if part.is_multipart() and not _is_forwarded_message(part):
+        for subpart in part.get_payload():
+            yield from _walk_outer_message(subpart)
+
+
+_FILE_NAME_FORBIDDEN = re.compile(r'[\x00-\x1f\x7f\\/:*?"<>|]')
+_MAX_FORWARDED_NAME_LENGTH = 80
+
+
+def _forwarded_message_name(inner: Any, index: int) -> str:
+    """Readable file name for a forwarded message without file name (audit 2.2)."""
+    subject = str(inner.get("Subject", "") or "")
+    stem = " ".join(_FILE_NAME_FORBIDDEN.sub(" ", subject).split()).strip(" .")
+    stem = stem[:_MAX_FORWARDED_NAME_LENGTH].rstrip(" .")
+    return f"{stem or f'Weitergeleitete_Nachricht_{index}'}.eml"
+
+
+def _forwarded_message_bytes(part: Any) -> tuple[Any, bytes] | None:
+    """Return the inner message and its serialised bytes, or None if unreadable."""
+    try:
+        inner = part.get_payload(0)
+        return inner, inner.as_bytes()
+    except Exception:
+        return None
+
+
 def extract_eml(content: bytes) -> ExtractedDocument:
     message = BytesParser(policy=policy.default).parsebytes(content)
     body_parts: list[str] = []
     html_parts: list[str] = []
     raw_html_parts: list[str] = []
     extraction_warnings: list[str] = []
-    for part in message.walk():
+    for part in _walk_outer_message(message):
         if not _is_body_part(part):
             continue
         content_type = part.get_content_type()
@@ -521,14 +564,41 @@ def extract_eml(content: bytes) -> ExtractedDocument:
     embedded_image_names: list[str] = []
     attachment_errors: list[str] = []
     # Every leaf part that is not body text is an attachment, also without
-    # file name or "Content-Disposition: attachment" (audit 2.3).
+    # file name or "Content-Disposition: attachment" (audit 2.3). A forwarded
+    # message is an attachment that is itself an email (audit 2.2).
     attachment_parts = [
-        part for part in message.walk()
-        if not part.is_multipart() and not _is_body_part(part)
+        part for part in _walk_outer_message(message)
+        if (not part.is_multipart() or _is_forwarded_message(part))
+        and not _is_body_part(part)
     ]
     referenced_content_ids = _referenced_content_ids(raw_html_parts)
     for index, part in enumerate(attachment_parts, start=1):
         original_name = part.get_filename()
+        if _is_forwarded_message(part):
+            forwarded = _forwarded_message_bytes(part)
+            if forwarded is None:
+                label = (
+                    Path(original_name).name if original_name
+                    else f"Weitergeleitete_Nachricht_{index}.eml"
+                )
+                attachment_errors.append(
+                    f"Anhang {label}: Weitergeleitete Nachricht konnte nicht gelesen werden."
+                )
+                continue
+            inner, payload = forwarded
+            file_name = (
+                Path(original_name).name if original_name
+                else _forwarded_message_name(inner, index)
+            )
+            attachment_names.append(file_name)
+            attachments.append(
+                ExtractedAttachment(
+                    file_name=file_name,
+                    content=payload,
+                    content_type=_FORWARDED_MESSAGE_TYPE,
+                )
+            )
+            continue
         try:
             payload = part.get_payload(decode=True)
         except Exception:
