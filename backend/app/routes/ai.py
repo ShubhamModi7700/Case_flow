@@ -711,6 +711,30 @@ def _risk_rank(value: str | None) -> int:
     return {"Low": 1, "Medium": 2, "High": 3}.get(value or "", 0)
 
 
+def _fit_to_column_lengths(model, values: dict) -> dict:
+    """Cut string values to the String(n) length declared on the ORM model.
+
+    AI output has no length guarantee; one overlong value (e.g. a 300-character
+    ``responsible_role`` for a String(200) column) would otherwise make the
+    whole insert fail. Columns without a length (Text, JSONB, Date) are skipped.
+    """
+    columns = model.__table__.columns
+    for key, value in values.items():
+        if not isinstance(value, str) or key not in columns:
+            continue
+        max_length = getattr(columns[key].type, "length", None)
+        if max_length and len(value) > max_length:
+            logger.warning(
+                "Truncated %s.%s from %s to %s characters",
+                model.__tablename__,
+                key,
+                len(value),
+                max_length,
+            )
+            values[key] = value[:max_length]
+    return values
+
+
 def _create_management_summary_record(
     *,
     case: models.Case,
@@ -953,30 +977,34 @@ def _create_management_summary_record(
         models.CaseAISummary.status == "Pending",
     ).update({"status": "Outdated"}, synchronize_session=False)
 
-    summary = models.CaseAISummary(
-        case_id=case.id,
-        short_case_summary=result.short_case_summary,
-        document_facts=result.document_facts,
-        document_fact_sources=document_fact_sources,
-        interpretation=result.interpretation,
-        responsible_role=result.responsible_role,
-        action_justification=result.action_justification,
-        uncertainty_notes=result.uncertainty_notes,
-        latest_development=result.latest_development,
-        next_required_action=result.next_required_action,
-        open_deadline=result.open_deadline,
-        deadline_comment=result.deadline_comment,
-        suggested_risk=suggested_risk,
-        risk_comment=result.risk_comment,
-        suggested_status=result.suggested_status.value,
-        status_reason=result.status_reason,
-        relevant_document_ids=relevant_document_ids,
-        relevant_chunk_ids=supporting_chunk_ids,
-        status="Pending",
-        model_name=analysis_model(),
-        prompt_version=MANAGEMENT_PROMPT_VERSION,
-        generated_by=generated_by,
+    summary_values = _fit_to_column_lengths(
+        models.CaseAISummary,
+        {
+            "case_id": case.id,
+            "short_case_summary": result.short_case_summary,
+            "document_facts": result.document_facts,
+            "document_fact_sources": document_fact_sources,
+            "interpretation": result.interpretation,
+            "responsible_role": result.responsible_role,
+            "action_justification": result.action_justification,
+            "uncertainty_notes": result.uncertainty_notes,
+            "latest_development": result.latest_development,
+            "next_required_action": result.next_required_action,
+            "open_deadline": result.open_deadline,
+            "deadline_comment": result.deadline_comment,
+            "suggested_risk": suggested_risk,
+            "risk_comment": result.risk_comment,
+            "suggested_status": result.suggested_status.value,
+            "status_reason": result.status_reason,
+            "relevant_document_ids": relevant_document_ids,
+            "relevant_chunk_ids": supporting_chunk_ids,
+            "status": "Pending",
+            "model_name": analysis_model(),
+            "prompt_version": MANAGEMENT_PROMPT_VERSION,
+            "generated_by": generated_by,
+        },
     )
+    summary = models.CaseAISummary(**summary_values)
     db.add(summary)
     db.commit()
     db.refresh(summary)
@@ -1012,11 +1040,12 @@ def create_management_summary(
             case_id,
             current_user.id,
         )
+        # Details stay in the server log only; never return exception or SQL text.
         raise HTTPException(
             status_code=500,
             detail=(
-                "Management-Zusammenfassung konnte nicht erstellt werden. "
-                f"Debug: {type(exc).__name__}: {exc}"
+                "Die Management-Zusammenfassung konnte nicht erstellt werden. "
+                "Bitte versuchen Sie es später erneut."
             ),
         ) from exc
 

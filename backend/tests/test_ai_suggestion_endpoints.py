@@ -1,4 +1,4 @@
-"""Regression tests for audit findings 3.3 and 3.4.
+"""Regression tests for audit findings 3.3, 3.4, 3.8 and 4.8.
 
 3.3: ``approve_suggestion`` read ``suggestion.proposed_tasks`` and
 ``payload.selected_task_indexes``, which exist in neither the model nor the
@@ -8,15 +8,23 @@ schema, so ``POST /ai-suggestions/{id}/approve`` always returned HTTP 500.
 suggestions, so ``POST /cases/{id}/management-summary`` returned HTTP 500 as
 soon as one approved document suggestion existed.
 
+3.8: AI values longer than their ``CaseAISummary`` column (e.g.
+``responsible_role`` String(200)) made the whole summary fail on insert.
+
+4.8: ``create_management_summary`` returned the exception name and SQL text
+to the client.
+
 The AI provider and the database session are mocked.
 """
 
+import logging
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import DataError
 
 from app import models, schemas
 from app.auth import get_current_user
@@ -189,3 +197,93 @@ def test_management_summary_succeeds_with_approved_suggestion(monkeypatch):
     generate.assert_called_once()
     context = generate.call_args.args[0]
     assert "Vergleich unterzeichnet" in context
+
+
+def _mock_management_summary_dependencies(monkeypatch, result):
+    monkeypatch.setattr(ai, "require_case_edit", lambda db, user, case_id: None)
+    monkeypatch.setattr(ai, "create_query_embedding", lambda text: [0.1, 0.2])
+    monkeypatch.setattr(ai, "retrieve_chunks", lambda **kwargs: [])
+    monkeypatch.setattr(ai, "analysis_model", lambda: "test-model")
+    monkeypatch.setattr(
+        ai, "generate_management_summary", MagicMock(return_value=result)
+    )
+
+
+def _summary_result(**overrides) -> schemas.ManagementSummaryAnalysis:
+    values = {
+        "short_case_summary": "Lieferstreit ist offen.",
+        "document_facts": ["Rechnung ist unbezahlt."],
+        "suggested_risk": schemas.RiskLevel.MEDIUM,
+        "risk_comment": "Zahlung steht aus.",
+        "suggested_status": schemas.CaseStatus.IN_PROGRESS,
+        "status_reason": "Zahlung steht aus.",
+    }
+    values.update(overrides)
+    return schemas.ManagementSummaryAnalysis(**values)
+
+
+def test_management_summary_error_hides_exception_and_sql(monkeypatch, caplog):
+    db = _fake_db({models.Case: {"first": _case()}})
+    db.commit.side_effect = DataError(
+        "INSERT INTO case_ai_summaries (responsible_role) "
+        "VALUES (%(responsible_role)s)",
+        {"responsible_role": "R" * 300},
+        Exception("value too long for type character varying(200)"),
+    )
+    user = models.User(id=7, role="User", full_name="Erika Muster")
+    _mock_management_summary_dependencies(monkeypatch, _summary_result())
+
+    with caplog.at_level(logging.ERROR, logger=ai.logger.name):
+        response = _client(db, user).post("/cases/3/management-summary")
+
+    assert response.status_code == 500
+    body = response.text
+    for leaked in (
+        "DataError",
+        "Debug",
+        "INSERT",
+        "case_ai_summaries",
+        "character varying",
+        "SQL",
+        "value too long",
+    ):
+        assert leaked not in body, f"{leaked!r} leaked to client: {body}"
+    assert response.json()["detail"].startswith(
+        "Die Management-Zusammenfassung konnte nicht erstellt werden."
+    )
+    db.rollback.assert_called()
+
+    # The full exception is still logged server-side.
+    errors = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.ERROR and record.exc_info
+    ]
+    assert errors
+    assert isinstance(errors[0].exc_info[1], DataError)
+
+
+def test_management_summary_truncates_long_responsible_role(monkeypatch):
+    db = _fake_db({models.Case: {"first": _case()}})
+    user = models.User(id=7, role="User", full_name="Erika Muster")
+    long_role = "Rechtsabteilung " + "R" * 284
+    assert len(long_role) == 300
+    _mock_management_summary_dependencies(
+        monkeypatch, _summary_result(responsible_role=long_role)
+    )
+
+    response = _client(db, user).post("/cases/3/management-summary")
+
+    assert response.status_code == 200, response.text
+    column_length = models.CaseAISummary.__table__.c.responsible_role.type.length
+    assert column_length == 200
+
+    summaries = [
+        call.args[0]
+        for call in db.add.call_args_list
+        if isinstance(call.args[0], models.CaseAISummary)
+    ]
+    assert len(summaries) == 1
+    assert summaries[0].responsible_role == long_role[:column_length]
+    assert response.json()["responsible_role"] == long_role[:column_length]
+    db.commit.assert_called()
