@@ -96,6 +96,9 @@ def run_once() -> bool:
                 raise RuntimeError("Document was deleted")
             if needs_indexing(document):
                 index_document(document=document, db=db)
+        # Context for the non-fatal failure log below (audit finding 4.7).
+        stage = "load"
+        suggested_case_id = None
         try:
             with SessionLocal() as db:
                 document = db.get(models.Document, document_id)
@@ -114,7 +117,10 @@ def run_once() -> bool:
                             log.info("Skipping case suggestion without an active upload owner: document=%s", document_id)
                         else:
                             from app.services.document_case_routing import suggest_for_indexed_document
+                            stage = "suggest"
                             suggestion, candidates = suggest_for_indexed_document(document=document, db=db, user=owner)
+                            suggested_case_id = suggestion.suggested_case_id
+                            stage = "record_suggestion"
                             db.add(models.DocumentCaseRoutingEvent(
                                 id=str(uuid4()), document_id=document_id, actor_id=owner.id,
                                 event_type="suggestion", decision=suggestion.decision,
@@ -127,6 +133,7 @@ def run_once() -> bool:
                                 }, ensure_ascii=False, default=str),
                             ))
                             db.commit()
+                            stage = "auto_assign"
                             document_text = "\n".join(
                                 row[0] for row in db.query(models.DocumentChunk.content)
                                 .filter(models.DocumentChunk.document_id == document_id)
@@ -159,7 +166,10 @@ def run_once() -> bool:
                                     log.exception("Automatic assignment skipped: document=%s case=%s", document_id, case_id)
                             log.info("Case suggestion prepared: document=%s decision=%s", document_id, suggestion.decision)
         except Exception:
-            log.exception("Non-fatal case suggestion failed: document=%s", document_id)
+            log.exception(
+                "Non-fatal case suggestion failed: document=%s job=%s attempt=%s stage=%s suggested_case=%s",
+                document_id, job_id, attempt, stage, suggested_case_id,
+            )
         log.info("Processed document %s", document_id)
     except Exception as exc:
         error = str(exc)

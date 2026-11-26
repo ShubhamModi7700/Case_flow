@@ -1068,3 +1068,6 @@ class DocumentCaseRouteConfirmationResponse(BaseModel):
     case_id: int
     action: str
     message: str
+    # True when the case was saved but its search index (case embedding)
+    # could not be refreshed (audit finding 4.7).
+    case_search_index_update_failed: bool = False

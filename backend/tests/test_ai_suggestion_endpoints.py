@@ -123,6 +123,7 @@ def test_approve_suggestion_returns_200_and_marks_approved(monkeypatch):
         "status": "approved",
         "case_id": 3,
         "management_summary_created": True,
+        "case_search_index_update_failed": False,
     }
 
     assert suggestion.status == "EditedAndApproved"

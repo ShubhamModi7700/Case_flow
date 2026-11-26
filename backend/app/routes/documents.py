@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 
@@ -54,6 +55,8 @@ from app.services.document_case_routing import (
 from app.services.embeddings import create_query_embedding
 from app.services.retrieval import match_cases
 from app.services.risk import refresh_risk_suggestion
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     tags=["Documents"],
@@ -1056,16 +1059,28 @@ def confirm_document_case_route(
         db.rollback()
         raise
 
+    # Case and assignment are committed; a failed search-index refresh must not
+    # undo them, but it is logged and reported to the caller (finding 4.7).
+    document_id_value, case_id_value = document.id, new_case.id
+    index_failed = False
     try:
         refresh_case_embedding(case=new_case, db=db)
     except Exception:
         db.rollback()
+        index_failed = True
+        logger.exception(
+            "Case embedding refresh failed after case creation: document=%s case=%s",
+            document_id_value,
+            case_id_value,
+            extra={"document_id": document_id_value, "case_id": case_id_value},
+        )
 
     return schemas.DocumentCaseRouteConfirmationResponse(
-        document_id=document.id,
-        case_id=new_case.id,
+        document_id=document_id_value,
+        case_id=case_id_value,
         action="created_new",
         message="Der bestätigte Fall wurde angelegt und das Dokument zugeordnet.",
+        case_search_index_update_failed=index_failed,
     )
 
 @router.get(

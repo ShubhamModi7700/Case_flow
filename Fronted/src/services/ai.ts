@@ -23,7 +23,13 @@ export type ApproveAISuggestionResponse = {
   status: string;
   case_id: number;
   management_summary_created?: boolean;
+  /** True when the case search index (case embedding) could not be refreshed. */
+  case_search_index_update_failed?: boolean;
 };
+
+/** Shown when a saved case could not be written to the case search index. */
+export const CASE_SEARCH_INDEX_HINT =
+  "Hinweis: Der Suchindex des Falls konnte nicht aktualisiert werden. Bei der KI-Fallzuordnung neuer Dokumente wird dieser Fall möglicherweise nicht gefunden.";
 
 export type ManagementSummaryApprovalPayload = {
   short_case_summary: string | null;
@@ -218,6 +224,8 @@ export type DocumentCaseRouteConfirmationResponse = {
   case_id: number;
   action: string;
   message: string;
+  /** True when the case search index (case embedding) could not be refreshed. */
+  case_search_index_update_failed?: boolean;
 };
 
 export async function suggestDocumentCase(

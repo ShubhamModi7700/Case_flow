@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
 import {
+  CASE_SEARCH_INDEX_HINT,
   confirmDocumentCaseRoute,
   processDocument,
   suggestDocumentCase,
@@ -313,9 +314,13 @@ export default function DocumentsPage() {
     const failed: File[] = [];
     const results: string[] = [];
     let succeeded = 0;
+    let unreportedFailures = 0;
     let singleUploaded: DocumentItem | null = null;
 
     const selectedFiles = [...files];
+    const uploadCaseId = (isCaseLocked ? linkedCaseId : selectedCaseId)
+      ? Number(isCaseLocked ? linkedCaseId : selectedCaseId)
+      : null;
     let batchItems: { id: string; filename: string }[];
     try {
       const batch = await api.post<{ id: string; items: { id: string; filename: string }[] }>(
@@ -354,7 +359,15 @@ export default function DocumentsPage() {
         try {
           await api.post(`/documents/batches/items/${batchItemId}/failed`, { message });
         } catch (reportError) {
-          console.error("Could not persist upload failure:", reportError);
+          // The batch item keeps its old status on the server; tell the user (finding 4.7).
+          unreportedFailures += 1;
+          console.error("Could not persist upload failure:", {
+            file: currentFile.name,
+            batchItemId,
+            caseId: uploadCaseId,
+            uploadError: message,
+            reportError,
+          });
         }
         const outcome = `✗ ${currentFile.name}: ${message}`;
         results.push(outcome);
@@ -407,8 +420,12 @@ export default function DocumentsPage() {
     }
 
     if (failed.length > 0) {
+      const unreportedHint =
+        unreportedFailures > 0
+          ? ` Bei ${unreportedFailures} Datei(en) konnte der Fehlerstatus nicht gespeichert werden; die Upload-Übersicht zeigt sie möglicherweise nicht als fehlgeschlagen an.`
+          : "";
       setError(
-        `${failed.length} Dokument(e) fehlgeschlagen. Sie können die fehlgeschlagenen Dateien erneut hochladen.`,
+        `${failed.length} Dokument(e) fehlgeschlagen. Sie können die fehlgeschlagenen Dateien erneut hochladen.${unreportedHint}`,
       );
     }
   }
@@ -547,7 +564,8 @@ export default function DocumentsPage() {
       setRouteSuggestion(null);
       setRouteCaseId("");
       setNotice(
-        `${result.message} Das Dokument ist für die fallweite KI-Zusammenfassung bereit.`,
+        `${result.message} Das Dokument ist für die fallweite KI-Zusammenfassung bereit.` +
+          (result.case_search_index_update_failed ? ` ${CASE_SEARCH_INDEX_HINT}` : ""),
       );
 
       await loadData();

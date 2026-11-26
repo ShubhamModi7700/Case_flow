@@ -650,18 +650,56 @@ def approve_suggestion(
         db.rollback()
         raise
 
+    # The approval is committed. A failed search-index refresh must not turn it
+    # into an error, but it is logged and reported to the caller (finding 4.7).
+    case_id_value, document_id_value = case.id, document.id
+    log_ids = {
+        "case_id": case_id_value,
+        "document_id": document_id_value,
+        "suggestion_id": suggestion_id,
+    }
+    case_search_index_update_failed = False
     try:
         refresh_case_embedding(case=case, db=db)
     except Exception:
         db.rollback()
-        record = (
-            db.query(models.CaseEmbedding)
-            .filter(models.CaseEmbedding.case_id == case.id)
-            .first()
+        case_search_index_update_failed = True
+        logger.exception(
+            "Case embedding refresh failed after suggestion approval: "
+            "document=%s case=%s suggestion=%s",
+            document_id_value,
+            case_id_value,
+            suggestion_id,
+            extra=log_ids,
         )
-        if record is not None:
-            db.delete(record)
-            db.commit()
+        # A stale embedding would match the case on outdated text; drop it.
+        try:
+            record = (
+                db.query(models.CaseEmbedding)
+                .filter(models.CaseEmbedding.case_id == case_id_value)
+                .first()
+            )
+            if record is not None:
+                db.delete(record)
+                db.commit()
+                logger.warning(
+                    "Stale case embedding deleted after failed refresh: "
+                    "document=%s case=%s suggestion=%s",
+                    document_id_value,
+                    case_id_value,
+                    suggestion_id,
+                    extra=log_ids,
+                )
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Stale case embedding could not be deleted: "
+                "document=%s case=%s suggestion=%s",
+                document_id_value,
+                case_id_value,
+                suggestion_id,
+                extra=log_ids,
+            )
 
     management_summary_created = False
     try:
@@ -683,6 +721,7 @@ def approve_suggestion(
         "status": "approved",
         "case_id": case.id,
         "management_summary_created": management_summary_created,
+        "case_search_index_update_failed": case_search_index_update_failed,
     }
 
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 
 import {
+  CASE_SEARCH_INDEX_HINT,
   analyzeDocument as requestDocumentAnalysis,
   approveAISuggestion,
   approveManagementSummary,
@@ -238,14 +239,25 @@ export default function KITab({
       setWorking("summary");
       setError("");
       setNotice("");
+      // A Partial document with embedding_status Ready is already processed:
+      // it is never re-processed here (only via the explicit retry action),
+      // it only gets a document analysis if it has none yet.
+      const analyzedDocumentIds = new Set(
+        suggestions.map((suggestion) => suggestion.document_id),
+      );
+      const isIndexed = (document: DocumentItem) =>
+        document.embedding_status === "Ready" &&
+        (document.processing_status === "Ready" ||
+          document.processing_status === "Partial");
       const pendingDocuments = documents.filter(
         (document) =>
-          document.processing_status !== "Ready" ||
-          document.embedding_status !== "Ready",
+          !isIndexed(document) ||
+          (document.processing_status === "Partial" &&
+            !analyzedDocumentIds.has(document.id)),
       );
       for (const document of pendingDocuments) {
         try {
-          if (document.processing_status !== "Ready" || document.embedding_status !== "Ready") {
+          if (!isIndexed(document)) {
             await processDocument(document.id);
           }
           await requestDocumentAnalysis(document.id);
@@ -369,10 +381,13 @@ export default function KITab({
             ? suggestionForm.risk_reason || null
             : null,
       });
+      const approvedNotice = result.management_summary_created
+        ? "Die Dokumentanalyse wurde bestätigt. Eine neue Management-Empfehlung steht zur Prüfung bereit."
+        : "Die Dokumentanalyse wurde bestätigt. Die Management-Empfehlung konnte nicht automatisch aktualisiert werden; bitte aktualisieren Sie sie manuell.";
       setNotice(
-        result.management_summary_created
-          ? "Die Dokumentanalyse wurde bestätigt. Eine neue Management-Empfehlung steht zur Prüfung bereit."
-          : "Die Dokumentanalyse wurde bestätigt. Die Management-Empfehlung konnte nicht automatisch aktualisiert werden; bitte aktualisieren Sie sie manuell.",
+        result.case_search_index_update_failed
+          ? `${approvedNotice} ${CASE_SEARCH_INDEX_HINT}`
+          : approvedNotice,
       );
       await Promise.all([loadAIData(), onCaseChanged()]);
     } catch (requestError) {
