@@ -26,18 +26,42 @@ class VisionPdfExtraction(BaseModel):
     pages: list[VisionPdfPage]
 
 
+# Size limit of one vision call. extract_pdf splits larger PDFs into
+# batches below this limit (audit 1.9).
+MAX_VISION_PDF_BYTES = 49 * 1024 * 1024
+# Pages per vision call: keeps one structured answer small and limits the
+# loss of a failed call to a few pages.
+MAX_VISION_PAGES_PER_CALL = 10
+
+
+def _page_instruction(page_count: int | None) -> str:
+    if not page_count:
+        return ""
+    return f"""
+Die Datei hat {page_count} Seiten. page_number ist die Position der Seite in
+dieser Datei (1 bis {page_count}), nicht eine aufgedruckte Seitenzahl.
+Gib jede Seite genau einmal zurück; eine leere Seite mit leerem Text.
+"""
 
 
 def extract_scanned_pdf_with_openai(
     pdf_bytes: bytes,
     *,
     file_name: str = "document.pdf",
+    page_count: int | None = None,
 ) -> VisionPdfExtraction:
+    """OCR a PDF via OpenAI vision and return the pages as answered.
+
+    The answer is not filtered: empty pages and duplicate page numbers are
+    returned as they come, so the caller can check them against the pages
+    it sent (audit 1.2, 1.3). The caller also decides whether too little
+    text was recognised.
+    """
 
     if not pdf_bytes:
         raise ValueError("Die PDF-Datei ist leer.")
 
-    if len(pdf_bytes) > 49 * 1024 * 1024:
+    if len(pdf_bytes) > MAX_VISION_PDF_BYTES:
         raise ValueError(
             "Das PDF überschreitet die maximale Größe von 49 MB."
         )
@@ -79,7 +103,7 @@ Für jede Seite:
 - Nur lesbaren Text
 - Keine Interpretation
 - Keine Zusammenfassung
-""",
+""" + _page_instruction(page_count),
                             },
                         ],
                     },
@@ -125,20 +149,9 @@ Für jede Seite:
 
     result = response.output_parsed
 
-    pages = {}
-
-    for page in result.pages:
-
-        if not page.text.strip():
-            continue
-
-        existing = pages.get(page.page_number)
-
-        if existing is None or len(page.text) > len(existing.text):
-            pages[page.page_number] = page
-
+    # Stable sort: duplicate page numbers keep their answer order.
     result.pages = sorted(
-        pages.values(),
+        result.pages,
         key=lambda page: page.page_number,
     )
 
@@ -146,11 +159,6 @@ Für jede Seite:
         page.text
         for page in result.pages
     )
-
-    if len(total_text.strip()) < 50:
-        raise ValueError(
-            "Kein lesbarer Text erkannt."
-        )
 
     logger.info(
         "PDF Vision completed",

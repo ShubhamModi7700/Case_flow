@@ -14,8 +14,10 @@ from urllib.parse import unquote
 import extract_msg
 from docx import Document as WordDocument
 from openpyxl import load_workbook
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import IndirectObject
 
+from app.services import pdf_vision
 from app.services.pdf_vision import extract_scanned_pdf_with_openai
 from app.services.image_vision import extract_image_with_openai
 
@@ -55,17 +57,273 @@ class ExtractedDocument:
     attachments: list[ExtractedAttachment] = field(default_factory=list)
 
 
+# A page whose text layer has fewer letters/digits than this needs OCR if it
+# draws an image (audit 1.1). Same value as the former whole-document rule;
+# counting letters/digits keeps stamps, page counters and fax headers of a
+# scan below it.
+MIN_TEXT_LAYER_CHARACTERS = 50
+# Inline image operator ("BI /W ... ID <data> EI") in a page content stream.
+_INLINE_IMAGE = re.compile(rb"(?:^|[\s\]>)}])BI\s*/")
+_VISION_METADATA = {"vision_extraction": True, "extraction_provider": "openai"}
+
+
+def _text_layer_characters(text: str) -> int:
+    return sum(1 for character in text if character.isalnum())
+
+
+def _xobjects_contain_image(resources: Any, seen: set[Any]) -> bool:
+    """Search /XObject resources for an image, also inside Form XObjects."""
+    if resources is None:
+        return False
+    xobjects = resources.get_object().get("/XObject")
+    if xobjects is None:
+        return False
+    for reference in xobjects.get_object().values():
+        xobject = reference.get_object()
+        subtype = xobject.get("/Subtype")
+        if subtype == "/Image":
+            return True
+        if subtype != "/Form":
+            continue
+        key = (
+            (reference.idnum, reference.generation)
+            if isinstance(reference, IndirectObject)
+            else id(xobject)
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        if _xobjects_contain_image(xobject.get("/Resources"), seen):
+            return True
+    return False
+
+
+def _page_has_image(page: Any) -> bool:
+    """True if the page draws an image; no image is decoded.
+
+    A page that cannot be inspected counts as having one: one unnecessary
+    OCR call is better than a scanned page lost without a warning.
+    """
+    try:
+        if _xobjects_contain_image(page.get("/Resources"), set()):
+            return True
+        contents = page.get_contents()
+        return bool(contents is not None and _INLINE_IMAGE.search(contents.get_data()))
+    except Exception:
+        return True
+
+
+def _pages_label(page_numbers: list[int]) -> str:
+    """German page label with compressed ranges: "Seite 2", "Seiten 2–4, 7"."""
+    numbers = sorted(set(page_numbers))
+    ranges: list[tuple[int, int]] = []
+    for number in numbers:
+        if ranges and number == ranges[-1][1] + 1:
+            ranges[-1] = (ranges[-1][0], number)
+        else:
+            ranges.append((number, number))
+    text = ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in ranges)
+    return f"Seite {text}" if len(numbers) == 1 else f"Seiten {text}"
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / 1048576:.1f}".replace(".", ",").removesuffix(",0")
+
+
+def _pdf_with_pages(reader: PdfReader, page_numbers: list[int]) -> bytes:
+    writer = PdfWriter()
+    for page_number in page_numbers:
+        writer.add_page(reader.pages[page_number - 1])
+    buffer = BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+def _batches_within_limit(
+    reader: PdfReader, page_numbers: list[int], warnings: list[str]
+):
+    """Yield (page numbers, PDF bytes) below the vision size limit.
+
+    A batch above the limit is split in half; a single page above it gets a
+    warning instead of a call (audit 1.9).
+    """
+    label = _pages_label(page_numbers)
+    try:
+        content = _pdf_with_pages(reader, page_numbers)
+    except Exception as exc:
+        warnings.append(
+            f"OCR der {label} fehlgeschlagen (Seiten konnten nicht für die OCR "
+            f"zusammengestellt werden: {exc}); ihr Inhalt fehlt im Text."
+        )
+        return
+    limit = pdf_vision.MAX_VISION_PDF_BYTES
+    if len(content) <= limit:
+        yield page_numbers, content
+        return
+    if len(page_numbers) == 1:
+        warnings.append(
+            f"{label} ist mit {_megabytes(len(content))} MB größer als das OCR-Limit "
+            f"von {_megabytes(limit)} MB und wurde nicht per OCR gelesen; "
+            "ihr Inhalt fehlt im Text."
+        )
+        return
+    middle = len(page_numbers) // 2
+    yield from _batches_within_limit(reader, page_numbers[:middle], warnings)
+    yield from _batches_within_limit(reader, page_numbers[middle:], warnings)
+
+
+def _vision_batches(reader: PdfReader, page_numbers: list[int], warnings: list[str]):
+    """Yield the OCR pages in page order, limited by page count and size."""
+    size = pdf_vision.MAX_VISION_PAGES_PER_CALL
+    for start in range(0, len(page_numbers), size):
+        yield from _batches_within_limit(
+            reader, page_numbers[start:start + size], warnings
+        )
+
+
 def extract_pdf(
     content: bytes,
     *,
     file_name: str = "document.pdf",
 ) -> ExtractedDocument:
-    reader = PdfReader(BytesIO(content))
-    sections: list[ExtractedSection] = []
+    """Extract the text layer; OCR only the pages that need it (audit 1.1).
 
-    for page_number, page in enumerate(reader.pages, start=1):
-        text = (page.extract_text() or "").strip()
-        if text:
+    A page needs OCR when its text layer is (nearly) empty and it draws an
+    image; an empty page without image is blank. If the whole PDF has no
+    usable text and no such page, every page goes to OCR as before. OCR runs
+    in sequential batches; every answer is checked against the pages sent
+    (audit 1.2, 1.3). A lost page becomes a German warning (Partial); the
+    document fails only if it has no text page and nothing could be read.
+    """
+    reader = PdfReader(BytesIO(content))
+    page_texts = [(page.extract_text() or "").strip() for page in reader.pages]
+    page_count = len(page_texts)
+
+    text_pages = {
+        page_number
+        for page_number, text in enumerate(page_texts, start=1)
+        if _text_layer_characters(text) >= MIN_TEXT_LAYER_CHARACTERS
+    }
+    ocr_pages = [
+        page_number
+        for page_number in range(1, page_count + 1)
+        if page_number not in text_pages
+        and _page_has_image(reader.pages[page_number - 1])
+    ]
+    if not ocr_pages and sum(len(text) for text in page_texts) < MIN_TEXT_LAYER_CHARACTERS:
+        # No usable text at all: OCR every page, as before.
+        ocr_pages = list(range(1, page_count + 1))
+
+    if not ocr_pages and page_count:
+        return ExtractedDocument(
+            "pdf",
+            [
+                ExtractedSection(
+                    text=text,
+                    page_number=page_number,
+                    metadata={"vision_extraction": False},
+                )
+                for page_number, text in enumerate(page_texts, start=1)
+                if text
+            ],
+            {
+                "page_count": page_count,
+                "vision_extraction": False,
+            },
+        )
+
+    warnings: list[str] = []
+    ocr_texts: dict[int, list[str]] = {}
+    returned_pages: set[int] = set()
+    unmapped_sections: list[ExtractedSection] = []
+    first_error: Exception | None = None
+    call_count = 0
+    answered_calls = 0
+
+    # Sequential on purpose (audit 5.3 is a separate measure).
+    for batch, batch_content in _vision_batches(reader, ocr_pages, warnings):
+        call_count += 1
+        batch_label = _pages_label(batch)
+        try:
+            result = extract_scanned_pdf_with_openai(
+                batch_content,
+                file_name=file_name,
+                page_count=len(batch),
+            )
+        except Exception as exc:
+            first_error = first_error or exc
+            warnings.append(
+                f"OCR der {batch_label} fehlgeschlagen ({exc}); ihr Inhalt fehlt im Text."
+            )
+            continue
+        answered_calls += 1
+
+        unknown_numbers: list[int] = []
+        for page in result.pages:
+            text = page.text.strip()
+            if 1 <= page.page_number <= len(batch):
+                original_page = batch[page.page_number - 1]
+                returned_pages.add(original_page)
+                # Duplicate page numbers: keep every distinct text (audit 1.3).
+                if text and text not in ocr_texts.get(original_page, []):
+                    ocr_texts.setdefault(original_page, []).append(text)
+                continue
+            if page.page_number not in unknown_numbers:
+                unknown_numbers.append(page.page_number)
+            if text:
+                unmapped_sections.append(
+                    ExtractedSection(
+                        text=text,
+                        metadata={
+                            **_VISION_METADATA,
+                            "vision_unmapped_page_number": page.page_number,
+                        },
+                    )
+                )
+        if unknown_numbers:
+            numbers = ", ".join(str(number) for number in unknown_numbers)
+            described = (
+                f"die unbekannte Seitennummer {numbers}"
+                if len(unknown_numbers) == 1
+                else f"die unbekannten Seitennummern {numbers}"
+            )
+            warnings.append(
+                f"Die OCR-Antwort für die {batch_label} enthielt {described}; "
+                "der Text wurde ohne Seitenzuordnung übernommen."
+            )
+        missing = [page_number for page_number in batch if page_number not in returned_pages]
+        if missing:
+            verb = "fehlt" if len(missing) == 1 else "fehlen"
+            warnings.append(
+                f"{_pages_label(missing)} {verb} in der OCR-Antwort; ihr Inhalt fehlt im Text."
+            )
+
+    if not text_pages:
+        # Same outcome as before for a PDF without usable text: it fails.
+        if answered_calls == 0:
+            if first_error is not None:
+                raise first_error
+            # Every page above the size limit (or none could be written).
+            raise ValueError(" ".join(warnings) or "Kein lesbarer Text erkannt.")
+        ocr_character_count = sum(
+            len(text) for texts in ocr_texts.values() for text in texts
+        ) + sum(len(section.text) for section in unmapped_sections)
+        if ocr_character_count < MIN_TEXT_LAYER_CHARACTERS:
+            raise ValueError("Kein lesbarer Text erkannt.")
+
+    sections: list[ExtractedSection] = []
+    for page_number, text in enumerate(page_texts, start=1):
+        if page_number in ocr_texts:
+            sections.append(
+                ExtractedSection(
+                    text="\n\n".join(ocr_texts[page_number]),
+                    page_number=page_number,
+                    metadata=dict(_VISION_METADATA),
+                )
+            )
+        elif text:
+            # Text page, blank page with a short text layer, or an OCR page
+            # that could not be read: the text layer is kept.
             sections.append(
                 ExtractedSection(
                     text=text,
@@ -73,43 +331,23 @@ def extract_pdf(
                     metadata={"vision_extraction": False},
                 )
             )
+    sections.extend(unmapped_sections)
 
-    extracted_character_count = sum(len(section.text) for section in sections)
-    if extracted_character_count >= 50:
-        return ExtractedDocument(
-            "pdf",
-            sections,
-            {
-                "page_count": len(reader.pages),
-                "vision_extraction": False,
-            },
-        )
-
-    vision_result = extract_scanned_pdf_with_openai(
-        content,
-        file_name=file_name,
-    )
-    vision_sections = [
-        ExtractedSection(
-            text=page.text.strip(),
-            page_number=page.page_number,
-            metadata={
-                "vision_extraction": True,
-                "extraction_provider": "openai",
-            },
-        )
-        for page in vision_result.pages
-        if page.text.strip()
-    ]
-
+    vision_used = bool(ocr_texts or unmapped_sections)
+    metadata: dict[str, Any] = {
+        "page_count": page_count,
+        "vision_extraction": vision_used,
+        "vision_page_count": len(ocr_texts),
+        "vision_call_count": call_count,
+    }
+    if vision_used:
+        metadata["extraction_provider"] = "openai"
+    if warnings:
+        metadata["extraction_warnings"] = warnings
     return ExtractedDocument(
-        "pdf_vision",
-        vision_sections,
-        {
-            "page_count": len(reader.pages),
-            "vision_extraction": True,
-            "extraction_provider": "openai",
-        },
+        "pdf" if text_pages else "pdf_vision",
+        sections,
+        metadata,
     )
 
 
