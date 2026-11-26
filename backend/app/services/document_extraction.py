@@ -142,20 +142,94 @@ def extract_xlsx(content: bytes) -> ExtractedDocument:
     return ExtractedDocument("xlsx", sections, {"sheet_count": len(workbook.sheetnames)})
 
 
-def _decode_text_attachment(content: bytes) -> str:
-    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+_NUL = "\x00"
+_REPLACEMENT_CHARACTER = "�"
+# UTF-32 LE must be checked before UTF-16 LE: both start with FF FE.
+_BYTE_ORDER_MARKS = (
+    (b"\xff\xfe\x00\x00", "utf-32-le"),
+    (b"\x00\x00\xfe\xff", "utf-32-be"),
+    (b"\xef\xbb\xbf", "utf-8"),
+    (b"\xff\xfe", "utf-16-le"),
+    (b"\xfe\xff", "utf-16-be"),
+)
+_UTF16_SAMPLE_BYTES = 4096
+
+
+def _guess_utf16_without_bom(content: bytes) -> str | None:
+    """Recognise UTF-16 without BOM by NUL bytes at every other position.
+
+    Latin-script UTF-16 has a NUL high byte for most characters; real
+    single-byte or UTF-8 text practically never contains NUL bytes.
+    """
+    sample = content[:_UTF16_SAMPLE_BYTES]
+    if len(sample) < 4:
+        return None
+    even, odd = sample[0::2], sample[1::2]
+    even_nul_ratio = even.count(0) / len(even)
+    odd_nul_ratio = odd.count(0) / len(odd)
+    if odd_nul_ratio >= 0.3 and even_nul_ratio < 0.05:
+        return "utf-16-le"
+    if even_nul_ratio >= 0.3 and odd_nul_ratio < 0.05:
+        return "utf-16-be"
+    return None
+
+
+def _decode_with_encoding_detection(content: bytes) -> tuple[str, int]:
+    """Return the decoded text and the number of replacement characters produced."""
+    for byte_order_mark, encoding in _BYTE_ORDER_MARKS:
+        if content.startswith(byte_order_mark):
+            body = content[len(byte_order_mark):]
+            try:
+                return body.decode(encoding), 0
+            except UnicodeDecodeError:
+                text = body.decode(encoding, errors="replace")
+                return text, text.count(_REPLACEMENT_CHARACTER)
+
+    utf16_encoding = _guess_utf16_without_bom(content)
+    if utf16_encoding:
         try:
-            return content.decode(encoding).strip()
+            return content.decode(utf16_encoding), 0
+        except UnicodeDecodeError:
+            pass
+
+    for encoding in ("utf-8", "cp1252", "latin-1"):
+        try:
+            return content.decode(encoding), 0
         except UnicodeDecodeError:
             continue
-    return content.decode("utf-8", errors="replace").strip()
+    text = content.decode("utf-8", errors="replace")
+    return text, text.count(_REPLACEMENT_CHARACTER)
+
+
+def _decode_text_attachment(content: bytes) -> tuple[str, list[str]]:
+    """Decode a text file; return the text and German warnings for lossy decoding.
+
+    NUL characters are always removed because PostgreSQL rejects them
+    (audit findings 1.6 / 3.6).
+    """
+    text, replaced_count = _decode_with_encoding_detection(content)
+    warnings: list[str] = []
+    nul_count = text.count(_NUL)
+    if nul_count:
+        text = text.replace(_NUL, "")
+        warnings.append(
+            f"{nul_count} NUL-Zeichen wurden entfernt; der Text ist möglicherweise "
+            "falsch dekodiert oder unvollständig."
+        )
+    if replaced_count:
+        warnings.append(
+            f"Zeichenkodierung nicht eindeutig erkannt; {replaced_count} Zeichen wurden "
+            f"durch Ersatzzeichen ({_REPLACEMENT_CHARACTER}) ersetzt."
+        )
+    return text.strip(), warnings
 
 
 def extract_text(content: bytes, *, source_type: str = "text") -> ExtractedDocument:
-    text = _decode_text_attachment(content)
+    text, warnings = _decode_text_attachment(content)
     if not text:
         raise ValueError("Die Textdatei enthält keinen extrahierbaren Inhalt.")
-    return ExtractedDocument(source_type, [ExtractedSection(text)])
+    metadata = {"extraction_warnings": warnings} if warnings else {}
+    return ExtractedDocument(source_type, [ExtractedSection(text)], metadata)
 
 
 class _EmailHTMLText(HTMLParser):

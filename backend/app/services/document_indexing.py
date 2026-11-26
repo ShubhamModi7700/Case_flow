@@ -86,6 +86,10 @@ def _prepare_extracted_document(
 
     own_metadata = _document_level_metadata(extracted)
     warnings.extend(str(error) for error in own_metadata.get("attachment_errors", []))
+    warning_prefix = f"Anhang {current_filename}: " if depth > 0 else ""
+    warnings.extend(
+        f"{warning_prefix}{warning}" for warning in own_metadata.get("extraction_warnings", [])
+    )
     email_metadata = dict(inherited_email_metadata or {})
     if extracted.source_type in {"eml", "msg"}:
         for key in ("sender", "recipient", "subject", "document_date"):
@@ -190,14 +194,69 @@ def _prepare_extracted_document(
     return prepared, warnings
 
 
+_NUL = "\x00"
+
+
+def _strip_nul(value: Any, removed: list[int]) -> Any:
+    """Return a copy of ``value`` without NUL characters in any string, at any depth."""
+    if isinstance(value, str):
+        count = value.count(_NUL)
+        if not count:
+            return value
+        removed[0] += count
+        return value.replace(_NUL, "")
+    if isinstance(value, dict):
+        return {_strip_nul(key, removed): _strip_nul(item, removed) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_strip_nul(item, removed) for item in value)
+    return value
+
+
+def _remove_nul_characters(
+    prepared: list[dict[str, Any]], warnings: list[str]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Central guard: PostgreSQL rejects NUL in text and JSONB (audit finding 3.6).
+
+    Covers every path that does not go through the text decoder (EML/MSG
+    bodies and headers, attachment names, PDF text layer, OCR). Metadata
+    dicts shared by several chunks are cleaned and counted once. Chunk
+    content is counted per chunk, so a NUL inside the chunk overlap is
+    counted twice.
+    """
+    removed = [0]
+    cleaned_metadata: dict[int, Any] = {}
+    cleaned: list[dict[str, Any]] = []
+    for item in prepared:
+        item = dict(item)
+        item["content"] = _strip_nul(item["content"], removed)
+        item["sheet_name"] = _strip_nul(item.get("sheet_name"), removed)
+        metadata = item.get("metadata")
+        if id(metadata) not in cleaned_metadata:
+            cleaned_metadata[id(metadata)] = _strip_nul(metadata, removed)
+        item["metadata"] = cleaned_metadata[id(metadata)]
+        if item["content"] and item["content"].strip():
+            cleaned.append(item)
+
+    # Warnings land in documents.processing_error; their text (e.g. attachment
+    # names) is already counted through the content/metadata above.
+    cleaned_warnings = [warning.replace(_NUL, "") for warning in warnings]
+    if removed[0]:
+        cleaned_warnings.append(
+            f"{removed[0]} NUL-Zeichen wurden vor dem Speichern aus Text und Metadaten "
+            "entfernt; betroffene Inhalte sind möglicherweise fehlerhaft dekodiert."
+        )
+    return cleaned, cleaned_warnings
+
+
 def prepare_document_chunks(*, file_name: str, content: bytes) -> tuple[list[dict[str, Any]], list[str]]:
     """Pure extraction/chunk preparation helper used by indexing and tests."""
     extracted = extract_document(file_name=file_name, content=content)
-    return _prepare_extracted_document(
+    prepared, warnings = _prepare_extracted_document(
         extracted=extracted,
         current_filename=Path(file_name).name,
         root_filename=Path(file_name).name,
     )
+    return _remove_nul_characters(prepared, warnings)
 
 
 def index_document(*, document: models.Document, db: Session) -> None:
