@@ -1,6 +1,5 @@
 import {
   BrowserRouter,
-  NavLink,
   Route,
   Routes,
   useNavigate,
@@ -12,6 +11,8 @@ import {
 } from "./AuthContext";
 import ProtectedRoute from "./ProtectedRoute";
 import { CASE_DETAIL_ROUTE } from "./components/case-detail/caseTabs";
+import Sidebar from "./components/shell/Sidebar";
+import TopBar from "./components/shell/TopBar";
 
 import CaseDetail from "./pages/CaseDetail";
 import CaseList from "./pages/CaseList";
@@ -21,19 +22,9 @@ import DocumentsPage from "./pages/DocumentsPage";
 import Login from "./pages/Login";
 import Users from "./pages/Users";
 
-function navClass({
-  isActive,
-}: {
-  isActive: boolean;
-}): string {
-  return [
-    "block rounded-xl px-4 py-3 text-sm font-medium transition",
-    isActive
-      ? "bg-slate-100 text-slate-950"
-      : "text-slate-600 hover:bg-slate-50 hover:text-slate-950",
-  ].join(" ");
-}
-
+// Application frame from the UX simulation V5.2 (pages 1-4): top bar with
+// logo, case search and user menu; sidebar card with the main navigation.
+// Sizes and colours are the design tokens in index.css.
 function ApplicationLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -47,116 +38,76 @@ function ApplicationLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <aside className="fixed inset-y-0 left-0 z-20 flex w-64 flex-col border-r border-slate-200 bg-white">
-        <div className="border-b border-slate-200 p-5">
-          <h1 className="font-bold text-slate-950">
-            Case Flow
-          </h1>
-        </div>
+    <div className="min-h-screen bg-canvas">
+      <a
+        href="#inhalt"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-4 focus:py-2 focus:font-semibold focus:text-brand focus:shadow-lg"
+      >
+        Zum Inhalt springen
+      </a>
 
-        <nav className="flex-1 space-y-2 p-4">
-          <NavLink
-            to="/"
-            end
-            className={navClass}
-          >
-            Übersicht
-          </NavLink>
+      <TopBar
+        fullName={user?.full_name ?? ""}
+        email={user?.email ?? ""}
+        role={user?.role ?? "Viewer"}
+        onLogout={() => {
+          void handleLogout();
+        }}
+      />
 
-          <NavLink
-            to="/cases"
-            className={navClass}
-          >
-            Fälle
-          </NavLink>
+      <div className="flex items-start pl-4 xl:pl-[23px]">
+        <aside className="sticky top-[calc(var(--spacing-topbar)+16px)] mt-4 h-[calc(100vh-var(--spacing-topbar)-32px)] w-sidebar-narrow shrink-0 xl:top-[calc(var(--spacing-topbar)+21px)] xl:mt-[21px] xl:h-[calc(100vh-var(--spacing-topbar)-44px)] xl:w-sidebar">
+          <Sidebar isManager={user?.role === "Manager"} />
+        </aside>
 
-          {user?.role !== "Viewer" && (
-          <NavLink
-            to="/cases/new"
-            className={navClass}
-          >
-            Fall anlegen
-          </NavLink>
-          )}
-
-          <NavLink
-            to="/documents"
-            className={navClass}
-          >
-            Dokumente
-          </NavLink>
-
-          {user?.role === "Manager" && (
-            <NavLink
-              to="/users"
-              className={navClass}
-            >
-              Benutzer
-            </NavLink>
-          )}
-        </nav>
-
-        <div className="border-t border-slate-200 p-4">
-          <p className="truncate text-sm font-medium text-slate-800">
-            {user?.full_name}
-          </p>
-
-          <p className="mt-1 truncate text-xs text-slate-400">
-            {user?.email}
-          </p>
-
-          <p className="mt-1 text-xs text-slate-400">
-            {user?.role}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => {
-              void handleLogout();
-            }}
-            className="mt-4 w-full rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Abmelden
-          </button>
-        </div>
-      </aside>
-
-      <main className="ml-64 min-h-screen">
-        <Routes>
-          <Route
-            path="/"
-            element={<Dashboard />}
-          />
-
-          <Route
-            path="/cases"
-            element={<CaseList />}
-          />
-
-          <Route
-            path="/cases/new"
-            element={<CreateCase />}
-          />
-
-          <Route
-            path={CASE_DETAIL_ROUTE}
-            element={<CaseDetail />}
-          />
-
-          <Route
-            path="/documents"
-            element={<DocumentsPage />}
-          />
-
-          {user?.role === "Manager" && (
+        {/* No padding here: every page brings its own p-8. */}
+        <main
+          id="inhalt"
+          tabIndex={-1}
+          className="min-w-0 flex-1 focus:outline-none"
+        >
+          <Routes>
             <Route
-              path="/users"
-              element={<Users />}
+              path="/"
+              element={<Dashboard />}
             />
-          )}
-        </Routes>
-      </main>
+
+            {/* "Diese Woche" shows the existing dashboard until its own
+                page is built (docs/plan.md, "Navigation shell"). */}
+            <Route
+              path="/woche"
+              element={<Dashboard />}
+            />
+
+            <Route
+              path="/cases"
+              element={<CaseList />}
+            />
+
+            <Route
+              path="/cases/new"
+              element={<CreateCase />}
+            />
+
+            <Route
+              path={CASE_DETAIL_ROUTE}
+              element={<CaseDetail />}
+            />
+
+            <Route
+              path="/documents"
+              element={<DocumentsPage />}
+            />
+
+            {user?.role === "Manager" && (
+              <Route
+                path="/users"
+                element={<Users />}
+              />
+            )}
+          </Routes>
+        </main>
+      </div>
     </div>
   );
 }

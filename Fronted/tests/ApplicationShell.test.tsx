@@ -1,0 +1,222 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import App from "../src/App";
+import { api } from "../src/api";
+import type { UserRole } from "../src/types";
+
+// Tests for the application frame (top bar and sidebar) from the UX
+// simulation V5.2. They render the real App route table at literal URLs.
+// The pages are stubs except the case list, which carries the search field
+// and the "Fall anlegen" button.
+
+const auth = vi.hoisted(() => ({
+  user: {
+    id: 7,
+    email: "test@example.org",
+    full_name: "Test Person",
+    role: "Manager" as UserRole,
+  },
+  logout: vi.fn(async () => {}),
+}));
+
+vi.mock("../src/api", () => ({
+  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+}));
+
+vi.mock("../src/AuthContext", () => ({
+  AuthProvider: ({ children }: { children: ReactNode }) => children,
+  useAuth: () => ({
+    user: auth.user,
+    loading: false,
+    login: vi.fn(),
+    logout: auth.logout,
+  }),
+}));
+
+vi.mock("../src/pages/Dashboard", () => ({
+  default: () => <div>Dashboard-Inhalt</div>,
+}));
+vi.mock("../src/pages/CaseDetail", () => ({
+  default: () => <div>Fall-Inhalt</div>,
+}));
+vi.mock("../src/pages/DocumentsPage", () => ({
+  default: () => <div>Dokumente-Inhalt</div>,
+}));
+vi.mock("../src/pages/Users", () => ({
+  default: () => <div>Benutzer-Inhalt</div>,
+}));
+vi.mock("../src/pages/CreateCase", () => ({
+  default: () => <div>Fall-anlegen-Inhalt</div>,
+}));
+vi.mock("../src/pages/Login", () => ({
+  default: () => <div>Login-Seite</div>,
+}));
+
+function open(path: string, role: UserRole = "Manager") {
+  auth.user = { ...auth.user, role };
+  window.history.replaceState(null, "", path);
+  render(<App />);
+}
+
+function sidebar() {
+  return screen.getByRole("navigation", { name: "Hauptnavigation" });
+}
+
+function sidebarLinks() {
+  return within(sidebar())
+    .getAllByRole("link")
+    .map((link) => [link.textContent, link.getAttribute("href")]);
+}
+
+function currentLinks() {
+  return within(sidebar())
+    .getAllByRole("link")
+    .filter((link) => link.getAttribute("aria-current") === "page")
+    .map((link) => link.textContent);
+}
+
+beforeEach(() => {
+  auth.logout.mockClear();
+  vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {
+    if (url !== "/cases/") throw new Error(`unexpected GET ${url}`);
+    return { data: [] };
+  });
+});
+afterEach(cleanup);
+
+describe("sidebar", () => {
+  it("lists the five entries in order with their targets for a manager", () => {
+    open("/");
+    expect(sidebarLinks()).toEqual([
+      ["Heute wichtig", "/"],
+      ["Diese Woche", "/woche"],
+      ["Meine Fälle", "/cases"],
+      ["Dokumente", "/documents"],
+      ["Einstellungen", "/users"],
+    ]);
+  });
+
+  it("marks only Meine Fälle as current on /cases/1/dokumente", async () => {
+    open("/cases/1/dokumente");
+    expect(await screen.findByText("Fall-Inhalt")).toBeTruthy();
+    expect(currentLinks()).toEqual(["Meine Fälle"]);
+  });
+
+  it("shows the dashboard under /woche with Diese Woche as current", async () => {
+    open("/woche");
+    expect(await screen.findByText("Dashboard-Inhalt")).toBeTruthy();
+    expect(currentLinks()).toEqual(["Diese Woche"]);
+  });
+
+  it("opens the user administration from Einstellungen", async () => {
+    open("/");
+    await userEvent.click(within(sidebar()).getByRole("link", { name: "Einstellungen" }));
+    expect(window.location.pathname).toBe("/users");
+    expect(await screen.findByText("Benutzer-Inhalt")).toBeTruthy();
+    expect(currentLinks()).toEqual(["Einstellungen"]);
+  });
+
+  it.each<UserRole>(["User", "Viewer", "Shareholder"])(
+    "hides Einstellungen for the role %s",
+    (role) => {
+      open("/", role);
+      expect(sidebarLinks().map(([label]) => label)).toEqual([
+        "Heute wichtig",
+        "Diese Woche",
+        "Meine Fälle",
+        "Dokumente",
+      ]);
+    },
+  );
+});
+
+describe("search field in the top bar", () => {
+  it("sends the text to the case search", async () => {
+    open("/");
+    const field = screen.getByRole("searchbox", { name: "Fälle durchsuchen" });
+    expect(field.getAttribute("placeholder")).toBe("Fälle durchsuchen");
+
+    await userEvent.type(field, "Müller & Co{Enter}");
+
+    expect(window.location.pathname).toBe("/cases");
+    expect(new URLSearchParams(window.location.search).get("search")).toBe("Müller & Co");
+    expect(await screen.findByRole("heading", { name: "Fälle" })).toBeTruthy();
+    expect((field as HTMLInputElement).value).toBe("");
+  });
+
+  it("updates the case list when the user is already on it", async () => {
+    open("/cases?search=alt");
+    const pageField = await screen.findByPlaceholderText(/^Fallnummer, Titel/);
+    expect((pageField as HTMLInputElement).value).toBe("alt");
+
+    await userEvent.type(
+      screen.getByRole("searchbox", { name: "Fälle durchsuchen" }),
+      "neu{Enter}",
+    );
+
+    expect(new URLSearchParams(window.location.search).get("search")).toBe("neu");
+    await waitFor(() => expect((pageField as HTMLInputElement).value).toBe("neu"));
+    await waitFor(() =>
+      expect(api.get).toHaveBeenLastCalledWith(
+        "/cases/",
+        expect.objectContaining({ params: expect.objectContaining({ search: "neu" }) }),
+      ),
+    );
+  });
+});
+
+describe("user menu", () => {
+  it("shows name and role and logs out with Abmelden", async () => {
+    open("/");
+    const button = screen.getByRole("button", { name: /Benutzermenü/ });
+    expect(button.textContent).toBe("TP");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Abmelden" })).toBeNull();
+
+    await userEvent.click(button);
+
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Test Person")).toBeTruthy();
+    expect(screen.getByText("Geschäftsführung")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Abmelden" }));
+
+    expect(auth.logout).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(window.location.pathname).toBe("/login"));
+    expect(await screen.findByText("Login-Seite")).toBeTruthy();
+  });
+
+  it("works by keyboard and closes with Escape", async () => {
+    open("/");
+    const button = screen.getByRole("button", { name: /Benutzermenü/ });
+    button.focus();
+
+    await userEvent.keyboard("{Enter}");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Abmelden" }));
+
+    await userEvent.keyboard("{Escape}");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Abmelden" })).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+});
+
+describe("Fall anlegen on the case list", () => {
+  it.each<[UserRole, boolean]>([
+    ["Manager", true],
+    ["User", true],
+    ["Viewer", false],
+    ["Shareholder", false],
+  ])("for the role %s: shown = %s", async (role, shown) => {
+    open("/cases", role);
+    expect(await screen.findByRole("heading", { name: "Fälle" })).toBeTruthy();
+    const link = screen.queryByRole("link", { name: "+ Fall anlegen" });
+    expect(link !== null).toBe(shown);
+    if (link) expect(link.getAttribute("href")).toBe("/cases/new");
+  });
+});

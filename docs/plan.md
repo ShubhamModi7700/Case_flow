@@ -35,7 +35,7 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 
 | Simulation view (PDF page) | Existing basis in the code | Verdict | Work required |
 | --- | --- | --- | --- |
-| Navigation shell: sidebar, top bar, search field (all pages) | `ApplicationLayout` in `App.tsx` | Adapt | New sidebar entries, top bar, blue design tokens instead of slate. |
+| Navigation shell: sidebar, top bar, search field (all pages) | `ApplicationLayout` in `App.tsx` | Adapt | **Done in code (frontend).** New sidebar entries, top bar, blue design tokens instead of slate. Details in "Navigation shell and design tokens" below. |
 | Heute wichtig (p. 1) | `Dashboard.tsx`, `DashboardWorklist.tsx`, `GET /dashboard/worklist` | Adapt | Today the list mixes task rows and case rows, so one case can appear several times. The simulation shows one row per case, top 3 of N. KPI cards are dropped. Backend ready: `GET /dashboard/today` (top N, default 3, plus the number of open cases). |
 | Diese Woche (p. 2) | `next_seven_days_items` from the same endpoint, today a toggle inside the worklist | Adapt | Own route, grouped by date. Backend ready: `GET /dashboard/week`. |
 | Alle Vorgänge (p. 3) | `CaseList.tsx`, `GET /cases?sort=priority` | Adapt | Rank column, "Nächster Schritt / Termin", Einstufung badge. Existing filters and search stay, collapsed. Backend ready: `/cases` returns `rank`, `classification`, `classification_reasons`, `next_step`, `next_date`, `next_date_kind`. |
@@ -52,6 +52,63 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Einstellungen | `Users.tsx` (managers only) | New | Content is not defined in the simulation. |
 
 Total: 2 reuse, 10 adapt, 3 new. The Fallvorschau pages (p. 11–19) and the Demo-Menü, Hinweise and Feedback pages (p. 20–22) are demo scaffolding and are not built; every real case opens the full case view.
+
+## Navigation shell and design tokens
+
+The application frame from p. 1–4 is in place (`App.tsx`, `components/shell/`). Page contents are unchanged. The frame has three parts:
+
+- **Top bar:** logo and name, the search field, and the initials with a menu holding name, role and Abmelden.
+- **Sidebar card:** Heute wichtig `/`, Diese Woche `/woche`, Meine Fälle `/cases`, Dokumente `/documents`, Einstellungen `/users`.
+- **Accessibility:** the sidebar is a `nav` landmark named "Hauptnavigation", and the active entry carries `aria-current="page"`. There is a skip link "Zum Inhalt springen". The user menu works by keyboard (Escape closes it and returns focus).
+
+Interim choices in this step:
+
+- **Diese Woche** (`/woche`) shows the existing dashboard until its own page is built.
+- **Einstellungen** opens the existing user administration. It is shown to managers only, as the former "Benutzer" entry was.
+- **Search field** says "Fälle durchsuchen" and opens the existing case search (`/cases?search=…`). The simulation's "In diesem Fall suchen" needs the search inside a case, which does not exist yet. When the case list is already open, its own search field follows the new text.
+- **Fall anlegen** has no sidebar entry in the simulation. It stays as the button on Meine Fälle, shown only to Manager and User, the roles the backend lets create cases (`require_editor`). Shareholders used to see the sidebar link but got an error on saving; they no longer see it. `/cases/new` still works by URL.
+- **Left out as demo scaffolding:** Demo-Übersicht, Demo-Menü, Feedback geben, the "Produktvorschau · Demodaten" footer, the "fiktiver Stand" line and the back button in the top bar.
+
+**Layout.**
+- From 1280 px width the frame uses the simulation's sizes.
+- Below 1280 px the sidebar narrows to 224 px with 16 px gutters. At 1024 px the content area is about 780 px wide, more than the former 768 px.
+- The pages keep their own padding.
+
+**Design tokens.** Defined once in `Fronted/src/index.css` (Tailwind `@theme`), so each value also gives a utility class (`bg-brand`, `text-ink`, `rounded-card`, `text-nav`, `w-sidebar` …).
+- Values are measured in the PDF itself, which is 1152 × 648 pt, and converted at 1 pt = 1.333 px.
+- Colours are taken from the drawing layer of p. 1, 3 and 4. The demo overlay (p. 2, "Demo-Übersicht" boxes) uses slightly different values and is not used.
+- The PDF uses **Lato**. It is not bundled; the font stack starts with Lato and falls back to the system font.
+
+| Token | Value | Used for |
+| --- | --- | --- |
+| `--color-brand` | `#1F57D6` | Logo square, active nav entry, links, primary button |
+| `--color-brand-soft` | `#EDF3FE` | Active nav background, secondary buttons |
+| `--color-ink` | `#19212E` | "Case Flow", headings |
+| `--color-ink-soft` | `#344155` | Nav labels, body text, initials |
+| `--color-muted` | `#738096` | "AI AGENTS", icons, placeholder, small labels |
+| `--color-line` | `#E5E9EF` | Borders of top bar, sidebar, search field |
+| `--color-canvas` | `#F6F7F9` | Page background, search field |
+| `--color-surface` | `#FFFFFF` | Top bar, cards |
+| `--color-surface-subtle` | `#FAFBFC` | Sidebar card |
+| `--color-surface-muted` | `#F1F3F6` | Initials circle |
+| `--color-danger` / `--color-danger-soft` | `#B43A3B` / `#FFF0F0` | "Hoch" badge (later pages) |
+| `--color-warning` / `--color-warning-soft` | `#99670D` / `#FFF4DF` | "Mittel" badge (later pages) |
+| `--color-success` / `--color-success-soft` | `#186B4E` / `#EAF7F0` | "Aktiv" badge (later pages) |
+| `--radius-nav` | 9 px (7 pt) | Active nav entry |
+| `--radius-control` | 11 px (8 pt) | Logo square, search field, menu |
+| `--radius-card` | 16 px (12 pt) | Sidebar card |
+| `--text-kicker` | 13 px (10 pt) | "AI AGENTS" |
+| `--text-wordmark` | 24 px (18 pt) | "Case Flow" |
+| `--text-nav` | 16 px (12 pt) | Sidebar entries |
+| `--text-search` | 14 px (10.8 pt) | Search field |
+| `--text-initials` | 15 px (11 pt) | Initials |
+| `--text-page-title` | 35 px (26 pt) | Page title (later pages) |
+| `--spacing-topbar` | 85 px (64 pt) | Top bar height |
+| `--spacing-sidebar` | 252 px (189 pt) | Sidebar width from 1280 px |
+| `--spacing-sidebar-narrow` | 224 px | Sidebar width below 1280 px |
+| `--spacing-search` | 376 px (282 pt) | Maximum width of the search field |
+
+Tests: `tests/ApplicationShell.test.tsx` (15 tests). 13 of them fail on the previous frame. The other two check that Manager and User still see "Fall anlegen", which was already true.
 
 ## Existing functions the simulation gives no place to
 
@@ -225,7 +282,7 @@ Needed during phase 1:
 - [ ] Whether deadlines get a "confirmed" status, as p. 2 implies, and who confirms.
 - [ ] Whether clause-level sources ("Ziff. 4.2") are required for the pilot or page-level sources are sufficient.
 - [ ] Content of Einstellungen.
-- [ ] Design source: fonts, colours and icons as a file, or permission to take them from the PDF.
+- [ ] Lato as a bundled font: yes or no. Colours, sizes and icons are now taken from the PDF (section "Navigation shell and design tokens"); without Lato the system font is shown.
 
 * [ ] Whether a failed automatic case suggestion should be shown to the user in the routing history. Today it leaves no trace outside the server log.
 * [ ] Whether notes about skipped logos and signature files should be visible in the Dokumente tab.

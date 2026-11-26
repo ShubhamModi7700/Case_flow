@@ -11,6 +11,7 @@ import {
 } from "react-router-dom";
 
 import { api } from "../api";
+import { useAuth } from "../AuthContext";
 import {
   translateRisk,
   translateStatus,
@@ -34,9 +35,21 @@ export default function CaseList() {
 
   const [cases, setCases] = useState<CaseItem[]>([]);
 
-  const [search, setSearch] = useState(
-    searchParams.get("search") ?? "",
-  );
+  const { user } = useAuth();
+
+  // Same roles as the backend's require_editor for POST /cases.
+  const canCreateCase =
+    user?.role === "Manager" || user?.role === "User";
+
+  const urlSearch = searchParams.get("search") ?? "";
+
+  const [search, setSearch] = useState(urlSearch);
+
+  // The search field in the top bar changes ?search= while this page stays
+  // mounted; keep the page's own search field in step with the URL.
+  useEffect(() => {
+    setSearch(urlSearch);
+  }, [urlSearch]);
 
   const [status, setStatus] = useState(
     searchParams.get("status") ?? "",
@@ -273,12 +286,14 @@ export default function CaseList() {
           </p>
         </div>
 
-        <Link
-          to="/cases/new"
-          className="shrink-0 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white"
-        >
-          + Fall anlegen
-        </Link>
+        {canCreateCase && (
+          <Link
+            to="/cases/new"
+            className="shrink-0 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white"
+          >
+            + Fall anlegen
+          </Link>
+        )}
       </header>
 
       <div className="mb-5 inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">

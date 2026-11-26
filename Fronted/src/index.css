@@ -1,11 +1,56 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens from docs/Case-Flow-UX-Simulation-V5.2-Anwaltstest.pdf,
+ * pages 1-4 (measured in the PDF, 1 pt = 1.333 px). Listed in docs/plan.md,
+ * section "Design tokens". Each @theme entry also creates the matching
+ * Tailwind utility (bg-brand, text-ink, rounded-card, text-nav, w-sidebar ...).
+ * The PDF uses Lato; it is not bundled, so the stack falls back to the
+ * system font when Lato is not installed.
+ */
+@theme {
+  --font-sans:
+    Lato, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --color-brand: #1f57d6;
+  --color-brand-soft: #edf3fe;
+  --color-ink: #19212e;
+  --color-ink-soft: #344155;
+  --color-muted: #738096;
+  --color-line: #e5e9ef;
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fafbfc;
+  --color-surface-muted: #f1f3f6;
+  --color-danger: #b43a3b;
+  --color-danger-soft: #fff0f0;
+  --color-warning: #99670d;
+  --color-warning-soft: #fff4df;
+  --color-success: #186b4e;
+  --color-success-soft: #eaf7f0;
+
+  --radius-nav: 9px;
+  --radius-control: 11px;
+  --radius-card: 16px;
+
+  --text-kicker: 13px;
+  --text-wordmark: 24px;
+  --text-nav: 16px;
+  --text-search: 14px;
+  --text-initials: 15px;
+  --text-page-title: 35px;
+
+  --spacing-topbar: 85px;
+  --spacing-sidebar: 252px;
+  --spacing-sidebar-narrow: 224px;
+  --spacing-search: 376px;
+}
+
 :root {
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
-  color: #0f172a;
-  background: #f8fafc;
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -23,7 +68,7 @@ body {
 
 body {
   min-height: 100vh;
-  background: #f8fafc;
+  background: var(--color-canvas);
 }
 
 button,
