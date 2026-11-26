@@ -20,6 +20,7 @@ import CreateCase from "./pages/CreateCase";
 import Dashboard from "./pages/Dashboard";
 import DocumentsPage from "./pages/DocumentsPage";
 import Login from "./pages/Login";
+import TodayPage from "./pages/TodayPage";
 import Users from "./pages/Users";
 
 // Application frame from the UX simulation V5.2 (pages 1-4): top bar with
@@ -69,7 +70,7 @@ function ApplicationLayout() {
           <Routes>
             <Route
               path="/"
-              element={<Dashboard />}
+              element={<TodayPage />}
             />
 
             {/* "Diese Woche" shows the existing dashboard until its own

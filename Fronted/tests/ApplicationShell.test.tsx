@@ -38,6 +38,9 @@ vi.mock("../src/AuthContext", () => ({
 vi.mock("../src/pages/Dashboard", () => ({
   default: () => <div>Dashboard-Inhalt</div>,
 }));
+vi.mock("../src/pages/TodayPage", () => ({
+  default: () => <div>Heute-Inhalt</div>,
+}));
 vi.mock("../src/pages/CaseDetail", () => ({
   default: () => <div>Fall-Inhalt</div>,
 }));

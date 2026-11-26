@@ -60,4 +60,29 @@ export interface DashboardData {
   attention_items: DashboardAttentionItem[];
 }
 
+// Case-level ranking (backend services/case_ranking.py, schemas.py).
+export type RankingClass = "Hoch" | "Mittel" | "Im Blick" | "Geplant";
+export type RankingDateKind = "deadline" | "task" | "follow_up";
+
+export interface RankedCaseItem {
+  case_id: number;
+  title: string;
+  company: string | null;
+  responsible_person: string | null;
+  rank: number;
+  classification: RankingClass;
+  classification_reasons: string[];
+  next_step: string | null;
+  next_date: string | null;
+  next_date_kind: RankingDateKind | null;
+}
+
+// GET /dashboard/today
+export interface DashboardTodayData {
+  today: string;
+  timezone: string;
+  total_open_cases: number;
+  items: RankedCaseItem[];
+}
+
 

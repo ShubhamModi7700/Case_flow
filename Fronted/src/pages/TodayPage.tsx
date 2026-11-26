@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
+
+import { api } from "../api";
+import { useAuth } from "../AuthContext";
+import type {
+  DashboardTodayData,
+  RankedCaseItem,
+  RankingClass,
+  RankingDateKind,
+} from "../types/dashboard";
+import { daysBetween, formatApiDate } from "../utils/apiDate";
+
+// "Heute wichtig" (UX simulation V5.2, p. 1) on GET /dashboard/today.
+//
+// Rows shown: every case classified Hoch, and at least MIN_ROWS rows. The API
+// sorts by classification first, so all Hoch cases lead the list; we request
+// the API maximum and cut after the last Hoch case or after MIN_ROWS rows,
+// whichever comes later (docs/plan.md, row "Heute wichtig").
+export const TODAY_REQUEST_LIMIT = 100;
+const MIN_ROWS = 3;
+
+export function selectTodayRows(items: RankedCaseItem[]): RankedCaseItem[] {
+  return items.filter(
+    (item, index) => index < MIN_ROWS || item.classification === "Hoch",
+  );
+}
+
+const DOT_CLASS: Record<RankingClass, string> = {
+  Hoch: "bg-danger",
+  Mittel: "bg-brand",
+  "Im Blick": "bg-success",
+  Geplant: "bg-muted",
+};
+
+const DATE_KIND_LABEL: Record<RankingDateKind, string> = {
+  deadline: "Frist",
+  task: "Aufgabe",
+  follow_up: "Wiedervorlage",
+};
+
+// The API sends a date, not a time. The greeting is the only thing that reads
+// the clock, and only the hour, in the API's time zone.
+function currentHour(timeZone: string): number {
+  try {
+    const hour = new Intl.DateTimeFormat("de-DE", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone,
+    }).format(new Date());
+    return Number.parseInt(hour, 10);
+  } catch {
+    return new Date().getHours();
+  }
+}
+
+export function greetingFor(hour: number): string {
+  if (hour < 11) return "Guten Morgen.";
+  if (hour < 18) return "Guten Tag.";
+  return "Guten Abend.";
+}
+
+function nextDateLabel(item: RankedCaseItem, today: string): string {
+  if (!item.next_date || !item.next_date_kind) return "Kein Termin hinterlegt";
+
+  const kind = DATE_KIND_LABEL[item.next_date_kind];
+  const days = daysBetween(today, item.next_date);
+  // A follow-up is not overdue in the same sense as a deadline or task.
+  const relative =
+    days === 0 ? " heute"
+    : days === 1 ? " morgen"
+    : days !== null && days < 0 && item.next_date_kind !== "follow_up" ? " überfällig"
+    : "";
+
+  return `${kind}${relative} · ${formatApiDate(item.next_date)}`;
+}
+
+function caseTitle(item: RankedCaseItem): string {
+  const company = (item.company ?? "").trim();
+  return company ? `${company} · ${item.title}` : item.title;
+}
+
+export default function TodayPage() {
+  const { user } = useAuth();
+  const canUpload = user?.role === "Manager" || user?.role === "User";
+
+  const [data, setData] = useState<DashboardTodayData | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(() => {
+    setFailed(false);
+    setData(null);
+    api
+      .get<DashboardTodayData>("/dashboard/today", {
+        params: { limit: TODAY_REQUEST_LIMIT },
+      })
+      .then((response) => setData(response.data))
+      .catch((requestError) => {
+        console.error(requestError);
+        setFailed(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (failed) {
+    return (
+      <div className="p-8">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-danger/30 bg-danger-soft p-5 text-danger"
+        >
+          <span>Heute wichtig konnte nicht geladen werden.</span>
+          <button
+            type="button"
+            onClick={load}
+            className="rounded-control bg-surface px-4 py-2 font-semibold text-danger ring-1 ring-danger/30 hover:bg-danger-soft"
+          >
+            Erneut versuchen
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div role="status" className="p-8 text-muted">
+        Heute wichtig wird geladen …
+      </div>
+    );
+  }
+
+  const total = data.total_open_cases;
+  const rows = total > 0 ? selectTodayRows(data.items) : [];
+  const remaining = Math.max(total - rows.length, 0);
+  const allPlanned = rows.length > 0 && data.items.every((item) => item.classification === "Geplant");
+
+  return (
+    <div className="mx-auto max-w-[1260px] p-8 text-ink-soft">
+      <header>
+        <h1 className="text-page-title font-bold leading-tight text-ink">
+          {greetingFor(currentHour(data.timezone))}
+        </h1>
+        <p className="mt-2 text-lg text-muted">
+          {total === 0
+            ? "Keine offenen Fälle."
+            : `${total} ${total === 1 ? "offener Fall" : "offene Fälle"}. Case Flow zeigt zuerst, wo Handlungsbedarf besteht.`}
+        </p>
+      </header>
+
+      <section aria-labelledby="heute-wichtig" className="mt-8">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="heute-wichtig" className="text-[28px] font-bold text-ink">
+            Heute wichtig
+          </h2>
+          {total > 0 && (
+            <p className="text-sm font-semibold text-brand">
+              {rows.length} von {total} · nach Handlungsbedarf priorisiert
+            </p>
+          )}
+        </div>
+
+        {total === 0 ? (
+          <p className="rounded-card border border-line bg-surface p-6 text-muted">
+            Keine offenen Fälle.
+          </p>
+        ) : (
+          <>
+            {allPlanned && (
+              <p className="mb-3 rounded-card border border-line bg-surface-subtle px-5 py-3 text-sm text-ink-soft">
+                Derzeit kein dringender Handlungsbedarf – alle offenen Fälle sind eingeplant.
+              </p>
+            )}
+            <ol className="space-y-3">
+              {rows.map((item, index) => (
+                <TodayRow
+                  key={item.case_id}
+                  item={item}
+                  today={data.today}
+                  primary={index === 0}
+                />
+              ))}
+            </ol>
+          </>
+        )}
+
+        {remaining > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-card bg-brand-soft px-5 py-3">
+            <div>
+              <p className="font-semibold text-ink">
+                {remaining === 1
+                  ? "1 weiterer Vorgang vorhanden"
+                  : `${remaining} weitere Vorgänge vorhanden`}
+              </p>
+              <p className="text-sm text-ink-soft">
+                Alle {total} Vorgänge und ihre Priorisierung ansehen
+              </p>
+            </div>
+            <Link to="/cases" className="font-semibold text-brand hover:underline">
+              Alle {total} anzeigen <span aria-hidden="true">›</span>
+            </Link>
+          </div>
+        )}
+      </section>
+
+      {canUpload && (
+        <section
+          aria-labelledby="unterlagen-hinzufuegen"
+          className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface px-6 py-4"
+        >
+          <div>
+            <h2 id="unterlagen-hinzufuegen" className="text-lg font-semibold text-ink">
+              Unterlagen hinzufügen
+            </h2>
+            <p className="text-sm text-muted">E-Mails mit Anhängen · PDF · Word · Excel</p>
+          </div>
+          <Link
+            to="/documents?upload=1"
+            className="rounded-control bg-brand-soft px-10 py-3 font-semibold text-brand hover:bg-brand hover:text-white"
+          >
+            Mehrfach-Upload
+          </Link>
+        </section>
+      )}
+    </div>
+  );
+}
+
+type TodayRowProps = { item: RankedCaseItem; today: string; primary: boolean };
+
+function TodayRow({ item, today, primary }: TodayRowProps) {
+  const titleId = useId();
+  const urgent = item.classification === "Hoch" || item.classification === "Mittel";
+
+  return (
+    <li className="grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 rounded-card border border-line bg-surface px-6 py-5 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+      <span
+        aria-hidden="true"
+        className={`h-3 w-3 rounded-full ${DOT_CLASS[item.classification]}`}
+      />
+
+      <div className="min-w-0">
+        <h3 id={titleId} className="text-lg font-semibold text-ink">
+          <span className="sr-only">Einstufung {item.classification}: </span>
+          {caseTitle(item)}
+        </h3>
+        <p className={urgent ? "mt-1 text-brand" : "mt-1 text-muted"}>
+          {item.next_step || "Nächste Maßnahme festlegen"}
+        </p>
+      </div>
+
+      <div className="col-start-2 md:col-start-auto">
+        <p>{nextDateLabel(item, today)}</p>
+        {item.classification_reasons.length > 0 && (
+          <p className="mt-1 text-sm text-muted">
+            {item.classification}: {item.classification_reasons.join(" · ")}
+          </p>
+        )}
+      </div>
+
+      <Link
+        to={`/cases/${item.case_id}`}
+        aria-describedby={titleId}
+        className={
+          primary
+            ? "col-start-2 justify-self-start rounded-control bg-brand px-10 py-3 text-center font-semibold text-white hover:bg-brand/90 md:col-start-auto md:justify-self-end"
+            : "col-start-2 justify-self-start rounded-control bg-brand-soft px-9 py-3 text-center font-semibold text-brand hover:bg-brand hover:text-white md:col-start-auto md:justify-self-end"
+        }
+      >
+        {primary ? "Fall öffnen" : "Fallvorschau"}
+      </Link>
+    </li>
+  );
+}
