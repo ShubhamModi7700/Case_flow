@@ -28,3 +28,6 @@
   For old-code checks use:
   git -C C:\Case_flow\Case_flow archive HEAD backend
   and unpack it into the scratchpad (it contains no .env).
+- At the end of a session, remove any scratch copy you created.
+  If it contains a junction, remove the junction with
+  `cmd /c rmdir` first, then the folder.
