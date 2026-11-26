@@ -405,6 +405,7 @@ def analyze_document(
     )
     related = retrieve_chunks(
         db=db,
+        user=current_user,
         query_embedding=query_vector,
         case_id=document.case_id,
         document_id=None if document.case_id else document.id,
