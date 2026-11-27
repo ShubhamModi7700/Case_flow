@@ -2,7 +2,7 @@
 
 The target image can be reached by rebuilding the frontend shell and regrouping existing functions; no backend rewrite is needed. Of the 15 product views in the simulation, 2 can be reused as they are, 10 are adaptations of existing components, and 3 are new. Four code findings must be fixed before the first screens, because the new home page would otherwise show rankings and dates that cannot be trusted.
 
-## Status on 26 November
+## Status on 27 November
 
 All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. None of it is deployed yet, and none of it has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage. The interface work has not started.
 
@@ -13,6 +13,14 @@ All 19 critical (P1) findings from the technical audit are fixed in code on bran
 | C. Job and status logic | 4.1, 4.2, 4.4 | Fixed in code |
 | D. PDF extraction | 1.1, 1.9, plus 1.2 and 1.3 from P2 | Fixed in code |
 | E. Email core and encoding | 1.6, 2.1–2.4, 3.6, plus 2.6, 2.7 and 2.8 from P2 | Fixed in code |
+
+On 27 November, five findings from audit package H (AI client and robustness, P2) followed on branch `fix/audit-p2`:
+
+- 4.3 (d4d7db5): only transient failures are retried; a permanent failure fails the job at once.
+- 4.5 (d4d7db5): incomplete AI answers are rejected instead of accepted.
+- 5.5 (d4d7db5): explicit timeout and retries per call type: OCR 300 s and 1 retry, analysis 120 s and 1, embeddings 60 s and 2; each can be changed in `.env`.
+- 5.6 (0a6494e): embeddings are sent in batches of at most 2,048 inputs and 250,000 tokens.
+- 5.4: addressed with 4.3 (d4d7db5). The three attempts with 2- and 4-minute backoff are kept, now for transient failures only, and the 30-minute lease is unchanged. A shorter lease is deferred until the 300-page staging check shows how long the longest job runs.
 
 Every fix has a regression test that fails on the old code. Backend tests went from 194 to 355, frontend tests from 20 to 26.
 
@@ -252,7 +260,7 @@ The first functional result, covering p. 1–4 of the simulation in the existing
 | 1. Pages 1–4 | New shell and design tokens. Heute wichtig. Diese Woche. Alle Vorgänge. Case header with seven tabs and the new Fallübersicht. Existing tab contents stay reachable under the new tab names. | Click path as in the simulation: home, case list, open case, switch tabs, back. Deployed on a staging URL for Arpad Kiss to compare. | Dec 11, 2026 |
 | 2. Case content | Sachverhalt, Was ist zu tun?, Risiken & Widersprüche, Dokumente in the new layout. Review badge for AI approvals. | Each tab shows existing AI results with sources. | Dated after the phase 1 review |
 | 3. Drafting | Schriftsatz prüfen and Entwurf erstellen as tabs, with the draft-to-review loop. | Draft created from the form, then reviewed against the file. | Dated after the phase 1 review |
-| 4. Pilot readiness | Audit P2 (17 findings open) and P3 (10 open), the follow-ups below, access model, login limiting, CI, search results view, Einstellungen. | Audit list closed or accepted item by item. | Dated after the phase 1 review |
+| 4. Pilot readiness | Audit P2 (12 findings open) and P3 (10 open), the follow-ups below, access model, login limiting, CI, search results view, Einstellungen. | Audit list closed or accepted item by item. | Dated after the phase 1 review |
 
 The old screens are replaced route by route, not behind a second application. After phase 1 the old dashboard and the old tab bar are gone, and nothing from phase 2 onward is hidden: the existing tab contents remain usable in their current layout until their turn comes.
 
@@ -268,6 +276,12 @@ Eight checks decide whether the P1 fixes can be deployed. Each one covers someth
 - [ ] Process ten real Outlook emails as `.eml` and `.msg`: a forwarded email, a signature logo, a pasted screenshot, an attachment without a name. Check the status and look for paragraphs stored twice. `.msg` handling has never run on a real file.
 - [ ] Upload a text file that contains NUL characters. It is stored as `Partial`, not `Failed` (3.6 on PostgreSQL).
 - [ ] Open an existing case analysis. It shows "Veraltet" once and rebuilds including `Partial` documents.
+
+Three further checks for the P2 fixes 5.5 and 5.6:
+
+- [ ] The 300-page scan above finishes within the 30-minute job lease. It takes 30 OCR calls, and with 5.5 each may take up to 300 s plus one retry.
+- [ ] A full embedding batch of 250,000 tokens returns within the 60-second embedding timeout.
+- [ ] Record the server's CPU architecture. The Linux wheels of psycopg-binary, tiktoken, pydantic-core, lxml, sqlalchemy and argon2-cffi-bindings were only confirmed for x86_64; on ARM they must be checked before deployment, or the install may fail.
 
 ## Open follow-ups from the audit work
 

@@ -2,7 +2,7 @@
 
 ## Project
 - Backend: FastAPI in backend/. Frontend: React + Vite in Fronted/.
-- Audit findings: docs/CaseFlow_Audit_Kurzbericht.pdf and docs/Anhang_Testnachweise.pdf
+- Audit findings: docs/audit_summary.md and docs/audit_findings.md
 - Target UI: docs/Case-Flow-UX-Simulation-V5.2-Anwaltstest.pdf
 - Plan: docs/plan.md
 
