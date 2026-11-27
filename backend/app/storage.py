@@ -3,6 +3,8 @@ from urllib.parse import quote
 
 import httpx
 
+from app.errors import ConfigurationError
+
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 SUPABASE_STORAGE_BUCKET = os.getenv(
@@ -11,6 +13,15 @@ SUPABASE_STORAGE_BUCKET = os.getenv(
 ).strip()
 
 REQUEST_TIMEOUT_SECONDS = 30.0
+
+
+class StorageDownloadError(RuntimeError):
+    """Download answered with an HTTP error; ``status_code`` decides whether
+    a background retry can help (audit 4.3)."""
+
+    def __init__(self, message: str, *, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _require_configuration() -> None:
@@ -23,7 +34,7 @@ def _require_configuration() -> None:
         missing.append("SUPABASE_STORAGE_BUCKET")
 
     if missing:
-        raise RuntimeError(
+        raise ConfigurationError(
             "Supabase Storage is not configured. Missing: "
             + ", ".join(missing)
         )
@@ -134,9 +145,10 @@ def download_object(path: str) -> bytes:
         with client.stream("GET", _object_url(path), headers=_headers()) as response:
             if response.status_code != 200:
                 response.read()
-                raise RuntimeError(
+                raise StorageDownloadError(
                     f"Supabase Storage download failed ({response.status_code}): "
-                    f"{response.text[:1000]}"
+                    f"{response.text[:1000]}",
+                    status_code=response.status_code,
                 )
             for chunk in response.iter_bytes(chunk_size=1024 * 1024):
                 chunks.append(chunk)

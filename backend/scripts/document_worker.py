@@ -12,6 +12,7 @@ from app.database import SessionLocal
 from app.services.document_indexing import index_document
 from app.services.document_jobs import claim, finish, needs_indexing, renew_lease
 from app.services.case_access import require_case_edit
+from app.services.processing_failures import classify_processing_failure
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("caseflow.worker")
@@ -86,6 +87,7 @@ def run_once() -> bool:
         return False
     job_id, document_id, attempt = claimed
     error = None
+    retry = True
     stop = threading.Event()
     heartbeat = threading.Thread(target=_heartbeat, args=(job_id, attempt, stop), daemon=True)
     heartbeat.start()
@@ -172,13 +174,19 @@ def run_once() -> bool:
             )
         log.info("Processed document %s", document_id)
     except Exception as exc:
-        error = str(exc)
-        log.exception("Processing document %s failed", document_id)
+        error = str(exc) or type(exc).__name__
+        # Only transient failures are retried (audit 4.3).
+        failure = classify_processing_failure(exc)
+        retry = failure.transient
+        log.exception(
+            "Processing document %s failed (%s, %s, attempt %s)",
+            document_id, "transient" if retry else "permanent", failure.category, attempt,
+        )
     finally:
         stop.set()
         heartbeat.join(timeout=5)
     with SessionLocal() as db:
-        if not finish(db, job_id, error, attempt=attempt):
+        if not finish(db, job_id, error, attempt=attempt, retry=retry):
             log.warning("Stale job completion ignored: job=%s attempt=%s", job_id, attempt)
     return True
 

@@ -206,8 +206,11 @@ def finish(
 ) -> bool:
     """Finalize only a current, unexpired claim; reject stale workers.
 
-    ``retry=False`` (synchronous runs, whose error the user already got) marks
-    a failed job Failed instead of scheduling a background retry.
+    ``retry=False`` marks a failed job Failed at once instead of scheduling a
+    background retry. Synchronous runs pass it (the user already got the
+    error), and so do the worker and cron runners for a permanent failure
+    (audit 4.3, ``processing_failures.classify_processing_failure``). Only
+    transient failures use MAX_ATTEMPTS and the 2/4-minute backoff.
     """
     job = (
         db.query(models.DocumentProcessingJob)

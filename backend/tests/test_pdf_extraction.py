@@ -86,7 +86,7 @@ class FakeVisionProvider:
     def analysis_model(self) -> str:
         return "test-model"
 
-    def structured_parse(self, *, input, text_format, model=None):
+    def structured_parse(self, *, input, text_format, model=None, purpose=None):
         file_data = input[1]["content"][0]["file_data"]
         pdf = base64.b64decode(file_data.split(",", 1)[1])
         if self.max_bytes is not None and len(pdf) > self.max_bytes:

@@ -110,6 +110,7 @@ Für jede Seite:
                 ],
 
                 text_format=VisionPdfExtraction,
+                purpose="vision",
             )
 
             break

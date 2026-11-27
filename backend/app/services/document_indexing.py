@@ -18,6 +18,7 @@ from app.services.document_extraction import (
 )
 from app.services.embeddings import create_embeddings
 from app.services.openai_client import embedding_model
+from app.services.processing_failures import classify_processing_failure
 from app.storage import download_object
 
 
@@ -482,7 +483,8 @@ def index_document(*, document: models.Document, db: Session) -> None:
         db.rollback()
         document.processing_status = "Failed"
         document.embedding_status = "Failed"
-        document.processing_error = str(exc)
+        # German text; English library details stay in the job and the log (audit 4.3).
+        document.processing_error = classify_processing_failure(exc).message
         db.add(document)
         db.commit()
         raise

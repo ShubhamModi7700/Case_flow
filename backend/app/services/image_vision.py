@@ -75,6 +75,7 @@ def extract_image_with_openai(image_bytes: bytes, *, file_name: str) -> str:
                     },
                 ],
                 text_format=VisionImageExtraction,
+                purpose="vision",
             )
             break
         except RateLimitError:
