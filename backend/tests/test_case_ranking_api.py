@@ -348,3 +348,15 @@ def test_query_count_is_constant_for_dashboard_endpoints(world, count):
     world.user = models.User(id=2, role="User", is_active=True, full_name="Ben")
     # Non-manager: plus the existing per-case edit-permission query.
     assert _count_queries(world, "/cases/", sort="priority") == 4 + 2 * count
+
+
+def test_old_task_worklist_endpoint_is_removed():
+    # The old dashboard was its only caller; Heute wichtig and Diese Woche use
+    # /dashboard/today and /dashboard/week (docs/plan.md, "Old dashboard").
+    assert "/dashboard/worklist" not in {route.path for route in dashboard.router.routes}
+    app = FastAPI()
+    app.include_router(dashboard.router)
+    app.dependency_overrides[get_current_user] = lambda: models.User(
+        id=1, role="Manager", is_active=True, full_name="Test"
+    )
+    assert TestClient(app).get("/dashboard/worklist").status_code == 404

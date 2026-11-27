@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 import re
 import zipfile
 from dataclasses import dataclass, field
+from datetime import date, datetime, time
+from decimal import ROUND_HALF_UP, Decimal
 from email import policy
 from email.parser import BytesParser
 from io import BytesIO
@@ -13,13 +16,23 @@ from urllib.parse import unquote
 
 import extract_msg
 from docx import Document as WordDocument
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml.parser import parse_xml
 from openpyxl import load_workbook
+from openpyxl.comments.comment_sheet import CommentSheet
+from openpyxl.packaging.relationship import get_dependents, get_rels_path
+from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
+from openpyxl.worksheet.formula import ArrayFormula
+from openpyxl.xml.constants import COMMENTS_NS
+from openpyxl.xml.functions import fromstring
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import IndirectObject
 
 from app.services import pdf_vision
 from app.services.pdf_vision import extract_scanned_pdf_with_openai
 from app.services.image_vision import extract_image_with_openai
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -351,40 +364,703 @@ def extract_pdf(
     )
 
 
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_R_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+_MC_ALTERNATE_CONTENT = "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"
+_MC_CHOICE = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Choice"
+_MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+# Inline wrappers whose text is document text: tracked insertions and the
+# target of a tracked move, links, smart tags, custom XML, simple fields.
+# A tracked deletion (w:del) and the source of a move (w:moveFrom) are not.
+_DOCX_INLINE_WRAPPERS = frozenset(
+    _W + name
+    for name in ("ins", "moveTo", "hyperlink", "smartTag", "customXml", "fldSimple", "dir", "bdo")
+)
+_DOCX_BLOCK_WRAPPERS = frozenset(_W + name for name in ("ins", "moveTo", "customXml"))
+# Wrappers between a table and its rows or a row and its cells.
+_DOCX_TABLE_WRAPPERS = frozenset(_W + name for name in ("sdt", "sdtContent", "customXml"))
+# Run children that can hold a text box (DrawingML, VML, embedded object).
+_DOCX_TEXTBOX_HOSTS = frozenset({_W + "drawing", _W + "pict", _W + "object", _MC_ALTERNATE_CONTENT})
+_DOCX_NOTE_LABELS = {"footnote": ("Fn.", "Fußnote"), "endnote": ("En.", "Endnote")}
+_DOCX_FALSE_VALUES = {"0", "false", "off"}
+
+
+def _docx_children(element: Any, tag: str):
+    """Direct children with ``tag``, also inside content controls and custom XML."""
+    for child in element:
+        if child.tag == tag:
+            yield child
+        elif child.tag in _DOCX_TABLE_WRAPPERS:
+            yield from _docx_children(child, tag)
+
+
+def _docx_textboxes(element: Any):
+    """Outermost text box contents below ``element``.
+
+    Of an mc:AlternateContent only mc:Choice is read: Word stores the same
+    text box a second time as VML in mc:Fallback.
+    """
+    if element.tag == _W + "txbxContent":
+        yield element
+        return
+    if element.tag == _MC_ALTERNATE_CONTENT:
+        choice = element.find(_MC_CHOICE)
+        if choice is not None:
+            yield from _docx_textboxes(choice)
+        return
+    for child in element:
+        yield from _docx_textboxes(child)
+
+
+class _DocxText:
+    """WordprocessingML text in document order (audit 1.4).
+
+    Tracked insertions are document text; tracked deletions are left out and
+    only counted. Comments, footnotes, endnotes and text boxes follow the
+    paragraph that refers to them as labelled blocks.
+    """
+
+    def __init__(self) -> None:
+        self.comments: dict[str | None, str] = {}
+        self.notes: dict[str, dict[str | None, str]] = {"footnote": {}, "endnote": {}}
+        self.note_numbers: dict[str, dict[str | None, int]] = {"footnote": {}, "endnote": {}}
+        self.placed_comments: set[str | None] = set()
+        self.deletions = 0
+
+    def blocks(self, container: Any, *, in_table: bool = False) -> list[str]:
+        """Blocks of a body, cell, header, footer, text box, comment or note."""
+        result: list[str] = []
+        for child in container:
+            tag = child.tag
+            if tag == _W + "p":
+                result.extend(self.paragraph(child))
+            elif tag == _W + "tbl":
+                rows = self.table_rows(child)
+                if rows and in_table:
+                    result.append(f"[verschachtelte Tabelle: {'; '.join(rows)}]")
+                elif rows:
+                    result.append("\n".join(rows))
+            elif tag == _W + "sdt":
+                content = self._content_control(child)
+                if content is not None:
+                    result.extend(self.blocks(content, in_table=in_table))
+            elif tag in _DOCX_BLOCK_WRAPPERS:
+                result.extend(self.blocks(child, in_table=in_table))
+            elif tag == _MC_ALTERNATE_CONTENT:
+                choice = child.find(_MC_CHOICE)
+                if choice is not None:
+                    result.extend(self.blocks(choice, in_table=in_table))
+        return result
+
+    def paragraph(self, paragraph: Any) -> list[str]:
+        parts: list[str] = []
+        extras: list[str] = []
+        self._inline(paragraph, parts, extras)
+        text = "".join(parts).strip()
+        return ([text] if text else []) + extras
+
+    def table_rows(self, table: Any) -> list[str]:
+        """One line per row, "Zelle | Zelle"; cells are read once (no merge duplicates)."""
+        rows: list[str] = []
+        for row in _docx_children(table, _W + "tr"):
+            cells = [
+                " ".join(" ".join(self.blocks(cell, in_table=True)).split())
+                for cell in _docx_children(row, _W + "tc")
+            ]
+            if any(cells):
+                rows.append(" | ".join(cells))
+        return rows
+
+    def _content_control(self, sdt: Any) -> Any:
+        """The content of a w:sdt, or None while it only shows its placeholder."""
+        properties = sdt.find(_W + "sdtPr")
+        if properties is not None:
+            placeholder = properties.find(_W + "showingPlcHdr")
+            if placeholder is not None and (
+                (placeholder.get(_W + "val") or "true").lower() not in _DOCX_FALSE_VALUES
+            ):
+                return None
+        return sdt.find(_W + "sdtContent")
+
+    def _count_deletion(self, deletion: Any) -> None:
+        if any((text.text or "").strip() for text in deletion.iter(_W + "delText")):
+            self.deletions += 1
+
+    def _inline(self, element: Any, parts: list[str], extras: list[str]) -> None:
+        for child in element:
+            tag = child.tag
+            if tag == _W + "r":
+                self._run(child, parts, extras)
+            elif tag in _DOCX_INLINE_WRAPPERS:
+                self._inline(child, parts, extras)
+            elif tag == _W + "sdt":
+                content = self._content_control(child)
+                if content is not None:
+                    self._inline(content, parts, extras)
+            elif tag == _W + "del":
+                self._count_deletion(child)
+            elif tag == _MC_ALTERNATE_CONTENT:
+                choice = child.find(_MC_CHOICE)
+                if choice is not None:
+                    self._inline(choice, parts, extras)
+            elif tag in (_MATH + "oMath", _MATH + "oMathPara"):
+                parts.append("".join(text.text or "" for text in child.iter(_MATH + "t")))
+
+    def _run(self, run: Any, parts: list[str], extras: list[str]) -> None:
+        for child in run:
+            tag = child.tag
+            if tag == _W + "t":
+                parts.append(child.text or "")
+            elif tag in (_W + "tab", _W + "ptab"):
+                parts.append("\t")
+            elif tag in (_W + "br", _W + "cr"):
+                parts.append("\n")
+            elif tag == _W + "noBreakHyphen":
+                parts.append("-")
+            elif tag in (_W + "footnoteReference", _W + "endnoteReference"):
+                kind = "footnote" if tag == _W + "footnoteReference" else "endnote"
+                self._note_reference(kind, child.get(_W + "id"), parts, extras)
+            elif tag == _W + "commentReference":
+                comment_id = child.get(_W + "id")
+                comment = self.comments.get(comment_id)
+                if comment and comment_id not in self.placed_comments:
+                    self.placed_comments.add(comment_id)
+                    extras.append(comment)
+            elif tag in _DOCX_TEXTBOX_HOSTS:
+                for textbox in _docx_textboxes(child):
+                    text = "\n".join(self.blocks(textbox)).strip()
+                    if text:
+                        extras.append(f"[Textfeld] {text}")
+            # w:instrText (field code) and w:delText are not document text.
+
+    def _note_reference(
+        self, kind: str, note_id: str | None, parts: list[str], extras: list[str]
+    ) -> None:
+        numbers = self.note_numbers[kind]
+        number = numbers.setdefault(note_id, len(numbers) + 1)
+        short_label, label = _DOCX_NOTE_LABELS[kind]
+        parts.append(f"[{short_label} {number}]")
+        text = self.notes[kind].get(note_id)
+        if text:
+            extras.append(f"[{label} {number}] {text}")
+
+
+def _docx_part_element(part: Any) -> Any:
+    element = getattr(part, "element", None)
+    return element if element is not None else parse_xml(part.blob)
+
+
+def _docx_related_parts(document: Any, reltype: str) -> list[Any]:
+    return [
+        relationship.target_part
+        for relationship in document.part.rels.values()
+        if relationship.reltype == reltype and not relationship.is_external
+    ]
+
+
+def _load_docx_annotations(reader: _DocxText, document: Any) -> None:
+    """Read comments, footnotes and endnotes before the body refers to them.
+
+    A part that cannot be read is logged, not turned into a warning: DOCX
+    extraction does not make a document Partial.
+    """
+    for part in _docx_related_parts(document, RT.COMMENTS):
+        try:
+            for comment in _docx_part_element(part).findall(_W + "comment"):
+                text = "\n".join(reader.blocks(comment)).strip()
+                if not text:
+                    continue
+                author = (comment.get(_W + "author") or "").strip()
+                label = f"[Kommentar von {author}]" if author else "[Kommentar]"
+                reader.comments[comment.get(_W + "id")] = f"{label} {text}"
+        except Exception as exc:
+            logger.warning("DOCX comments part %s could not be read: %s", part.partname, exc)
+    for kind, reltype in (("footnote", RT.FOOTNOTES), ("endnote", RT.ENDNOTES)):
+        for part in _docx_related_parts(document, reltype):
+            try:
+                for note in _docx_part_element(part).findall(_W + kind):
+                    # Separator and continuation notes are layout, not text.
+                    if note.get(_W + "type") not in (None, "normal"):
+                        continue
+                    text = "\n".join(reader.blocks(note)).strip()
+                    if text:
+                        reader.notes[kind][note.get(_W + "id")] = text
+            except Exception as exc:
+                logger.warning("DOCX %s part %s could not be read: %s", kind, part.partname, exc)
+
+
+def _docx_header_footer_texts(
+    reader: _DocxText, document: Any, reference_tag: str
+) -> list[str]:
+    """Distinct header or footer texts of all document sections, in order."""
+    texts: list[str] = []
+    seen_parts: set[int] = set()
+    for section_properties in document.element.body.iter(_W + "sectPr"):
+        for reference in section_properties.findall(_W + reference_tag):
+            part = document.part.related_parts.get(reference.get(_R_ID))
+            if part is None or id(part) in seen_parts:
+                continue
+            seen_parts.add(id(part))
+            text = "\n\n".join(reader.blocks(_docx_part_element(part))).strip()
+            if text and text not in texts:
+                texts.append(text)
+    return texts
+
+
+def _tracked_deletion_note(count: int) -> str:
+    deletions = "1 nachverfolgte Löschung" if count == 1 else f"{count} nachverfolgte Löschungen"
+    return f"Dokument enthält {deletions}; der gelöschte Text wurde nicht übernommen."
+
+
 def extract_docx(content: bytes) -> ExtractedDocument:
+    """Extract a DOCX in document order (audit 1.4).
+
+    Sections: one per distinct header ("[Kopfzeile] …"), the body, one per
+    distinct footer ("[Fußzeile] …"). The body keeps tables at their place
+    and includes content controls, tracked insertions, text boxes, comments,
+    footnotes and endnotes. Tracked deletions are left out; their number is
+    recorded as metadata and as a processing note (not a warning).
+    """
     document = WordDocument(BytesIO(content))
-    sections: list[ExtractedSection] = []
-    paragraphs = [p.text.strip() for p in document.paragraphs if p.text.strip()]
-    if paragraphs:
-        sections.append(ExtractedSection("\n\n".join(paragraphs)))
-    for index, table in enumerate(document.tables):
-        rows = [" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows]
-        table_text = "\n".join(row for row in rows if row.strip()).strip()
-        if table_text:
-            sections.append(
-                ExtractedSection(table_text, metadata={"table_index": index})
-            )
+    reader = _DocxText()
+    _load_docx_annotations(reader, document)
+    headers = _docx_header_footer_texts(reader, document, "headerReference")
+    body_blocks = reader.blocks(document.element.body)
+    footers = _docx_header_footer_texts(reader, document, "footerReference")
+    # Comments without a reference in the document text go to the end.
+    body_blocks.extend(
+        text for comment_id, text in reader.comments.items()
+        if comment_id not in reader.placed_comments
+    )
+
+    sections = [
+        ExtractedSection(f"[Kopfzeile] {text}", metadata={"docx_part": "header"})
+        for text in headers
+    ]
+    body = "\n\n".join(body_blocks).strip()
+    if body:
+        sections.append(ExtractedSection(body, metadata={"docx_part": "body"}))
+    sections.extend(
+        ExtractedSection(f"[Fußzeile] {text}", metadata={"docx_part": "footer"})
+        for text in footers
+    )
     if not sections:
         raise ValueError("Das DOCX-Dokument enthält keinen extrahierbaren Text.")
-    return ExtractedDocument("docx", sections)
+    metadata: dict[str, Any] = {"tracked_deletion_count": reader.deletions}
+    if reader.deletions:
+        metadata["extraction_notes"] = [_tracked_deletion_note(reader.deletions)]
+    return ExtractedDocument("docx", sections, metadata)
+
+
+# ---- XLSX (audit 1.5) ----
+
+# A formula element (<f>, with or without namespace prefix) in sheet XML.
+_XLSX_FORMULA_ELEMENT = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?f[\s/>]")
+_XLSX_SCAN_BLOCK_BYTES = 1 << 20
+_XLSX_COLOURS = frozenset(
+    {"black", "blue", "cyan", "green", "magenta", "red", "white", "yellow"}
+)
+_XLSX_DIGIT_PLACEHOLDERS = frozenset("0#?")
+# Excel's locale-dependent built-in formats 14 and 22: openpyxl reports the
+# en-US codes; a German Excel shows the German form.
+_XLSX_LOCALE_FORMATS = {"mm-dd-yy": "DD.MM.YYYY", "m/d/yy h:mm": "DD.MM.YYYY hh:mm"}
+# Month and weekday names as a German Excel shows them.
+_GERMAN_MONTHS = (
+    "Januar", "Februar", "März", "April", "Mai", "Juni",
+    "Juli", "August", "September", "Oktober", "November", "Dezember",
+)
+_GERMAN_MONTHS_SHORT = (
+    "Jan", "Feb", "Mrz", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
+)
+_GERMAN_WEEKDAYS = (
+    "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag",
+)
+_GERMAN_WEEKDAYS_SHORT = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+
+def _xlsx_format_sections(number_format: str) -> list[str]:
+    """Split a format code at ";" outside quotes and escapes."""
+    sections: list[str] = []
+    current: list[str] = []
+    quoted = False
+    index = 0
+    while index < len(number_format):
+        character = number_format[index]
+        if character == "\\" and not quoted and index + 1 < len(number_format):
+            current.append(number_format[index:index + 2])
+            index += 2
+            continue
+        if character == '"':
+            quoted = not quoted
+        elif character == ";" and not quoted:
+            sections.append("".join(current))
+            current = []
+            index += 1
+            continue
+        current.append(character)
+        index += 1
+    sections.append("".join(current))
+    return sections
+
+
+def _xlsx_format_tokens(section: str) -> list[tuple[str, str]] | None:
+    """Tokens ("lit", text), ("char", c) or ("elapsed", "h"); None if unsupported."""
+    tokens: list[tuple[str, str]] = []
+    index = 0
+    while index < len(section):
+        character = section[index]
+        if character == '"':
+            end = section.find('"', index + 1)
+            end = len(section) if end < 0 else end
+            tokens.append(("lit", section[index + 1:end]))
+            index = end + 1
+        elif character == "\\":
+            tokens.append(("lit", section[index + 1:index + 2]))
+            index += 2
+        elif character == "_":
+            # Padding the width of the next character.
+            tokens.append(("lit", " "))
+            index += 2
+        elif character == "*":
+            # Repeat the next character to fill the cell width.
+            index += 2
+        elif character == "[":
+            end = section.find("]", index)
+            if end < 0:
+                return None
+            content = section[index + 1:end]
+            lower = content.lower()
+            if content.startswith("$"):
+                # Currency and locale: "[$€-407]" -> "€", "[$-407]" -> "".
+                tokens.append(("lit", content[1:].split("-", 1)[0]))
+            elif lower in _XLSX_COLOURS or re.fullmatch(r"color\d+", lower):
+                pass
+            elif re.fullmatch(r"h+|m+|s+", lower):
+                tokens.append(("elapsed", lower))
+            else:
+                # Conditions and other locale features.
+                return None
+            index = end + 1
+        else:
+            tokens.append(("char", character))
+            index += 1
+    return tokens
+
+
+def _group_thousands(digits: str) -> str:
+    groups = []
+    while len(digits) > 3:
+        groups.insert(0, digits[-3:])
+        digits = digits[:-3]
+    return ".".join([digits, *groups]) if digits else ".".join(groups)
+
+
+def _format_xlsx_number(value: int | float, number_format: str) -> str | None:
+    """Render a number with German separators; None if the format is unsupported."""
+    if number_format.strip().lower() in {"", "general", "@"}:
+        return None
+    sections = _xlsx_format_sections(number_format)
+    number = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+    sign = ""
+    if number < 0 and len(sections) >= 2:
+        section, number = sections[1], -number
+    elif number == 0 and len(sections) >= 3:
+        section = sections[2]
+    else:
+        section = sections[0]
+        if number < 0:
+            sign, number = "-", -number
+    if "general" in section.lower():
+        return None
+    tokens = _xlsx_format_tokens(section)
+    if tokens is None:
+        return None
+
+    prefix: list[str] = []
+    suffix: list[str] = []
+    pattern = ""
+    percent = 0
+    for kind, text in tokens:
+        if kind == "elapsed":
+            return None
+        if not text:
+            continue
+        if kind == "char" and text == "%":
+            percent += 1
+        if kind == "char" and (
+            text in _XLSX_DIGIT_PLACEHOLDERS or (pattern and text in ".,")
+        ):
+            if suffix:
+                # Literal between digits ("000-00-0000"): not supported.
+                return None
+            pattern += text
+            continue
+        if kind == "char" and (text in "@/" or (text in "Ee" and pattern)):
+            # Text placeholder, fraction or scientific notation.
+            return None
+        (suffix if pattern else prefix).append(text)
+
+    number_text = ""
+    if pattern:
+        scale = len(pattern) - len(pattern.rstrip(","))
+        pattern = pattern.rstrip(",")
+        integer_pattern, has_point, fraction_pattern = pattern.partition(".")
+        max_decimals = sum(1 for c in fraction_pattern if c in _XLSX_DIGIT_PLACEHOLDERS)
+        min_decimals = fraction_pattern.count("0")
+        number = number * (Decimal(100) ** percent) / (Decimal(1000) ** scale)
+        rounded = number.quantize(Decimal(1).scaleb(-max_decimals), rounding=ROUND_HALF_UP)
+        integer_digits, _, fraction_digits = format(rounded, "f").partition(".")
+        while len(fraction_digits) > min_decimals and fraction_digits.endswith("0"):
+            fraction_digits = fraction_digits[:-1]
+        min_integer = integer_pattern.count("0")
+        if integer_digits == "0" and min_integer == 0:
+            integer_digits = ""
+        integer_digits = integer_digits.zfill(min_integer)
+        if "," in integer_pattern:
+            integer_digits = _group_thousands(integer_digits)
+        number_text = integer_digits + ("," + fraction_digits if has_point else "")
+    return (sign + "".join(prefix) + number_text + "".join(suffix)).strip()
+
+
+def _format_xlsx_date(value: date | time, number_format: str) -> str | None:
+    """Render a date/time with its format code; None if the code is unsupported."""
+    code = _XLSX_LOCALE_FORMATS.get(number_format.strip().lower(), number_format)
+    tokens = _xlsx_format_tokens(_xlsx_format_sections(code)[0])
+    if tokens is None:
+        return None
+    parts: list[tuple[str, Any]] = []
+    index = 0
+    while index < len(tokens):
+        kind, text = tokens[index]
+        if kind == "elapsed":
+            return None
+        if kind == "lit":
+            parts.append(("lit", text))
+            index += 1
+            continue
+        ahead = "".join(t for k, t in tokens[index:index + 5] if k == "char").upper()
+        lower = text.lower()
+        if ahead.startswith("AM/PM"):
+            parts.append(("ampm", 2))
+            index += 5
+        elif ahead.startswith("A/P"):
+            parts.append(("ampm", 1))
+            index += 3
+        elif lower in "ymdhs":
+            end = index
+            while end < len(tokens) and tokens[end][0] == "char" and tokens[end][1].lower() == lower:
+                end += 1
+            parts.append((lower, end - index))
+            index = end
+        elif text == "." and parts and parts[-1][0] == "s" and index + 1 < len(tokens) and tokens[index + 1] == ("char", "0"):
+            end = index + 1
+            while end < len(tokens) and tokens[end] == ("char", "0"):
+                end += 1
+            parts.append(("fraction", end - index - 1))
+            index = end
+        elif text.isalpha():
+            # Era, Buddhist year and other locale letters.
+            return None
+        else:
+            parts.append(("lit", text))
+            index += 1
+
+    # "m"/"mm" after hours or before seconds are minutes, otherwise months.
+    fields = [i for i, (kind, _) in enumerate(parts) if kind != "lit"]
+    for position, i in enumerate(fields):
+        kind, count = parts[i]
+        if kind != "m" or count > 2:
+            continue
+        before = parts[fields[position - 1]][0] if position > 0 else None
+        after = parts[fields[position + 1]][0] if position + 1 < len(fields) else None
+        if before == "h" or after == "s":
+            parts[i] = ("minute", count)
+
+    kinds = {kind for kind, _ in parts}
+    if isinstance(value, time) and kinds & {"y", "m", "d"}:
+        return None
+    moment = value if isinstance(value, (datetime, time)) else datetime(value.year, value.month, value.day)
+    twelve_hour = "ampm" in kinds
+    output: list[str] = []
+    for kind, count in parts:
+        if kind == "lit":
+            output.append(count)
+        elif kind == "y":
+            output.append(f"{moment.year % 100:02d}" if count <= 2 else f"{moment.year:04d}")
+        elif kind == "m":
+            month = moment.month
+            output.append(
+                {1: str(month), 2: f"{month:02d}", 3: _GERMAN_MONTHS_SHORT[month - 1]}.get(
+                    count,
+                    _GERMAN_MONTHS[month - 1][0] if count == 5 else _GERMAN_MONTHS[month - 1],
+                )
+            )
+        elif kind == "d":
+            if count <= 2:
+                output.append(f"{moment.day:0{count}d}")
+            else:
+                names = _GERMAN_WEEKDAYS_SHORT if count == 3 else _GERMAN_WEEKDAYS
+                output.append(names[moment.weekday()])
+        elif kind == "h":
+            hour = (moment.hour % 12 or 12) if twelve_hour else moment.hour
+            output.append(f"{hour:0{min(count, 2)}d}")
+        elif kind == "minute":
+            output.append(f"{moment.minute:0{count}d}")
+        elif kind == "s":
+            output.append(f"{moment.second:0{min(count, 2)}d}")
+        elif kind == "fraction":
+            digits = f"{moment.microsecond:06d}"[:count]
+            output.append("," + digits)
+        elif kind == "ampm":
+            label = "AM" if moment.hour < 12 else "PM"
+            output.append(label if count == 2 else label[0])
+    return "".join(output).strip()
+
+
+def _xlsx_cell_text(value: Any, number_format: str | None) -> str:
+    """Cell value as shown with its number format (audit 1.5).
+
+    "General" and every format the renderer does not support keep the
+    previous output, str(value).
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    formatted = None
+    try:
+        if isinstance(value, (datetime, date, time)):
+            formatted = _format_xlsx_date(value, number_format or "General")
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            formatted = _format_xlsx_number(value, number_format or "General")
+    except Exception:
+        formatted = None
+    return str(value) if formatted is None else formatted
+
+
+def _xlsx_sheet_has_formulas(worksheet: Any) -> bool:
+    """Cheap scan of the sheet XML for a formula element; True if unsure."""
+    try:
+        with worksheet.parent._archive.open(worksheet._worksheet_path) as stream:
+            tail = b""
+            while block := stream.read(_XLSX_SCAN_BLOCK_BYTES):
+                if _XLSX_FORMULA_ELEMENT.search(tail + block):
+                    return True
+                tail = block[-64:]
+        return False
+    except Exception:
+        return True
+
+
+def _xlsx_sheet_comments(worksheet: Any) -> dict[tuple[int, int], str]:
+    """Cell comments of a read-only sheet (openpyxl skips them in read-only mode).
+
+    An unreadable comments part is logged, not turned into a warning: XLSX
+    extraction does not make a document Partial.
+    """
+    comments: dict[tuple[int, int], str] = {}
+    try:
+        archive = worksheet.parent._archive
+        rels_path = get_rels_path(worksheet._worksheet_path)
+        if rels_path not in archive.namelist():
+            return comments
+        for relationship in get_dependents(archive, rels_path).find(COMMENTS_NS):
+            sheet = CommentSheet.from_tree(fromstring(archive.read(relationship.target)))
+            for reference, comment in sheet.comments:
+                text = " ".join((comment.text or "").split())
+                if text:
+                    comments[coordinate_to_tuple(reference)] = text
+    except Exception as exc:
+        logger.warning("XLSX comments of sheet %r could not be read: %s", worksheet.title, exc)
+    return comments
+
+
+def _xlsx_formulas(worksheet: Any) -> dict[tuple[int, int], str]:
+    """Formula text of every formula cell (workbook loaded with data_only=False)."""
+    formulas: dict[tuple[int, int], str] = {}
+    for row in worksheet.iter_rows():
+        for cell in row:
+            if getattr(cell, "data_type", None) != "f":
+                continue
+            value = cell.value
+            text = value.text if isinstance(value, ArrayFormula) else value
+            if isinstance(text, str) and text.strip():
+                formulas[(cell.row, cell.column)] = text if text.startswith("=") else f"={text}"
+    return formulas
+
+
+def _xlsx_rows(
+    worksheet: Any,
+    comments: dict[tuple[int, int], str],
+    formulas: dict[tuple[int, int], str],
+) -> tuple[list[str], int]:
+    """Row lines of a sheet and the number of formulas without stored value."""
+    lines: list[str] = []
+    formulas_without_value = 0
+    placed_comments: set[tuple[int, int]] = set()
+    # iter_rows() starts at A1 and fills gaps, so positions follow from the index.
+    for row_number, row in enumerate(worksheet.iter_rows(), start=1):
+        values: list[str] = []
+        for column_number, cell in enumerate(row, start=1):
+            position = (row_number, column_number)
+            if cell.value is None and position in formulas:
+                text = f"[Formel ohne gespeicherten Wert: {formulas[position]}]"
+                formulas_without_value += 1
+            else:
+                text = _xlsx_cell_text(cell.value, getattr(cell, "number_format", None))
+            comment = comments.get(position)
+            if comment:
+                placed_comments.add(position)
+                text = f"{text} [Kommentar: {comment}]" if text else f"[Kommentar: {comment}]"
+            values.append(text)
+        if any(value.strip() for value in values):
+            lines.append(" | ".join(values))
+    for (row_number, column_number), comment in comments.items():
+        if (row_number, column_number) not in placed_comments:
+            lines.append(
+                f"[Kommentar zu {get_column_letter(column_number)}{row_number}: {comment}]"
+            )
+    return lines, formulas_without_value
 
 
 def extract_xlsx(content: bytes) -> ExtractedDocument:
+    """Extract every sheet with formats, comments and formulas (audit 1.5).
+
+    Stored values come from a read-only pass with data_only=True as before.
+    A formula without stored value is shown as
+    "[Formel ohne gespeicherten Wert: =…]", never as a result; a second
+    read-only pass with data_only=False runs only for sheets with formulas.
+    """
     workbook = load_workbook(BytesIO(content), read_only=True, data_only=True)
-    sections: list[ExtractedSection] = []
-    for worksheet in workbook.worksheets:
-        rows = []
-        for row in worksheet.iter_rows(values_only=True):
-            values = ["" if value is None else str(value) for value in row]
-            if any(value.strip() for value in values):
-                rows.append(" | ".join(values))
-        if rows:
-            sections.append(
-                ExtractedSection("\n".join(rows), sheet_name=worksheet.title)
+    formula_workbook = None
+    try:
+        sections: list[ExtractedSection] = []
+        for worksheet in workbook.worksheets:
+            formulas: dict[tuple[int, int], str] = {}
+            if _xlsx_sheet_has_formulas(worksheet):
+                if formula_workbook is None:
+                    formula_workbook = load_workbook(
+                        BytesIO(content), read_only=True, data_only=False
+                    )
+                formulas = _xlsx_formulas(formula_workbook[worksheet.title])
+            rows, formulas_without_value = _xlsx_rows(
+                worksheet, _xlsx_sheet_comments(worksheet), formulas
             )
-    if not sections:
-        raise ValueError("Die XLSX-Datei enthält keine verwertbaren Zellwerte.")
-    return ExtractedDocument("xlsx", sections, {"sheet_count": len(workbook.sheetnames)})
+            if rows:
+                metadata = (
+                    {"formula_cells_without_value": formulas_without_value}
+                    if formulas_without_value else {}
+                )
+                sections.append(
+                    ExtractedSection("\n".join(rows), sheet_name=worksheet.title, metadata=metadata)
+                )
+        if not sections:
+            raise ValueError("Die XLSX-Datei enthält keine verwertbaren Zellwerte.")
+        return ExtractedDocument("xlsx", sections, {"sheet_count": len(workbook.sheetnames)})
+    finally:
+        workbook.close()
+        if formula_workbook is not None:
+            formula_workbook.close()
 
 
 _NUL = "\x00"

@@ -182,9 +182,10 @@ def _prepare_extracted_document(
 
     Returns the chunks and the warnings: events after which content may be
     missing or wrong; they make the document Partial. Notes (nothing of value
-    was lost, e.g. a logo or a signature file skipped) are not returned but
-    stored as "processing_notes" in the metadata of this document's own
-    chunks.
+    was lost, e.g. a logo or a signature file skipped, or the extractor's
+    "extraction_notes" such as tracked deletions left out of a DOCX) are not
+    returned but stored as "processing_notes" in the metadata of this
+    document's own chunks.
     """
     prepared: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -198,6 +199,10 @@ def _prepare_extracted_document(
     warning_prefix = f"Anhang {current_filename}: " if depth > 0 else ""
     warnings.extend(
         f"{warning_prefix}{warning}" for warning in own_metadata.get("extraction_warnings", [])
+    )
+    # Extraction notes (e.g. tracked deletions left out of a DOCX) are notes.
+    notes.extend(
+        f"{warning_prefix}{note}" for note in own_metadata.get("extraction_notes", [])
     )
     email_metadata = dict(inherited_email_metadata or {})
     if extracted.source_type in {"eml", "msg"}:
@@ -239,12 +244,14 @@ def _prepare_extracted_document(
             )
 
     if not extracted.attachments:
+        _store_notes(own_section_metadata, notes)
         return prepared, warnings
 
     if depth >= MAX_ATTACHMENT_DEPTH:
         warnings.append(
             f"Anhänge in {current_filename} wurden ab Tiefe {MAX_ATTACHMENT_DEPTH} nicht weiter verarbeitet."
         )
+        _store_notes(own_section_metadata, notes)
         return prepared, warnings
 
     for attachment in extracted.attachments:
@@ -333,10 +340,15 @@ def _prepare_extracted_document(
         prepared.extend(child_prepared)
         warnings.extend(child_warnings)
 
+    _store_notes(own_section_metadata, notes)
+    return prepared, warnings
+
+
+def _store_notes(own_section_metadata: list[dict[str, Any]], notes: list[str]) -> None:
+    """Store the notes in the metadata of this document's own chunks."""
     if notes:
         for section_metadata in own_section_metadata:
             section_metadata["processing_notes"] = list(notes)
-    return prepared, warnings
 
 
 _NUL = "\x00"

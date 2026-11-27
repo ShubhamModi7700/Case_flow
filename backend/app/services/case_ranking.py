@@ -19,7 +19,11 @@ from sqlalchemy.orm import Session
 from app import models
 from app.clock import BERLIN, berlin_today
 from app.services.case_access import scope_case_query
-from app.services.dashboard_worklist import format_calendar_date
+
+
+def format_calendar_date(value: date) -> str:
+    """Format years including legacy years 0001-0999 without ambiguity."""
+    return f"{value.day:02d}.{value.month:02d}.{value.year:04d}"
 
 
 @dataclass(frozen=True)

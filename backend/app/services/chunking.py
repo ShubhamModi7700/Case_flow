@@ -1,6 +1,9 @@
+import logging
 from dataclasses import dataclass
 
 import tiktoken
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -10,9 +13,17 @@ class Chunk:
 
 
 def _encoding():
+    """The cl100k_base encoding, or None; every fallback is logged (audit 1.7)."""
     try:
         return tiktoken.get_encoding("cl100k_base")
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "tiktoken encoding cl100k_base could not be loaded (%s: %s); chunking "
+            "falls back to character-based token estimates and count_tokens to the "
+            "UTF-8 byte length",
+            type(exc).__name__,
+            exc,
+        )
         return None
 
 

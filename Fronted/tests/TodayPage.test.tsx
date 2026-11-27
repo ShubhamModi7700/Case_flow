@@ -11,7 +11,7 @@ import type {
   RankingClass,
   RankingDateKind,
 } from "../src/types/dashboard";
-import type { UserRole } from "../src/types/auth";
+import type { UserRole } from "../src/types";
 import { daysBetween, formatApiDate } from "../src/utils/apiDate";
 
 vi.mock("../src/api", () => ({ api: { get: vi.fn() } }));

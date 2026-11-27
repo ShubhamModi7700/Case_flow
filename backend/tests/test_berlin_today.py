@@ -55,7 +55,6 @@ TABLES = [
 # Every module that reads the clock to decide deadline status (old or new code).
 CLOCK_MODULES = [
     "app.clock",
-    "app.services.dashboard_worklist",
     "app.routes.cases",
     "app.routes.dashboard",
     "app.routes.timeline",
@@ -157,16 +156,6 @@ def world(request, monkeypatch):
 
 def _keys(world, items, field="id"):
     return [world["name"][item[field]] for item in items]
-
-
-def test_worklist_is_the_berlin_reference(world):
-    body = world["client"].get("/dashboard/worklist").json()
-    assert body["today"] == world["berlin"].isoformat()
-    items = body["today_items"]
-    heute = next(item for item in items if item["case_id"] == world["ids"]["heute"])
-    assert "Heute fällig" in heute["reasons"]
-    overdue = {world["name"][item["case_id"]] for item in items if item["priority"] == "overdue"}
-    assert overdue == {"gestern", "aufgabe"}
 
 
 def test_case_list_filters_and_priority_use_berlin_today(world):
