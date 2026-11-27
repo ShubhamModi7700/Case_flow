@@ -904,6 +904,20 @@ def _create_management_summary_record(
     valid_document_ids = {document.id for document in documents}
     valid_chunk_ids = {int(chunk["chunk_id"]) for chunk in chunks}
 
+    # Invalid document/chunk references are never shown as sources, but they
+    # are reported in the review notes, never dropped silently (audit 3.7/4.6).
+    invalid_references: list[str] = list(result.invalid_references)
+    invalid_references.extend(
+        f"Relevantes Dokument: Dokument-ID {item.document_id}"
+        for item in result.relevant_documents
+        if item.document_id not in valid_document_ids
+    )
+    invalid_references.extend(
+        f"Zusammenfassung: Textabschnitt {int(chunk_id)}"
+        for chunk_id in result.supporting_chunk_ids
+        if int(chunk_id) not in valid_chunk_ids
+    )
+
     relevant_document_ids = list(
         dict.fromkeys(
             item.document_id
@@ -947,10 +961,22 @@ def _create_management_summary_record(
     seen_fact_sources: set[tuple[int, int]] = set()
     for citation in result.document_fact_citations:
         if citation.fact_index >= len(result.document_facts):
+            invalid_references.extend(
+                "Quellenangabe ohne zugehörigen Fakt (KI-Fakt Nr. "
+                f"{citation.fact_index + 1} nicht vorhanden): "
+                f"Textabschnitt {int(chunk_id)}"
+                for chunk_id in citation.supporting_chunk_ids
+            )
             continue
+        fact_text = result.document_facts[citation.fact_index]
+        fact_label = fact_text[:60] + ("…" if len(fact_text) > 60 else "")
         for chunk_id in citation.supporting_chunk_ids:
             chunk = chunk_by_id.get(int(chunk_id))
             if chunk is None:
+                invalid_references.append(
+                    f"Fakt {citation.fact_index + 1} („{fact_label}“): "
+                    f"Textabschnitt {int(chunk_id)}"
+                )
                 continue
             key = (citation.fact_index, int(chunk_id))
             if key in seen_fact_sources:
@@ -970,10 +996,22 @@ def _create_management_summary_record(
                 "email_section": chunk.get("email_section"),
             })
 
+    # Fact citations are never cut from the summary-level lists (audit 3.7);
+    # both stay bounded by the context chunks and the case's documents.
     fact_chunk_ids = [source["chunk_id"] for source in document_fact_sources]
-    supporting_chunk_ids = list(dict.fromkeys(supporting_chunk_ids + fact_chunk_ids))[:12]
+    supporting_chunk_ids = list(dict.fromkeys(supporting_chunk_ids + fact_chunk_ids))
     fact_document_ids = [source["document_id"] for source in document_fact_sources]
-    relevant_document_ids = list(dict.fromkeys(relevant_document_ids + fact_document_ids))[:8]
+    relevant_document_ids = list(dict.fromkeys(relevant_document_ids + fact_document_ids))
+
+    invalid_references = list(dict.fromkeys(invalid_references))
+    if invalid_references:
+        # Single lines: the review form splits notes on line breaks.
+        result.uncertainty_notes[:0] = [
+            f"{len(invalid_references)} ungültige Quellenverweise der KI wurden "
+            "nicht als Beleg übernommen (Liste im folgenden Hinweis).",
+            "Ungültige Quellenverweise (nicht als Beleg übernommen): "
+            + "; ".join(invalid_references),
+        ]
 
     supported_deadlines = {
         value
@@ -1130,6 +1168,33 @@ def latest_approved_management_summary(
     )
 
 
+def _reindex_fact_sources(
+    old_facts: list[str],
+    old_sources: list[dict],
+    new_facts: list[str],
+) -> list[dict]:
+    """Keep each source with its own fact after the reviewer edits the list.
+
+    A new fact takes the sources of the first unused stored fact with the same
+    text. Sources of deleted or reworded facts are removed, so an edited fact
+    shows no source rather than a wrong one (audit 3.7).
+    """
+    unused = list(enumerate(fact.strip() for fact in old_facts))
+    index_map: dict[int, int] = {}
+    for new_index, fact in enumerate(new_facts):
+        text = fact.strip()
+        for position, (old_index, old_text) in enumerate(unused):
+            if old_text == text:
+                index_map[old_index] = new_index
+                del unused[position]
+                break
+    return [
+        {**source, "fact_index": index_map[source.get("fact_index")]}
+        for source in old_sources
+        if source.get("fact_index") in index_map
+    ]
+
+
 @router.post(
     "/case-ai-summaries/{summary_id}/approve",
     response_model=schemas.CaseAISummaryResponse,
@@ -1157,6 +1222,11 @@ def approve_management_summary(
             payload.short_case_summary or summary.short_case_summary
         )
         if payload.document_facts:
+            summary.document_fact_sources = _reindex_fact_sources(
+                summary.document_facts or [],
+                summary.document_fact_sources or [],
+                payload.document_facts,
+            )
             summary.document_facts = payload.document_facts
         summary.interpretation = payload.interpretation or summary.interpretation
         summary.responsible_role = payload.responsible_role or summary.responsible_role

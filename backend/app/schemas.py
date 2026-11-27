@@ -7,6 +7,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    PrivateAttr,
     field_validator,
 )
 
@@ -1008,6 +1009,14 @@ class ManagementSummaryAnalysis(BaseModel):
     relevant_documents: list[RelevantDocumentResult] = Field(default_factory=list)
     supporting_chunk_ids: list[int] = Field(default_factory=list)
     uncertainty_notes: list[str] = Field(default_factory=list)
+
+    # Fact citations that could not be attached to any fact (audit 3.7).
+    # Private attribute: not part of the JSON schema sent to the model.
+    _invalid_references: list[str] = PrivateAttr(default_factory=list)
+
+    @property
+    def invalid_references(self) -> list[str]:
+        return self._invalid_references
 
 
 class CaseAISummaryApproval(BaseModel):

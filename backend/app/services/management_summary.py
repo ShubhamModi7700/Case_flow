@@ -130,13 +130,41 @@ def _parse_management_summary(context: str, *, correction: str | None = None) ->
     return response.output_parsed
 
 
+def _clean_document_facts(result: schemas.ManagementSummaryAnalysis) -> None:
+    """Drop empty facts and re-index citations so each source keeps its fact.
+
+    No fact is cut (audit 3.7). A citation whose fact is empty or missing is
+    attached to no fact; it is recorded in ``invalid_references`` instead.
+    """
+    facts: list[str] = []
+    index_map: dict[int, int] = {}
+    for old_index, item in enumerate(result.document_facts):
+        if clean_user_facing_text(item):
+            index_map[old_index] = len(facts)
+            facts.append(clean_required_user_facing_text(item, field_name="Dokumentfakt"))
+
+    citations: list[schemas.ManagementFactCitation] = []
+    invalid: list[str] = []
+    for citation in result.document_fact_citations:
+        new_index = index_map.get(citation.fact_index)
+        if new_index is None:
+            invalid.extend(
+                "Quellenangabe ohne zugehörigen Fakt (KI-Fakt Nr. "
+                f"{citation.fact_index + 1} leer oder nicht vorhanden): "
+                f"Textabschnitt {int(chunk_id)}"
+                for chunk_id in citation.supporting_chunk_ids
+            )
+            continue
+        citations.append(citation.model_copy(update={"fact_index": new_index}))
+
+    result.document_facts = facts
+    result.document_fact_citations = citations
+    result._invalid_references = invalid
+
+
 def _clean_result(result: schemas.ManagementSummaryAnalysis) -> schemas.ManagementSummaryAnalysis:
     result.short_case_summary = _clean_short_summary(result.short_case_summary)
-    result.document_facts = [
-        clean_required_user_facing_text(item, field_name="Dokumentfakt")
-        for item in result.document_facts
-        if clean_user_facing_text(item)
-    ][:6]
+    _clean_document_facts(result)
     result.interpretation = _clean_text(result.interpretation)
     result.responsible_role = _clean_text(result.responsible_role)
     result.action_justification = _clean_text(result.action_justification)
