@@ -1,21 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import App from "../src/App";
 import { api } from "../src/api";
 
-// Routing tests for the case tabs. They render the real App route table and
-// use literal URLs only, so they also run against the code before the change.
+// Routing and header tests for the case view. They render the real App route
+// table and use literal URLs only.
 
-vi.mock("../src/api", () => ({
-  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
-}));
+const auth = vi.hoisted(() => ({ role: "User" }));
+
+// services/ai.ts uses the default export, CaseDetail the named one.
+vi.mock("../src/api", () => {
+  const api = { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() };
+  return { api, default: api };
+});
 
 vi.mock("../src/AuthContext", () => ({
   AuthProvider: ({ children }: { children: ReactNode }) => children,
   useAuth: () => ({
-    user: { id: 7, email: "test@example.org", full_name: "Test", role: "User" },
+    user: { id: 7, email: "test@example.org", full_name: "Test", role: auth.role },
     loading: false,
     login: vi.fn(),
     logout: vi.fn(),
@@ -35,6 +39,9 @@ vi.mock("../src/components/case-detail/RecommendedActionTab", () => ({
     </div>
   ),
 }));
+vi.mock("../src/components/case-detail/TimelineTab", () => ({
+  default: () => <div>Verlauf-Inhalt</div>,
+}));
 vi.mock("../src/components/case-detail/assistant/CaseAssistant", () => ({
   default: () => <div>KI-Assistent-Inhalt</div>,
 }));
@@ -52,13 +59,8 @@ const DOCUMENT = {
   processing_status: "Ready", processing_error: null, embedding_status: "Ready",
   chunk_count: 3, processed_at: null,
 };
-const RESPONSES: Record<string, unknown> = {
-  "/cases/1": CASE,
-  "/cases/1/tasks": [],
-  "/cases/1/documents": [DOCUMENT],
-  "/cases/1/timeline": [],
-  "/cases/": [], // case list, reached by history.back() in the redirect test
-};
+
+let responses: Record<string, unknown>;
 
 function open(path: string) {
   window.history.replaceState(null, "", path);
@@ -69,10 +71,24 @@ function path() {
   return window.location.pathname;
 }
 
+function tabBar() {
+  return within(screen.getByRole("navigation", { name: "Fallbereiche" }));
+}
+
 beforeEach(() => {
+  auth.role = "User";
+  responses = {
+    "/cases/1": CASE,
+    "/cases/1/tasks": [],
+    "/cases/1/documents": [DOCUMENT],
+    "/cases/1/timeline": [],
+    "/cases/1/ai-suggestions": [],
+    "/cases/1/management-summaries": [],
+    "/cases/": [], // case list, reached by history.back() in the redirect tests
+  };
   vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {
-    if (!(url in RESPONSES)) throw new Error(`unexpected GET ${url}`);
-    return { data: RESPONSES[url] };
+    if (!(url in responses)) throw new Error(`unexpected GET ${url}`);
+    return { data: responses[url] };
   });
 });
 afterEach(cleanup);
@@ -88,14 +104,14 @@ describe("case tab in the URL", () => {
   it("changes the URL when a tab is clicked, without reloading the case", async () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
-    expect(api.get).toHaveBeenCalledTimes(4);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(6));
 
-    await userEvent.click(screen.getByRole("button", { name: "Dokumente (1)" }));
+    await userEvent.click(tabBar().getByRole("button", { name: "Dokumente" }));
 
     expect(path()).toBe("/cases/1/dokumente");
     expect(await screen.findByText("kaufvertrag.pdf")).toBeTruthy();
     expect(screen.queryByText("Übersicht-Inhalt")).toBeNull();
-    expect(api.get).toHaveBeenCalledTimes(4);
+    expect(api.get).toHaveBeenCalledTimes(6);
   });
 
   it("redirects an unknown tab name to the overview, replacing the history entry", async () => {
@@ -104,7 +120,7 @@ describe("case tab in the URL", () => {
     render(<App />);
 
     expect(await screen.findByText("Übersicht-Inhalt")).toBeTruthy();
-    expect(path()).toBe("/cases/1/uebersicht");
+    expect(path()).toBe("/cases/1/falluebersicht");
 
     act(() => window.history.back());
     await waitFor(() => expect(path()).toBe("/cases"));
@@ -119,10 +135,10 @@ describe("case tab in the URL", () => {
   it("moves between tabs with browser back and forward", async () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
-    await userEvent.click(screen.getByRole("button", { name: "Dokumente (1)" }));
+    await userEvent.click(tabBar().getByRole("button", { name: "Dokumente" }));
     await screen.findByText("kaufvertrag.pdf");
-    await userEvent.click(screen.getByRole("button", { name: "Aufgaben (0)" }));
-    expect(path()).toBe("/cases/1/aufgaben");
+    await userEvent.click(tabBar().getByRole("button", { name: "Was ist zu tun?" }));
+    expect(path()).toBe("/cases/1/was-ist-zu-tun");
     expect(await screen.findByText("Aufgabenübersicht")).toBeTruthy();
 
     act(() => window.history.back());
@@ -131,18 +147,132 @@ describe("case tab in the URL", () => {
 
     act(() => window.history.forward());
     expect(await screen.findByText("Aufgabenübersicht")).toBeTruthy();
-    expect(path()).toBe("/cases/1/aufgaben");
+    expect(path()).toBe("/cases/1/was-ist-zu-tun");
 
     act(() => window.history.go(-2));
     expect(await screen.findByText("Übersicht-Inhalt")).toBeTruthy();
     expect(path()).toBe("/cases/1");
-    expect(api.get).toHaveBeenCalledTimes(4);
+    expect(api.get).toHaveBeenCalledTimes(6);
   });
 
-  it("navigates to the KI-Vorschläge tab from the recommended-action tab", async () => {
-    open("/cases/1/handlungsempfehlung");
+  it("opens the AI review from the recommendation in Was ist zu tun?", async () => {
+    open("/cases/1/was-ist-zu-tun");
     await userEvent.click(await screen.findByRole("button", { name: "Zu den KI-Vorschlägen" }));
-    expect(path()).toBe("/cases/1/ki-vorschlaege");
+    expect(path()).toBe("/cases/1/ki-pruefung");
     expect(await screen.findByText("KI-Vorschläge-Inhalt")).toBeTruthy();
+  });
+});
+
+describe("tab bar", () => {
+  it("shows the simulation tabs that have content, in simulation order", async () => {
+    open("/cases/1");
+    await screen.findByText("Übersicht-Inhalt");
+    const labels = tabBar().getAllByRole("button").map((button) => button.textContent);
+    expect(labels).toEqual(["Fallübersicht", "Was ist zu tun?", "Dokumente", "KI-Assistent"]);
+    expect(tabBar().getByRole("button", { name: "Fallübersicht" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("shows the recommendation above the tasks in Was ist zu tun?", async () => {
+    open("/cases/1/was-ist-zu-tun");
+    const tasks = await screen.findByText("Aufgabenübersicht");
+    const recommendation = screen.getByText("Handlungsempfehlung-Inhalt");
+    expect(
+      recommendation.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
+
+describe("former URL names", () => {
+  it.each([
+    ["uebersicht", "/cases/1/falluebersicht", "Übersicht-Inhalt"],
+    ["handlungsempfehlung", "/cases/1/was-ist-zu-tun", "Handlungsempfehlung-Inhalt"],
+    ["aufgaben", "/cases/1/was-ist-zu-tun", "Aufgabenübersicht"],
+    ["verlauf", "/cases/1/aktivitaeten", "Verlauf-Inhalt"],
+    ["ki-vorschlaege", "/cases/1/ki-pruefung", "KI-Vorschläge-Inhalt"],
+  ])("/cases/1/%s redirects to %s, replacing the history entry", async (former, target, content) => {
+    window.history.replaceState(null, "", "/cases");
+    window.history.pushState(null, "", `/cases/1/${former}`);
+    render(<App />);
+
+    expect(await screen.findByText(content)).toBeTruthy();
+    expect(path()).toBe(target);
+
+    act(() => window.history.back());
+    await waitFor(() => expect(path()).toBe("/cases"));
+  });
+});
+
+describe("case header", () => {
+  it("shows breadcrumb, case number, company · title and status", async () => {
+    open("/cases/1");
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading.textContent).toBe("Muster GmbH · Lieferstreit");
+
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Brotkrumenpfad" }));
+    expect(breadcrumb.getByRole("link", { name: "Meine Fälle" }).getAttribute("href")).toBe("/cases");
+    expect(breadcrumb.getByText("CF-0001")).toBeTruthy();
+    expect(screen.getByText("In Bearbeitung")).toBeTruthy();
+  });
+
+  it("shows the number of pending AI items and opens the review", async () => {
+    responses["/cases/1/ai-suggestions"] = [
+      { id: 1, status: "Pending" },
+      { id: 2, status: "Approved" },
+    ];
+    responses["/cases/1/management-summaries"] = [{ id: 3, status: "Pending" }];
+    open("/cases/1/dokumente");
+
+    const badge = await screen.findByRole("link", { name: "KI-Vorschläge prüfen (2 offen)" });
+    expect(within(badge).getByText("2")).toBeTruthy();
+
+    await userEvent.click(badge);
+    expect(path()).toBe("/cases/1/ki-pruefung");
+    expect(await screen.findByText("KI-Vorschläge-Inhalt")).toBeTruthy();
+    for (const tab of tabBar().getAllByRole("button")) {
+      expect(tab.getAttribute("aria-current")).toBeNull();
+    }
+
+    await userEvent.click(screen.getByRole("link", { name: "Schließen" }));
+    expect(path()).toBe("/cases/1/dokumente");
+  });
+
+  it("keeps the review reachable without a count when nothing is pending", async () => {
+    open("/cases/1");
+    await screen.findByText("Übersicht-Inhalt");
+    const badge = await screen.findByRole("link", { name: "KI-Vorschläge prüfen" });
+    expect(badge.getAttribute("href")).toBe("/cases/1/ki-pruefung");
+  });
+
+  it("keeps the page usable when the pending count cannot be loaded", async () => {
+    delete responses["/cases/1/ai-suggestions"];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    open("/cases/1");
+    expect(await screen.findByText("Übersicht-Inhalt")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "KI-Vorschläge prüfen" })).toBeTruthy();
+  });
+
+  it("opens the activity log from Verlauf anzeigen and closes back to the tab", async () => {
+    open("/cases/1/was-ist-zu-tun");
+    await screen.findByText("Aufgabenübersicht");
+    await userEvent.click(screen.getByRole("link", { name: "Verlauf anzeigen" }));
+    expect(path()).toBe("/cases/1/aktivitaeten");
+    expect(await screen.findByText("Verlauf-Inhalt")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("link", { name: "Schließen" }));
+    expect(path()).toBe("/cases/1/was-ist-zu-tun");
+  });
+
+  it.each([
+    ["Manager", true, true, true],
+    ["User", true, true, false],
+    ["User", false, false, false],
+    ["Shareholder", false, false, false],
+  ])("role %s with user_can_edit=%s: edit %s, delete %s", async (role, canEdit, edit, del) => {
+    auth.role = role;
+    responses["/cases/1"] = { ...CASE, user_can_edit: canEdit };
+    open("/cases/1");
+    await screen.findByRole("heading", { level: 1 });
+    expect(Boolean(screen.queryByRole("button", { name: "Fall bearbeiten" }))).toBe(edit);
+    expect(Boolean(screen.queryByRole("button", { name: "Fall löschen" }))).toBe(del);
   });
 });

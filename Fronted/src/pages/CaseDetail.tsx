@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
 
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
-import { RiskBadge, StatusBadge } from "../components/case-detail/Badges";
+import { StatusBadge } from "../components/case-detail/Badges";
 import DeleteCaseModal from "../components/case-detail/DeleteCaseModal";
 import CaseAssistant from "../components/case-detail/assistant/CaseAssistant";
 import DocumentsTab from "../components/case-detail/DocumentsTab";
@@ -15,9 +21,15 @@ import TabButton from "../components/case-detail/TabButton";
 import TasksTab from "../components/case-detail/TasksTab";
 import TimelineTab from "../components/case-detail/TimelineTab";
 import {
+  CASE_TAB_BAR,
   caseTabUrl,
+  isTabBarTab,
   resolveCaseTab,
 } from "../components/case-detail/caseTabs";
+import {
+  getCaseAISuggestions,
+  getManagementSummaries,
+} from "../services/ai";
 import type {
   CaseUpdatePayload,
   TabName,
@@ -36,19 +48,67 @@ export default function CaseDetail() {
     tab?: string;
   }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const isManager = user?.role === "Manager";
 
   const resolvedTab = resolveCaseTab(tabUrlName);
   const activeTab = resolvedTab.tab;
+  const activeTabInBar = isTabBarTab(activeTab);
+
+  // Tab to return to from the review and activity views, which have no tab.
+  const stateFrom = (location.state as { from?: unknown } | null)?.from;
+  const returnTab: TabName =
+    activeTabInBar
+      ? activeTab
+      : isTabBarTab(stateFrom)
+        ? stateFrom
+        : "overview";
+  const navigationState = { from: returnTab };
 
   function openTab(tab: TabName): void {
     if (!caseId || tab === activeTab) {
       return;
     }
 
-    navigate(caseTabUrl(caseId, tab));
+    navigate(caseTabUrl(caseId, tab), { state: navigationState });
   }
+
+  const [pendingReviewCount, setPendingReviewCount] = useState<
+    number | null
+  >(null);
+  const reviewOpen = activeTab === "review";
+
+  async function loadPendingReviewCount(): Promise<void> {
+    if (!caseId || !/^\d+$/.test(caseId)) {
+      return;
+    }
+
+    try {
+      const [suggestions, summaries] = await Promise.all([
+        getCaseAISuggestions(Number(caseId)),
+        getManagementSummaries(Number(caseId)),
+      ]);
+
+      setPendingReviewCount(
+        [...suggestions, ...summaries].filter(
+          (item) => item.status === "Pending",
+        ).length,
+      );
+    } catch (requestError) {
+      console.error(
+        "Offene KI-Vorschläge konnten nicht gezählt werden:",
+        requestError,
+      );
+      setPendingReviewCount(null);
+    }
+  }
+
+  // Also reloads when the review view is opened or closed, so approvals and
+  // rejections made there are reflected in the header badge.
+  useEffect(() => {
+    void loadPendingReviewCount();
+  }, [caseId, reviewOpen]);
 
   const [caseItem, setCaseItem] = useState<CaseItem | null>(null);
   const canEdit = Boolean(caseItem?.user_can_edit);
@@ -278,37 +338,66 @@ export default function CaseDetail() {
 
   return (
     <div className="mx-auto max-w-7xl p-8">
-      <Link
-        to="/cases"
-        className="text-sm font-medium text-slate-500 hover:text-slate-950"
-      >
-        ← Zurück zu den Fällen
-      </Link>
-
-      <header className="mt-6 flex flex-wrap items-start justify-between gap-4">
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
-            {formatCaseNumber(caseItem.id)}
-          </p>
+          <nav aria-label="Brotkrumenpfad">
+            <ol className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
+              <li>
+                <Link to="/cases" className="hover:text-brand">
+                  Meine Fälle
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li aria-current="page">
+                {formatCaseNumber(caseItem.id)}
+              </li>
+            </ol>
+          </nav>
 
-          <h1 className="mt-2 text-3xl font-bold text-slate-950">
-            {caseItem.title}
-          </h1>
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+            <h1 className="text-page-title font-bold text-ink">
+              {caseItem.company
+                ? `${caseItem.company} · ${caseItem.title}`
+                : caseItem.title}
+            </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
-            {caseItem.company}
-            {caseItem.department
-              ? ` — ${caseItem.department}`
-              : ""}
-          </p>
-
-          <div className="mt-3 flex flex-wrap gap-2">
             <StatusBadge value={caseItem.status} />
-            <RiskBadge value={caseItem.risk} />
           </div>
+
+          {caseItem.department && (
+            <p className="mt-1 text-sm text-muted">
+              {caseItem.department}
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to={caseTabUrl(caseItem.id, "review")}
+            state={navigationState}
+            aria-label={
+              pendingReviewCount
+                ? `KI-Vorschläge prüfen (${pendingReviewCount} offen)`
+                : undefined
+            }
+            className="inline-flex items-center gap-2 rounded-xl border border-brand-soft bg-brand-soft px-4 py-3 text-sm font-semibold text-brand hover:border-brand"
+          >
+            KI-Vorschläge prüfen
+            {pendingReviewCount ? (
+              <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white">
+                {pendingReviewCount}
+              </span>
+            ) : null}
+          </Link>
+
+          <Link
+            to={caseTabUrl(caseItem.id, "activity")}
+            state={navigationState}
+            className="px-2 py-3 text-sm font-semibold text-brand hover:underline"
+          >
+            Verlauf anzeigen
+          </Link>
+
           {canEdit && (
           <button
             type="button"
@@ -337,51 +426,33 @@ export default function CaseDetail() {
         </div>
       </header>
 
-      <div className="mt-8 border-b border-slate-200">
-        <nav className="flex flex-wrap gap-2">
-          <TabButton
-            label="Übersicht"
-            active={activeTab === "overview"}
-            onClick={() => openTab("overview")}
-          />
-
-          <TabButton
-            label="Handlungsempfehlung"
-            active={activeTab === "recommended-action"}
-            onClick={() => openTab("recommended-action")}
-          />
-
-          <TabButton
-            label={`Dokumente (${documents.length})`}
-            active={activeTab === "documents"}
-            onClick={() => openTab("documents")}
-          />
-
-          <TabButton
-            label={`Aufgaben (${tasks.length})`}
-            active={activeTab === "tasks"}
-            onClick={() => openTab("tasks")}
-          />
-
-          <TabButton
-            label={`Verlauf (${timeline.length})`}
-            active={activeTab === "timeline"}
-            onClick={() => openTab("timeline")}
-          />
-
-          <TabButton
-            label="KI-Assistent"
-            active={activeTab === "assistant"}
-            onClick={() => openTab("assistant")}
-          />
-
-          <TabButton
-            label="KI-Vorschläge prüfen"
-            active={activeTab === "KI"}
-            onClick={() => openTab("KI")}
-          />
+      <div className="mt-8 border-b border-line pb-3">
+        <nav aria-label="Fallbereiche" className="flex flex-wrap gap-2">
+          {CASE_TAB_BAR.map(({ tab, label }) => (
+            <TabButton
+              key={tab}
+              label={label}
+              active={activeTab === tab}
+              onClick={() => openTab(tab)}
+            />
+          ))}
         </nav>
       </div>
+
+      {!activeTabInBar && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold text-ink">
+            {activeTab === "review" ? "KI-Vorschläge prüfen" : "Verlauf"}
+          </h2>
+
+          <Link
+            to={caseTabUrl(caseItem.id, returnTab)}
+            className="text-sm font-semibold text-brand hover:underline"
+          >
+            Schließen
+          </Link>
+        </div>
+      )}
 
       <div className="mt-6">
         {activeTab === "overview" && (
@@ -403,24 +474,24 @@ export default function CaseDetail() {
           />
         )}
 
-        {activeTab === "recommended-action" && (
-          <RecommendedActionTab
-            caseId={caseItem.id}
-            documents={documents}
-            onOpenAI={() => openTab("KI")}
-          />
-        )}
+        {activeTab === "todo" && (
+          <div className="space-y-8">
+            <RecommendedActionTab
+              caseId={caseItem.id}
+              documents={documents}
+              onOpenAI={() => openTab("review")}
+            />
 
-        {activeTab === "tasks" && (
-          <TasksTab
-            caseId={caseItem.id}
-            tasks={tasks}
-            onTaskCreated={handleTaskCreated}
-            onTaskUpdated={handleTaskUpdated}
-            onTaskDeleted={handleTaskDeleted}
-            refreshHistory={loadTimeline}
-            canEdit={canEdit}
-          />
+            <TasksTab
+              caseId={caseItem.id}
+              tasks={tasks}
+              onTaskCreated={handleTaskCreated}
+              onTaskUpdated={handleTaskUpdated}
+              onTaskDeleted={handleTaskDeleted}
+              refreshHistory={loadTimeline}
+              canEdit={canEdit}
+            />
+          </div>
         )}
 
         {activeTab === "documents" && (
@@ -441,12 +512,12 @@ export default function CaseDetail() {
               reload={loadCaseDetail}
               canEdit={canEdit}
               isManager={isManager}
-              onOpenAI={() => openTab("KI")}
+              onOpenAI={() => openTab("review")}
             />
           </div>
         )}
 
-        {activeTab === "timeline" && (
+        {activeTab === "activity" && (
           <TimelineTab
             caseId={caseItem.id}
             events={timeline}
@@ -464,13 +535,16 @@ export default function CaseDetail() {
           <CaseAssistant caseId={caseItem.id} canEdit={canEdit} onTaskCreated={(task) => { handleTaskCreated(task); void loadTimeline(); }} />
         )}
 
-        {activeTab === "KI" && (
+        {activeTab === "review" && (
           <KITab
             caseItem={caseItem}
             documents={documents}
             canEdit={canEdit}
             isManager={isManager}
-            onCaseChanged={loadCaseDetail}
+            onCaseChanged={async () => {
+              await loadCaseDetail();
+              void loadPendingReviewCount();
+            }}
           />
         )}
       </div>

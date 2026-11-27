@@ -3,7 +3,8 @@ export default function TabButton({ label, active, onClick }: { label: string; a
     <button
       type="button"
       onClick={onClick}
-      className={`border-b-2 px-4 py-3 text-sm font-medium ${active ? "border-slate-950 text-slate-950" : "border-transparent text-slate-500 hover:text-slate-950"}`}
+      aria-current={active ? "page" : undefined}
+      className={`rounded-nav px-4 py-3 text-sm font-medium ${active ? "bg-brand-soft text-brand" : "text-muted hover:text-ink"}`}
     >
       {label}
     </button>

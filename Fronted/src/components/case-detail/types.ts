@@ -1,13 +1,16 @@
 import type { CaseAccessInput, CaseCategory, CaseStatus, RiskLevel } from "../../types";
 
+/**
+ * Views of a case. The first four are in the tab bar; "review" (AI approval)
+ * and "activity" (activity log) are opened from the case header.
+ */
 export type TabName =
   | "overview"
-  | "recommended-action"
-  | "tasks"
+  | "todo"
   | "documents"
-  | "timeline"
   | "assistant"
-  | "KI";
+  | "review"
+  | "activity";
 
 /**
  * PATCH payload: every property is optional because Users and Managers are

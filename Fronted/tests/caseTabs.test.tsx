@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  CASE_TAB_BAR,
   CASE_TAB_URL_NAMES,
+  FORMER_CASE_TAB_URL_NAMES,
   caseTabUrl,
   resolveCaseTab,
 } from "../src/components/case-detail/caseTabs";
@@ -18,7 +20,12 @@ describe("case tab URL names", () => {
       const segment = caseTabUrl(12, tab).split("/").pop();
       expect(resolveCaseTab(segment)).toEqual({ tab, canonical: true });
     }
+    expect(caseTabUrl(12, "overview")).toBe("/cases/12/falluebersicht");
+    expect(caseTabUrl(12, "todo")).toBe("/cases/12/was-ist-zu-tun");
     expect(caseTabUrl(12, "documents")).toBe("/cases/12/dokumente");
+    expect(caseTabUrl(12, "assistant")).toBe("/cases/12/ki-assistent");
+    expect(caseTabUrl(12, "review")).toBe("/cases/12/ki-pruefung");
+    expect(caseTabUrl(12, "activity")).toBe("/cases/12/aktivitaeten");
   });
 
   it("treat a missing tab as the overview without redirect", () => {
@@ -31,11 +38,42 @@ describe("case tab URL names", () => {
     expect(resolveCaseTab("toString")).toEqual({ tab: "overview", canonical: false });
   });
 
-  it("redirect a former name to its current tab", () => {
-    const former: Record<string, TabName> = { "was-ist-zu-tun": "recommended-action" };
-    expect(resolveCaseTab("was-ist-zu-tun", former)).toEqual({
-      tab: "recommended-action",
-      canonical: false,
-    });
+  it("redirect a former name passed in explicitly", () => {
+    const former: Record<string, TabName> = { "alter-name": "todo" };
+    expect(resolveCaseTab("alter-name", former)).toEqual({ tab: "todo", canonical: false });
+  });
+
+  it.each([
+    ["uebersicht", "overview"],
+    ["handlungsempfehlung", "todo"],
+    ["aufgaben", "todo"],
+    ["verlauf", "activity"],
+    ["ki-vorschlaege", "review"],
+  ] as const)("redirect the former name %s to %s", (former, tab) => {
+    expect(resolveCaseTab(former)).toEqual({ tab, canonical: false });
+  });
+
+  it("keep former names apart from current names", () => {
+    const current = new Set(Object.values(CASE_TAB_URL_NAMES));
+    for (const former of Object.keys(FORMER_CASE_TAB_URL_NAMES)) {
+      expect(current.has(former)).toBe(false);
+    }
+  });
+});
+
+describe("case tab bar", () => {
+  it("lists the simulation tabs that have content, in simulation order", () => {
+    expect(CASE_TAB_BAR.map((entry) => entry.tab)).toEqual([
+      "overview",
+      "todo",
+      "documents",
+      "assistant",
+    ]);
+    expect(CASE_TAB_BAR.map((entry) => entry.label)).toEqual([
+      "Fallübersicht",
+      "Was ist zu tun?",
+      "Dokumente",
+      "KI-Assistent",
+    ]);
   });
 });

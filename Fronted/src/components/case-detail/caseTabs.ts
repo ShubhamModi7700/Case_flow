@@ -12,17 +12,39 @@ export const CASE_DETAIL_ROUTE = "/cases/:caseId/:tab?";
 export const DEFAULT_CASE_TAB: TabName = "overview";
 
 export const CASE_TAB_URL_NAMES: Record<TabName, string> = {
-  overview: "uebersicht",
-  "recommended-action": "handlungsempfehlung",
+  overview: "falluebersicht",
+  todo: "was-ist-zu-tun",
   documents: "dokumente",
-  tasks: "aufgaben",
-  timeline: "verlauf",
   assistant: "ki-assistent",
-  KI: "ki-vorschlaege",
+  review: "ki-pruefung",
+  activity: "aktivitaeten",
 };
 
+/**
+ * Tab bar, in the order of the UX simulation (p. 4). Only tabs with content
+ * are listed. Sachverhalt and Risiken & Widersprüche follow in phase 2,
+ * Schriftsatz prüfen and Entwurf erstellen in phase 3; KI-Assistent stays
+ * until then. "review" and "activity" are opened from the case header.
+ */
+export const CASE_TAB_BAR: ReadonlyArray<{ tab: TabName; label: string }> = [
+  { tab: "overview", label: "Fallübersicht" },
+  { tab: "todo", label: "Was ist zu tun?" },
+  { tab: "documents", label: "Dokumente" },
+  { tab: "assistant", label: "KI-Assistent" },
+];
+
+export function isTabBarTab(value: unknown): value is TabName {
+  return CASE_TAB_BAR.some((entry) => entry.tab === value);
+}
+
 /** Former URL name → current tab. Links using these names redirect. */
-export const FORMER_CASE_TAB_URL_NAMES: Readonly<Record<string, TabName>> = {};
+export const FORMER_CASE_TAB_URL_NAMES: Readonly<Record<string, TabName>> = {
+  uebersicht: "overview",
+  handlungsempfehlung: "todo",
+  aufgaben: "todo",
+  verlauf: "activity",
+  "ki-vorschlaege": "review",
+};
 
 export function caseTabUrl(caseId: number | string, tab: TabName): string {
   return `/cases/${caseId}/${CASE_TAB_URL_NAMES[tab]}`;
