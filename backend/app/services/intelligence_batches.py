@@ -38,10 +38,21 @@ def batches(sources, max_chars=24000, max_sources=12):
         yield batch
 
 
-def merge_intelligence(parts, sources):
+def _statement_label(item):
+    """Text of a removed statement, labelled like validate_answer_sources does."""
+    if isinstance(item, schemas.AssistantEntity):
+        return f"Entität ohne gültigen Beleg: {item.name}"
+    for attr in ('text', 'event', 'claim'):
+        if hasattr(item, attr):
+            return getattr(item, attr)
+    return ''
+
+
+def merge_intelligence(parts, sources, dropped=None):
+    """Merge batch results; statements without a valid source go to ``dropped``."""
     valid = {s['source_id'] for s in sources}
     merged = schemas.AssistantCaseIntelligence()
-    merged.issues = consolidate_issues([i for p in parts for i in p.issues], valid)
+    merged.issues = consolidate_issues([i for p in parts for i in p.issues], valid, dropped=dropped)
     for field in ('executive_summary', 'key_facts', 'documented_obligations',
                   'key_events', 'key_entities', 'evidence_map', 'contradictions'):
         seen = {}
@@ -49,6 +60,8 @@ def merge_intelligence(parts, sources):
             for item in getattr(part, field):
                 ids = [s for s in item.source_ids if s in valid]
                 if not ids:
+                    if dropped is not None:
+                        dropped.append(_statement_label(item))
                     continue
                 key = item.model_dump_json(exclude={'source_ids'}).casefold()
                 if key not in seen:
@@ -63,13 +76,17 @@ def merge_intelligence(parts, sources):
 
 def analyze_batches(question, sources, documents, analyze=answer_case_question, propose=None):
     parts = []
+    # Statements removed for lack of a valid source: reported, never dropped silently (audit 4.6).
+    unsupported = []
     for batch in batches(sources):
         result = analyze(question=question + '\nAnalysiere diesen Teilbestand. Lücken gelten nur für diesen Teilbestand; keine abschließende Fallbewertung.', sources=batch, task_type='intelligence')
         result = validate_answer_sources(result, batch)
         if result.intelligence is None:
             raise RuntimeError('Teilbestand konnte nicht strukturiert analysiert werden.')
         parts.append(result.intelligence)
-    merged = merge_intelligence(parts, sources)
+        unsupported.extend(result.unsupported_statements)
+    merged = merge_intelligence(parts, sources, dropped=unsupported)
+    merged.unsupported_statements = list(dict.fromkeys(x.strip() for x in unsupported if x and x.strip()))
     if len(parts) > 1:
         merged.issues, grouping_status = semantic_group(
             merged.issues, {s['source_id'] for s in sources},
@@ -78,7 +95,10 @@ def analyze_batches(question, sources, documents, analyze=answer_case_question, 
         if grouping_status in ('fallback', 'limit'):
             merged.information_gaps.append('Semantische Themengruppierung nicht durchgeführt; ursprüngliche Befunde bleiben erhalten.')
     supplied = {s['document_id'] for s in sources}
-    merged.information_gaps.insert(0, f'Analyseumfang: {len(supplied)} von {len(documents)} Dokumenten, {len(sources)} Textabschnitte, {len(parts)} Teilanalysen. Keine vollständige Rechtsprüfung; teilbestandsübergreifende Widersprüche sind nicht abschließend geprüft.')
+    scope = f'Analyseumfang: {len(supplied)} von {len(documents)} Dokumenten, {len(sources)} Textabschnitte, {len(parts)} Teilanalysen. Keine vollständige Rechtsprüfung; teilbestandsübergreifende Widersprüche sind nicht abschließend geprüft.'
+    if merged.unsupported_statements:
+        scope += f' {len(merged.unsupported_statements)} KI-Aussagen ohne gültige Quelle wurden nicht als belegt übernommen (Liste unter Informationslücken).'
+    merged.information_gaps.insert(0, scope)
     missing = [d.file_name for d in documents if d.id not in supplied]
     if missing:
         merged.information_gaps.insert(1, 'Nicht analysierte Dokumente: ' + '; '.join(missing))
@@ -86,4 +106,8 @@ def analyze_batches(question, sources, documents, analyze=answer_case_question, 
                   for d in documents if getattr(d, 'processing_status', None) == 'Partial' and d.id in supplied]
     if incomplete:
         merged.information_gaps.insert(2 if missing else 1, 'Unvollständig verarbeitete Dokumente (nur lesbare Inhalte analysiert): ' + '; '.join(incomplete))
+    if merged.unsupported_statements:
+        merged.information_gaps.insert(1 + bool(missing) + bool(incomplete),
+                                       'KI-Aussagen ohne gültige Quelle (nicht als belegt übernommen): '
+                                       + '; '.join(merged.unsupported_statements))
     return schemas.CaseAssistantModelAnswer(answer='Fallwissen aus Teilanalysen zusammengeführt.', intelligence=merged)

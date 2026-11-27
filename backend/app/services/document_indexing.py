@@ -417,6 +417,50 @@ def _processing_notes(prepared: list[dict[str, Any]]) -> list[str]:
     return notes
 
 
+PROCESSING_ERROR_LIMIT = 4000
+WARNING_SEPARATOR = " | "
+# Key in the metadata of chunk 0 that holds the full warning list (audit 3.10).
+PROCESSING_WARNINGS_KEY = "processing_warnings"
+
+
+def _hidden_warnings_note(hidden: int, total: int, *, shortened: bool = False) -> str:
+    where = "unter „Verarbeitungswarnungen“ des Dokuments abrufbar."
+    if hidden == 0:
+        return f"… (Warnung gekürzt). Der vollständige Text ist {where}"
+    noun = "weitere Warnung" if hidden == 1 else "weitere Warnungen"
+    first = "; erste Warnung gekürzt" if shortened else ""
+    return f"… und {hidden} {noun} (insgesamt {total}{first}). Die vollständige Liste ist {where}"
+
+
+def visible_warning_text(warnings: list[str], limit: int = PROCESSING_ERROR_LIMIT) -> str | None:
+    """Short text for documents.processing_error (audit 3.10).
+
+    Lists whole warnings while they fit. If not all fit, it ends with a German
+    note on how many further warnings exist and where the full list is.
+    """
+    if not warnings:
+        return None
+    full = WARNING_SEPARATOR.join(warnings)
+    if len(full) <= limit:
+        return full
+    total = len(warnings)
+    shown: list[str] = []
+    length = 0
+    for warning in warnings:
+        added = len(warning) + (len(WARNING_SEPARATOR) if shown else 0)
+        note = _hidden_warnings_note(total - len(shown) - 1, total)
+        if length + added + len(WARNING_SEPARATOR) + len(note) > limit:
+            break
+        shown.append(warning)
+        length += added
+    if not shown:
+        # Not even the first warning fits whole: shorten it, the note follows.
+        note = _hidden_warnings_note(total - 1, total, shortened=True)
+        room = limit - len(WARNING_SEPARATOR) - len(note)
+        return warnings[0][:room] + WARNING_SEPARATOR + note
+    return WARNING_SEPARATOR.join(shown) + WARNING_SEPARATOR + _hidden_warnings_note(total - len(shown), total)
+
+
 def index_document(*, document: models.Document, db: Session) -> None:
     document.processing_status = "Extracting"
     document.embedding_status = "Processing"
@@ -443,6 +487,11 @@ def index_document(*, document: models.Document, db: Session) -> None:
         ).delete(synchronize_session=False)
 
         for index, item in enumerate(prepared):
+            metadata = item["metadata"]
+            if index == 0 and warnings:
+                # Full warning list; processing_error holds only a short text (audit 3.10).
+                # A copy: chunks of one section share their metadata dict.
+                metadata = {**(metadata or {}), PROCESSING_WARNINGS_KEY: list(warnings)}
             db.add(
                 models.DocumentChunk(
                     document_id=document.id,
@@ -453,7 +502,7 @@ def index_document(*, document: models.Document, db: Session) -> None:
                     page_number=item["page_number"],
                     sheet_name=item["sheet_name"],
                     email_section=item["email_section"],
-                    metadata_json=item["metadata"],
+                    metadata_json=metadata,
                     token_count=item["token_count"],
                     embedding=vectors[index],
                     embedding_model=embedding_model(),
@@ -466,7 +515,7 @@ def index_document(*, document: models.Document, db: Session) -> None:
         document.embedding_status = "Ready"
         document.chunk_count = len(prepared)
         document.processed_at = utc_now()
-        document.processing_error = " | ".join(warnings)[:4000] if warnings else None
+        document.processing_error = visible_warning_text(warnings)
         if warnings:
             logger.warning(
                 "Document %s indexed with attachment warnings: %s",

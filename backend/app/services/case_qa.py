@@ -525,7 +525,7 @@ def validate_answer_sources(
             return valid_items
 
         from app.services.issue_consolidation import consolidate_issues
-        intelligence.issues = consolidate_issues(intelligence.issues, valid_ids)
+        intelligence.issues = consolidate_issues(intelligence.issues, valid_ids, dropped=unsupported)
 
         intelligence.executive_summary = validate_intel_statements(intelligence.executive_summary)
         intelligence.key_facts = validate_intel_statements(intelligence.key_facts)

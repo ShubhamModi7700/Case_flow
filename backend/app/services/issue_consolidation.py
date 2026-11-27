@@ -1,6 +1,11 @@
-"""Merge exact normalized duplicate topics and statements; retain valid sources."""
+"""Merge exact normalized duplicate topics and statements; retain valid sources.
 
-def consolidate_issues(issues, valid_ids):
+A statement without any valid source is not kept as evidence. Its text goes to
+``dropped`` (audit 4.6) so the caller can report it as unsupported instead of
+losing it without a trace.
+"""
+
+def consolidate_issues(issues, valid_ids, dropped=None):
     from app.schemas import AssistantCaseIssue, AssistantEvidenceStatement
     def key(value):
         return ' '.join(value.split()).casefold()
@@ -15,7 +20,11 @@ def consolidate_issues(issues, valid_ids):
             indexed = {key(item.text): item for item in items}
             for item in getattr(issue, field):
                 ids = list(dict.fromkeys(s for s in item.source_ids if s in valid_ids))
-                if not ids or not key(item.text):
+                if not key(item.text):
+                    continue
+                if not ids:
+                    if dropped is not None:
+                        dropped.append(item.text.strip())
                     continue
                 existing = indexed.get(key(item.text))
                 if existing is None:

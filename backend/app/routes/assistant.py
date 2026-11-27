@@ -149,6 +149,8 @@ def query_case_assistant(
             brief_context=payload.brief_context,
         )
         mark_ai_query_completed(db=db, query_id=audit_query_id, result=result)
+        # Count of AI statements without a valid source, next to the coverage (audit 4.6).
+        coverage["unsupported_statements"] = len(result.unsupported_statements)
     except HTTPException as exc:
         db.rollback()
         try:

@@ -45,7 +45,11 @@ from app.storage import (
     create_signed_upload_url,
     get_object_size,
 )
-from app.services.document_indexing import index_document
+from app.services.document_indexing import (
+    PROCESSING_WARNINGS_KEY,
+    WARNING_SEPARATOR,
+    index_document,
+)
 from app.services.document_jobs import acquire_lease, enqueue, finish
 from app.services.case_embeddings import refresh_case_embedding
 from app.services.document_case_routing import (
@@ -1095,6 +1099,44 @@ def get_processing_status(document_id: int, db: Session = Depends(get_db)):
         embedding_status=document.embedding_status,
         chunk_count=document.chunk_count,
         processing_error=document.processing_error,
+    )
+
+
+@router.get(
+    "/documents/{document_id}/processing-warnings",
+    response_model=schemas.DocumentProcessingWarningsResponse,
+)
+def get_processing_warnings(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """All processing warnings; processing_error may show only the first ones (audit 3.10)."""
+    document = _get_document_or_404(document_id, db)
+    if document.case_id is not None:
+        require_case_view(db, current_user, document.case_id)
+    elif not has_global_case_access(current_user):
+        raise HTTPException(status_code=403, detail="Kein Zugriff auf dieses Dokument")
+
+    warnings: list[str] = []
+    if document.processing_status == "Partial":
+        first_chunk = (
+            db.query(models.DocumentChunk)
+            .filter(models.DocumentChunk.document_id == document.id)
+            .order_by(models.DocumentChunk.chunk_index.asc())
+            .first()
+        )
+        stored = (first_chunk.metadata_json or {}).get(PROCESSING_WARNINGS_KEY) if first_chunk else None
+        if stored:
+            warnings = [str(item) for item in stored]
+        elif document.processing_error:
+            # Indexed before the full list was stored: only the visible text exists.
+            warnings = [item for item in document.processing_error.split(WARNING_SEPARATOR) if item.strip()]
+    return schemas.DocumentProcessingWarningsResponse(
+        document_id=document.id,
+        processing_status=document.processing_status,
+        total=len(warnings),
+        warnings=warnings,
     )
 
 

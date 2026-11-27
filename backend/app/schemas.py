@@ -828,6 +828,8 @@ class AssistantCaseIntelligence(BaseModel):
     contradictions: list[AssistantEvidenceStatement] = Field(default_factory=list)
     information_gaps: list[str] = Field(default_factory=list)
     unresolved_issues: list[str] = Field(default_factory=list)
+    # AI statements without a valid source: not shown as evidence, but listed (audit 4.6).
+    unsupported_statements: list[str] = Field(default_factory=list)
 
 
 class CaseAssistantModelAnswer(BaseModel):
@@ -869,6 +871,8 @@ class EvidenceCoverage(BaseModel):
     omitted_documents: list[CoverageDocument] = Field(default_factory=list)
     partial_documents: int = 0
     incomplete_documents: list[IncompleteCoverageDocument] = Field(default_factory=list)
+    # Number of AI statements reported in unsupported_statements (audit 4.6).
+    unsupported_statements: int = 0
 
 
 class CaseAssistantResponse(CaseAssistantModelAnswer):
@@ -928,6 +932,14 @@ class DocumentProcessingResponse(BaseModel):
     embedding_status: str
     chunk_count: int
     processing_error: str | None = None
+
+
+class DocumentProcessingWarningsResponse(BaseModel):
+    """Full warning list; processing_error shows only a short text (audit 3.10)."""
+    document_id: int
+    processing_status: str
+    total: int
+    warnings: list[str] = Field(default_factory=list)
 
 
 class SuggestedCaseMatch(BaseModel):
