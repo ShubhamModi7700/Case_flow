@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 
 import { api } from "../../api";
 import type { DocumentItem } from "../../types";
+import ProcessingWarnings from "../documents/ProcessingWarnings";
 
 type DocumentsTabProps = {
   caseId: number;
@@ -281,6 +282,11 @@ export default function DocumentsTab({
                       {document.processing_error}
                     </p>
                   )}
+
+                  <ProcessingWarnings
+                    documentId={document.id}
+                    processingStatus={document.processing_status}
+                  />
                 </div>
 
                 <div className="flex shrink-0 flex-wrap gap-2">

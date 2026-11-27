@@ -11,6 +11,7 @@ import {
   type DocumentCaseRouteSuggestion,
 } from "../services/ai";
 import { useAuth } from "../AuthContext";
+import ProcessingWarnings from "../components/documents/ProcessingWarnings";
 import type { CaseItem, DocumentItem } from "../types";
 import { formatCaseNumber } from "../types/case";
 import { formatFileSize } from "../utils/fileHelpers";
@@ -904,6 +905,9 @@ export default function DocumentsPage() {
                     <div className="min-w-0">
                       <p className="break-all font-medium">{item.filename}</p>
                       {item.error && <p className="mt-1 text-xs text-red-700">{item.error}</p>}
+                      {item.document_id != null && (
+                        <ProcessingWarnings documentId={item.document_id} processingStatus={item.status} />
+                      )}
                     </div>
                     {!item.document_id ? (
                       <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-xs">
@@ -1128,6 +1132,11 @@ export default function DocumentsPage() {
                             {item.processing_error}
                           </p>
                         )}
+
+                        <ProcessingWarnings
+                          documentId={item.id}
+                          processingStatus={item.processing_status}
+                        />
                       </div>
 
                       <div className="flex flex-wrap gap-2">
