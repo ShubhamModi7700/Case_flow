@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../../api";
 import type {
   AISuggestion,
   CaseAISummary,
@@ -8,20 +10,32 @@ import type {
   TaskItem,
   TimelineEvent,
 } from "../../types";
+import type { DashboardTodayData } from "../../types/dashboard";
 import {
   getCaseAISuggestions,
   getLatestApprovedManagementSummary,
 } from "../../services/ai";
 import { cleanAIText } from "../../utils/aiText";
-import { RiskBadge } from "./Badges";
+import { formatApiDate } from "../../utils/apiDate";
+import { RiskBadge, StatusBadge } from "./Badges";
+import { caseTabUrl } from "./caseTabs";
+
+// Fallübersicht (UX simulation V5.2, p. 4).
+//
+// Only content a lawyer has approved appears as the recommendation. Overdue
+// is decided against the server's Berlin date from GET /dashboard/today; the
+// browser clock is never used. Without that date nothing is marked overdue.
+
 interface OverviewTabProps {
   caseItem: CaseItem;
   tasks: TaskItem[];
   documents: DocumentItem[];
   timeline: TimelineEvent[];
+  // Passed by CaseDetail but unused: "Fall bearbeiten" is in the case header.
   canEdit: boolean;
   isManager: boolean;
   onEditCase: () => void;
+  // Passed by CaseDetail; the overview has no risk confirmation at present.
   onRiskConfirmed: (updatedCase: CaseItem) => void;
 }
 type ExpandedDetail = "risk" | "reason" | "sources" | null;
@@ -29,6 +43,12 @@ interface Development {
   date: string | null;
   headline: string;
   detail: string;
+}
+type DateKind = "deadline" | "follow_up" | "task";
+interface DateEntry {
+  date: string;
+  kind: DateKind;
+  label: string;
 }
 function cleanApprovedDisplayText(
   value: string | null | undefined,
@@ -54,39 +74,6 @@ function compact(
   const result =
     lastStop > 120 ? cut.slice(0, lastStop + 1) : cut;
   return `${result.trim()}…`;
-}
-function SignalCard({
-  label,
-  value,
-  detail,
-  alert = false,
-}: {
-  label: string;
-  value: ReactNode;
-  detail?: ReactNode;
-  alert?: boolean;
-}) {
-  return (
-    <div
-      className={`min-w-0 rounded-xl border p-4 ${
-        alert
-          ? "border-amber-200 bg-amber-50/60"
-          : "border-slate-200 bg-white"
-      }`}
-    >
-      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-        {label}
-      </p>
-      <div className="mt-2 break-words text-sm font-semibold leading-6 text-slate-950">
-        {value}
-      </div>
-      {detail && (
-        <div className="mt-2 text-sm leading-6 text-slate-600">
-          {detail}
-        </div>
-      )}
-    </div>
-  );
 }
 function isValidGermanDate(value: string): boolean {
   const [day, month, year] = value.split(".").map(Number);
@@ -175,39 +162,6 @@ function formatLatestDevelopment(
     detail,
   };
 }
-function LatestDevelopmentCard({
-  value,
-}: {
-  value: string | null;
-}) {
-  const event = formatLatestDevelopment(value);
-  return (
-    <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-        Was ist neu?
-      </p>
-      {!event ? (
-        <p className="mt-2 text-sm text-slate-600">
-          Keine neue bestätigte Entwicklung
-        </p>
-      ) : (
-        <div className="mt-2 space-y-2">
-          <p className="break-words text-sm font-semibold leading-6 text-slate-950">
-            {event.date && (
-              <span className="mr-1 text-slate-500">
-                {event.date} ·
-              </span>
-            )}
-            {event.headline}
-          </p>
-          <p className="break-words text-sm leading-6 text-slate-600">
-            {event.detail}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
 function riskDisplay(
   reason: string | null | undefined,
 ): {
@@ -249,60 +203,105 @@ function riskDisplay(
     explanation,
   };
 }
-function CriticalRiskCard({
-  risk,
-  headline,
-  summary,
-  alert,
-  onExplain,
+/** Earliest of main deadline, follow-up date and open task due dates. */
+function nextDateEntry(
+  caseItem: CaseItem,
+  openTasks: TaskItem[],
+): DateEntry | null {
+  const entries: DateEntry[] = [];
+  if (caseItem.primary_deadline) {
+    entries.push({
+      date: caseItem.primary_deadline,
+      kind: "deadline",
+      label: "Frist",
+    });
+  }
+  if (caseItem.follow_up_date) {
+    entries.push({
+      date: caseItem.follow_up_date,
+      kind: "follow_up",
+      label: "Wiedervorlage",
+    });
+  }
+  for (const task of openTasks) {
+    if (task.due_date) {
+      entries.push({
+        date: task.due_date,
+        kind: "task",
+        label: task.title,
+      });
+    }
+  }
+  // API dates are YYYY-MM-DD, so string order is date order. Stable sort
+  // keeps the main deadline first on equal dates.
+  return (
+    [...entries].sort((a, b) => a.date.localeCompare(b.date))[0] ??
+    null
+  );
+}
+const OVERDUE_TEXT: Record<DateKind, string> = {
+  deadline: "Frist ist überfällig.",
+  task: "Aufgabe ist überfällig.",
+  follow_up: "Wiedervorlage ist fällig.",
+};
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+function Kicker({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+      {children}
+    </p>
+  );
+}
+function GlanceCell({
+  label,
+  children,
 }: {
-  risk: CaseItem["risk"];
-  headline: string;
-  summary: string;
-  alert: boolean;
-  onExplain: () => void;
+  label: string;
+  children: ReactNode;
 }) {
   return (
-    <div
-      className={`min-w-0 rounded-xl border p-4 ${
-        alert
-          ? "border-amber-200 bg-amber-50/60"
-          : "border-slate-200 bg-white"
-      }`}
-    >
-      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-        Was ist kritisch?
-      </p>
-      <div className="mt-2">
-        <RiskBadge value={risk} />
+    <div className="min-w-0 border-line py-3 md:px-5 md:first:pl-0 md:[&:not(:first-child)]:border-l">
+      <p className="text-sm text-muted">{label}</p>
+      <div className="mt-2 break-words text-sm text-ink">
+        {children}
       </div>
-      <p className="mt-3 break-words text-sm font-semibold leading-6 text-slate-950">
-        {headline}
-      </p>
-      {summary && (
-        <>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            {summary}
-          </p>
-          <button
-            type="button"
-            onClick={onExplain}
-            className="mt-2 text-left text-sm font-medium text-slate-600 hover:text-slate-900"
-          >
-            Risikobegründung anzeigen
-          </button>
-        </>
-      )}
     </div>
   );
 }
+function DetailPanel({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="mt-4 rounded-control border border-line bg-surface-subtle p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-ink">{title}</p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-sm text-ink-soft hover:text-ink"
+        >
+          Schließen
+        </button>
+      </div>
+      <div className="mt-2">{children}</div>
+    </div>
+  );
+}
+const linkButtonClass =
+  "block text-left text-sm font-medium text-brand hover:underline";
 export default function OverviewTab({
   caseItem,
   tasks,
   documents,
   timeline,
-  canEdit,
-  onEditCase,
 }: OverviewTabProps) {
   const [approvedSummary, setApprovedSummary] =
     useState<CaseAISummary | null>(null);
@@ -310,6 +309,28 @@ export default function OverviewTab({
     useState<AISuggestion | null>(null);
   const [expandedDetail, setExpandedDetail] =
     useState<ExpandedDetail>(null);
+  // Server date (Europe/Berlin). Null until known or if the request fails;
+  // then nothing is marked overdue.
+  const [today, setToday] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    api
+      .get<DashboardTodayData>("/dashboard/today", {
+        params: { limit: 1 },
+      })
+      .then((response) => {
+        if (active) setToday(response.data.today);
+      })
+      .catch((requestError: unknown) => {
+        console.error(
+          "Serverdatum konnte nicht geladen werden:",
+          requestError,
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
@@ -343,33 +364,49 @@ export default function OverviewTab({
       cancelled = true;
     };
   }, [caseItem.id, caseItem.updated_at]);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const deadline = caseItem.primary_deadline
-    ? new Date(`${caseItem.primary_deadline}T00:00:00`)
-    : null;
-  const deadlineOverdue = Boolean(
-    deadline &&
-      deadline < today &&
-      caseItem.status !== "Completed",
-  );
+
+  const completed = caseItem.status === "Completed";
+  const isPast = (date: string | null | undefined): boolean =>
+    Boolean(today && date && date < today);
+
+  const deadlineOverdue =
+    !completed && isPast(caseItem.primary_deadline);
   const openTasks = tasks.filter(
     (task) => task.status !== "Completed",
   );
-  const overdueTasks = openTasks.filter(
-    (task) =>
-      task.due_date &&
-      new Date(`${task.due_date}T00:00:00`) < today,
+  const overdueTasks = today
+    ? openTasks.filter((task) => isPast(task.due_date))
+    : [];
+  const nextSteps = [...openTasks]
+    .sort((a, b) => {
+      if (a.due_date && b.due_date) {
+        return a.due_date.localeCompare(b.due_date);
+      }
+      if (a.due_date) return -1;
+      if (b.due_date) return 1;
+      return 0;
+    })
+    .slice(0, 3);
+  const nextDate = completed
+    ? null
+    : nextDateEntry(caseItem, openTasks);
+  const nextDateOverdue = Boolean(nextDate && isPast(nextDate.date));
+
+  const latestDevelopment = formatLatestDevelopment(
+    cleanApprovedDisplayText(
+      approvedSummary?.latest_development ||
+        latestApprovedSuggestion?.suggested_latest_development,
+    ),
   );
-  const latestDevelopment = cleanApprovedDisplayText(
-    approvedSummary?.latest_development ||
-      latestApprovedSuggestion?.suggested_latest_development,
-  );
-  const nextAction = cleanApprovedDisplayText(
+
+  // Recommendation: approved AI content first, then the action stored on
+  // the case. Pending or rejected suggestions are never read here.
+  const approvedAction = cleanApprovedDisplayText(
     approvedSummary?.next_required_action ||
-      latestApprovedSuggestion?.suggested_next_action ||
-      caseItem.next_action,
+      latestApprovedSuggestion?.suggested_next_action,
   );
+  const caseAction = cleanApprovedDisplayText(caseItem.next_action);
+  const nextAction = approvedAction || caseAction;
   const actionFromApprovedSummary = Boolean(
     approvedSummary?.next_required_action,
   );
@@ -387,84 +424,228 @@ export default function OverviewTab({
         ).values(),
       ]
     : [];
-  const riskInfo = riskDisplay(
-    caseItem.risk_reason || caseItem.suggested_risk_reason,
+
+  // Only the confirmed reason is the case's risk reason. An unconfirmed
+  // suggestion is shown only when no reason is confirmed, and marked.
+  const riskInfo = riskDisplay(caseItem.risk_reason);
+  const unconfirmedRiskReason = riskInfo.explanation
+    ? ""
+    : cleanAIText(caseItem.suggested_risk_reason);
+  const hasRiskDetail = Boolean(
+    riskInfo.explanation || unconfirmedRiskReason,
   );
+
   const missingOwner =
-    caseItem.status !== "Completed" &&
-    !caseItem.responsible_person?.trim();
-  const missingAction =
-    caseItem.status !== "Completed" && !nextAction;
+    !completed && !caseItem.responsible_person?.trim();
+  const missingAction = !completed && !nextAction;
   const isCritical =
     caseItem.risk === "High" ||
     caseItem.status === "Critical" ||
     deadlineOverdue ||
     overdueTasks.length > 0;
+
+  const todoUrl = caseTabUrl(caseItem.id, "todo");
+
   function toggleDetail(detail: Exclude<ExpandedDetail, null>) {
     setExpandedDetail((current) =>
       current === detail ? null : detail,
     );
   }
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      <h2 className="text-2xl font-bold text-ink">Fallübersicht</h2>
+
       <section
-        className={`rounded-2xl border p-6 shadow-sm ${
-          isCritical
-            ? "border-red-200 bg-red-50"
-            : "border-slate-200 bg-white"
+        aria-label="Fall auf einen Blick"
+        className={`rounded-card border bg-surface p-6 ${
+          isCritical ? "border-danger" : "border-line"
         }`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-              Management-Blick
-            </p>
-            <h2 className="mt-2 text-xl font-semibold text-slate-950">
-              Was braucht jetzt Aufmerksamkeit?
-            </h2>
-          </div>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={onEditCase}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Fall bearbeiten
-            </button>
-          )}
+        <h3 className="text-lg font-semibold text-ink">
+          Fall auf einen Blick
+        </h3>
+        <div className="mt-3 grid gap-y-2 md:grid-cols-[1fr_1.5fr_1fr_1.5fr]">
+          <GlanceCell label="Status">
+            <StatusBadge value={caseItem.status} />
+          </GlanceCell>
+          <GlanceCell label="Nächster Termin">
+            {completed ? (
+              <p className="font-semibold">Keine offene Frist</p>
+            ) : nextDate ? (
+              <>
+                <p className="font-semibold">
+                  {formatApiDate(nextDate.date)} · {nextDate.label}
+                </p>
+                {nextDateOverdue && (
+                  <p className="mt-1 text-danger">
+                    {OVERDUE_TEXT[nextDate.kind]}
+                  </p>
+                )}
+                {caseItem.primary_deadline &&
+                  nextDate.kind !== "deadline" && (
+                    <p className="mt-1 text-ink-soft">
+                      Hauptfrist:{" "}
+                      {formatApiDate(caseItem.primary_deadline)}
+                      {deadlineOverdue && (
+                        <span className="text-danger">
+                          {" "}
+                          (überfällig)
+                        </span>
+                      )}
+                    </p>
+                  )}
+              </>
+            ) : (
+              <p className="font-semibold">Keine klare Frist</p>
+            )}
+          </GlanceCell>
+          <GlanceCell label="Risiko">
+            <RiskBadge value={caseItem.risk} />
+            {riskInfo.explanation && (
+              <p className="mt-2 text-ink-soft">
+                {riskInfo.headline}
+              </p>
+            )}
+            {hasRiskDetail && (
+              <button
+                type="button"
+                onClick={() => toggleDetail("risk")}
+                className={`mt-2 ${linkButtonClass}`}
+              >
+                Risikobegründung anzeigen
+              </button>
+            )}
+          </GlanceCell>
+          <GlanceCell label="Letzte Entwicklung">
+            {latestDevelopment ? (
+              <>
+                <p className="font-semibold">
+                  {latestDevelopment.date && (
+                    <span className="mr-1 text-muted">
+                      {latestDevelopment.date} ·
+                    </span>
+                  )}
+                  {latestDevelopment.headline}
+                </p>
+                {latestDevelopment.detail !==
+                  latestDevelopment.headline && (
+                  <p className="mt-1 line-clamp-3 text-ink-soft">
+                    {latestDevelopment.detail}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-ink-soft">
+                Keine neue bestätigte Entwicklung
+              </p>
+            )}
+          </GlanceCell>
         </div>
-        <div className="mt-5 grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <CriticalRiskCard
-            risk={caseItem.risk}
-            headline={riskInfo.headline}
-            summary={
-              riskInfo.explanation &&
-              riskInfo.headline !== riskInfo.explanation
-                ? compact(riskInfo.explanation, 165) || ""
-                : ""
-            }
-            alert={isCritical}
-            onExplain={() => toggleDetail("risk")}
-          />
-          <LatestDevelopmentCard value={latestDevelopment} />
-          <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 md:col-span-2 xl:col-span-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Nächste Maßnahme
-            </p>
-            {caseItem.status === "Completed" ? (
-              <p className="mt-2 text-sm font-semibold">
+        <p
+          className={`mt-4 border-t border-line pt-3 text-sm ${
+            missingOwner ? "text-warning" : "text-ink-soft"
+          }`}
+        >
+          Verantwortlich:{" "}
+          <span className="font-semibold">
+            {caseItem.responsible_person?.trim() ||
+              "Nicht zugewiesen"}
+          </span>
+        </p>
+        {expandedDetail === "risk" && (
+          <DetailPanel
+            title="Risikobegründung"
+            onClose={() => setExpandedDetail(null)}
+          >
+            {riskInfo.explanation ? (
+              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
+                {riskInfo.explanation}
+              </p>
+            ) : (
+              <div className="rounded-control border border-warning bg-warning-soft p-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-warning">
+                  KI-Vorschlag · nicht bestätigt
+                </p>
+                {caseItem.suggested_risk && (
+                  <div className="mt-2">
+                    <RiskBadge value={caseItem.suggested_risk} />
+                  </div>
+                )}
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
+                  {unconfirmedRiskReason}
+                </p>
+              </div>
+            )}
+          </DetailPanel>
+        )}
+      </section>
+
+      {(deadlineOverdue ||
+        overdueTasks.length > 0 ||
+        missingOwner ||
+        missingAction) && (
+        <section className="rounded-card border border-warning bg-warning-soft p-4">
+          <h3 className="text-sm font-semibold text-warning">
+            Offener Handlungsbedarf
+          </h3>
+          <div className="mt-2 flex flex-wrap gap-2 text-sm text-ink">
+            {deadlineOverdue && (
+              <span className="rounded-nav bg-surface px-3 py-1.5">
+                Hauptfrist überfällig
+              </span>
+            )}
+            {overdueTasks.length > 0 && (
+              <span className="rounded-nav bg-surface px-3 py-1.5">
+                {overdueTasks.length} Aufgabe(n) überfällig
+              </span>
+            )}
+            {missingOwner && (
+              <span className="rounded-nav bg-surface px-3 py-1.5">
+                Verantwortung offen
+              </span>
+            )}
+            {missingAction && (
+              <span className="rounded-nav bg-surface px-3 py-1.5">
+                Nächste Maßnahme offen
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      <div className="grid items-start gap-5 lg:grid-cols-[2fr_1fr]">
+        <section
+          aria-label="Empfehlung"
+          className="min-w-0 rounded-card border border-line bg-surface p-6"
+        >
+          {completed ? (
+            <>
+              <Kicker>Nächste Maßnahme</Kicker>
+              <p className="mt-3 text-2xl font-semibold text-ink">
                 Fall abgeschlossen
               </p>
-            ) : nextAction ? (
-              <div className="mt-2 space-y-3">
-                <p className="break-words text-sm font-semibold leading-6 text-slate-950">
-                  {nextAction}
+            </>
+          ) : nextAction ? (
+            <>
+              <p className="text-xs font-semibold uppercase tracking-wider text-brand">
+                {approvedAction
+                  ? "Case-Flow-Empfehlung · freigegeben"
+                  : "Nächste Maßnahme (im Fall hinterlegt)"}
+              </p>
+              <p className="mt-3 break-words text-2xl font-semibold text-ink">
+                {nextAction}
+              </p>
+              {actionReason && (
+                <p className="mt-2 text-base text-ink-soft">
+                  {compact(actionReason, 200)}
                 </p>
+              )}
+              <div className="mt-3 space-y-1">
                 {actionReason && (
                   <button
                     type="button"
                     onClick={() => toggleDetail("reason")}
-                    className="block text-left text-sm font-medium text-slate-600 hover:text-slate-900"
+                    className={linkButtonClass}
                   >
                     Begründung anzeigen
                   </button>
@@ -473,74 +654,57 @@ export default function OverviewTab({
                   <button
                     type="button"
                     onClick={() => toggleDetail("sources")}
-                    className="block text-left text-xs font-medium text-slate-600 hover:text-slate-900"
+                    className={linkButtonClass}
                   >
                     Belege zum Fallkontext anzeigen (
                     {contextSources.length})
                   </button>
                 )}
               </div>
-            ) : (
-              <p className="mt-2 text-sm text-slate-600">
-                Nicht definiert
+            </>
+          ) : (
+            <>
+              <Kicker>Nächste Maßnahme</Kicker>
+              <p className="mt-3 text-base font-semibold text-ink">
+                Keine freigegebene Empfehlung
               </p>
-            )}
-          </div>
-          <SignalCard
-            label="Verantwortlich"
-            value={
-              caseItem.responsible_person?.trim() ||
-              "Nicht zugewiesen"
-            }
-            alert={missingOwner}
-          />
-          <SignalCard
-            label="Relevante Frist"
-            value={
-              caseItem.status === "Completed"
-                ? "Keine offene Frist"
-                : caseItem.primary_deadline || "Keine klare Frist"
-            }
-            detail={
-              deadlineOverdue ? "Frist ist überfällig." : undefined
-            }
-            alert={deadlineOverdue}
-          />
-        </div>
-        {expandedDetail && (
-          <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-semibold text-slate-900">
-                {expandedDetail === "risk"
-                  ? "Risikobegründung"
-                  : expandedDetail === "reason"
-                    ? "Begründung der Maßnahme"
-                    : "Belege zum Fallkontext"}
-              </p>
-              <button
-                type="button"
-                onClick={() => setExpandedDetail(null)}
-                className="text-sm text-slate-600 hover:text-slate-900"
+              <Link
+                to={caseTabUrl(caseItem.id, "review")}
+                state={{ from: "overview" }}
+                className={`mt-2 ${linkButtonClass}`}
               >
-                Schließen
-              </button>
-            </div>
-            {expandedDetail === "risk" && (
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
-                {riskInfo.explanation}
-              </p>
-            )}
-            {expandedDetail === "reason" && (
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
+                KI-Vorschläge prüfen
+              </Link>
+            </>
+          )}
+          {!completed && (
+            <Link
+              to={todoUrl}
+              className="mt-5 inline-block rounded-control bg-brand-soft px-5 py-2.5 text-sm font-semibold text-brand hover:bg-brand hover:text-white"
+            >
+              Zu den nächsten Schritten
+            </Link>
+          )}
+          {expandedDetail === "reason" && (
+            <DetailPanel
+              title="Begründung der Maßnahme"
+              onClose={() => setExpandedDetail(null)}
+            >
+              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
                 {actionReason}
               </p>
-            )}
-            {expandedDetail === "sources" && (
-              <ul className="mt-2 space-y-2 text-sm text-slate-700">
+            </DetailPanel>
+          )}
+          {expandedDetail === "sources" && (
+            <DetailPanel
+              title="Belege zum Fallkontext"
+              onClose={() => setExpandedDetail(null)}
+            >
+              <ul className="space-y-2 text-sm text-ink-soft">
                 {contextSources.map((source) => (
                   <li
                     key={source.chunk_id}
-                    className="rounded-lg bg-slate-50 p-2"
+                    className="rounded-nav bg-surface p-2"
                   >
                     <span className="font-medium">
                       {source.file_name}
@@ -554,85 +718,115 @@ export default function OverviewTab({
                   </li>
                 ))}
               </ul>
-            )}
-          </div>
-        )}
-      </section>
-      {(deadlineOverdue ||
-        overdueTasks.length > 0 ||
-        missingOwner ||
-        missingAction) && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
-          <h3 className="font-semibold text-amber-950">
-            Offener Handlungsbedarf
-          </h3>
-          <div className="mt-3 flex flex-wrap gap-2 text-sm text-amber-950">
-            {deadlineOverdue && (
-              <span className="rounded-lg bg-white px-3 py-2">
-                Hauptfrist überfällig
-              </span>
-            )}
-            {overdueTasks.length > 0 && (
-              <span className="rounded-lg bg-white px-3 py-2">
-                {overdueTasks.length} Aufgabe(n) überfällig
-              </span>
-            )}
-            {missingOwner && (
-              <span className="rounded-lg bg-white px-3 py-2">
-                Verantwortung offen
-              </span>
-            )}
-            {missingAction && (
-              <span className="rounded-lg bg-white px-3 py-2">
-                Nächste Maßnahme offen
-              </span>
-            )}
-          </div>
+            </DetailPanel>
+          )}
         </section>
-      )}
-      <section className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Kurzkontext
-          </p>
-          <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-            {compact(
-              caseItem.management_summary || caseItem.description,
-              700,
-            ) || "Noch keine bestätigte Zusammenfassung vorhanden."}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Arbeitsstand
-          </p>
-          <dl className="mt-3 space-y-3 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">
-                Offene Aufgaben
-              </dt>
-              <dd className="font-semibold">
-                {openTasks.length}
-              </dd>
+
+        <section
+          aria-label="Nächste Schritte"
+          className="min-w-0 rounded-card border border-line bg-surface p-6"
+        >
+          <h3 className="text-lg font-semibold text-ink">
+            Nächste Schritte
+          </h3>
+          {nextSteps.length === 0 ? (
+            <div className="mt-3 text-sm">
+              <p className="text-ink-soft">Keine offenen Aufgaben</p>
+              <Link to={todoUrl} className={`mt-2 ${linkButtonClass}`}>
+                Was ist zu tun? öffnen
+              </Link>
             </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">
-                Dokumente
-              </dt>
-              <dd className="font-semibold">
-                {documents.length}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">
-                Verlaufseinträge
-              </dt>
-              <dd className="font-semibold">
-                {timeline.length}
-              </dd>
-            </div>
-          </dl>
-        </div>
+          ) : (
+            <ul className="mt-2 divide-y divide-line">
+              {nextSteps.map((task) => (
+                <li key={task.id}>
+                  <Link
+                    to={todoUrl}
+                    className="flex items-center justify-between gap-3 py-2.5 text-sm text-ink hover:text-brand"
+                  >
+                    <span className="min-w-0">
+                      <span className="block break-words">
+                        {task.title}
+                      </span>
+                      {task.due_date && (
+                        <span
+                          className={`block text-xs ${
+                            isPast(task.due_date)
+                              ? "text-danger"
+                              : "text-muted"
+                          }`}
+                        >
+                          {isPast(task.due_date)
+                            ? `überfällig seit ${formatApiDate(task.due_date)}`
+                            : `fällig am ${formatApiDate(task.due_date)}`}
+                        </span>
+                      )}
+                    </span>
+                    <span aria-hidden="true" className="text-brand">
+                      ›
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {openTasks.length > nextSteps.length && (
+            <Link to={todoUrl} className={`mt-2 ${linkButtonClass}`}>
+              Alle {openTasks.length} Aufgaben anzeigen
+            </Link>
+          )}
+        </section>
+      </div>
+
+      <nav
+        aria-label="Fallbereiche im Überblick"
+        className="grid gap-4 md:grid-cols-3"
+      >
+        {[
+          {
+            title: "Was ist zu tun?",
+            detail: plural(
+              openTasks.length,
+              "offene Aufgabe",
+              "offene Aufgaben",
+            ),
+            to: todoUrl,
+          },
+          {
+            title: "Dokumente",
+            detail: plural(documents.length, "Dokument", "Dokumente"),
+            to: caseTabUrl(caseItem.id, "documents"),
+          },
+          {
+            title: "Verlauf",
+            detail: plural(timeline.length, "Eintrag", "Einträge"),
+            to: caseTabUrl(caseItem.id, "activity"),
+          },
+        ].map((tile) => (
+          <Link
+            key={tile.title}
+            to={tile.to}
+            state={{ from: "overview" }}
+            className="rounded-card border border-line bg-surface p-4 hover:border-brand"
+          >
+            <span className="block text-base font-semibold text-ink">
+              {tile.title}
+            </span>
+            <span className="mt-1 block text-sm text-muted">
+              {tile.detail}
+            </span>
+          </Link>
+        ))}
+      </nav>
+
+      <section className="rounded-card border border-line bg-surface p-5">
+        <Kicker>Kurzkontext</Kicker>
+        <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-ink-soft">
+          {compact(
+            caseItem.management_summary || caseItem.description,
+            700,
+          ) || "Noch keine bestätigte Zusammenfassung vorhanden."}
+        </p>
       </section>
     </div>
   );
