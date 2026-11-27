@@ -8,6 +8,7 @@ import httpx
 from openai import OpenAI
 
 from app.errors import ConfigurationError, ConfigurationValueError
+from app.services.chunking import count_tokens
 
 CallPurpose = Literal["analysis", "vision"]
 
@@ -34,6 +35,14 @@ _CALL_PROFILES: dict[str, tuple[str, float, int]] = {
 }
 _CONNECT_TIMEOUT_SECONDS = 5.0
 _MAX_RETRIES_LIMIT = 5
+
+# Per-request limits of the OpenAI embeddings endpoint (audit 5.6), as
+# documented for the `input` parameter of Embeddings.create (openai SDK
+# 2.44.0, generated from the API reference): at most 2,048 inputs and at
+# most 300,000 tokens summed across all inputs. The token budget keeps
+# headroom below 300,000 for differences between our count and the API's.
+EMBEDDING_MAX_INPUTS_PER_REQUEST = 2048
+EMBEDDING_MAX_TOKENS_PER_REQUEST = 250_000
 
 
 def _timeout_seconds(name: str, default: float) -> float:
@@ -67,6 +76,29 @@ def _call_limits(purpose: str) -> tuple[httpx.Timeout, int]:
     seconds = _timeout_seconds(f"{prefix}_TIMEOUT_SECONDS", default_timeout)
     retries = _max_retries(f"{prefix}_MAX_RETRIES", default_retries)
     return httpx.Timeout(seconds, connect=min(_CONNECT_TIMEOUT_SECONDS, seconds)), retries
+
+
+def _embedding_batches(texts: list[str]) -> list[list[str]]:
+    """Consecutive batches within the per-request limits, in input order.
+
+    A single text above the token budget gets a batch of its own.
+    """
+    batches: list[list[str]] = []
+    batch: list[str] = []
+    batch_tokens = 0
+    for text in texts:
+        tokens = count_tokens(text)
+        if batch and (
+            len(batch) >= EMBEDDING_MAX_INPUTS_PER_REQUEST
+            or batch_tokens + tokens > EMBEDDING_MAX_TOKENS_PER_REQUEST
+        ):
+            batches.append(batch)
+            batch, batch_tokens = [], 0
+        batch.append(text)
+        batch_tokens += tokens
+    if batch:
+        batches.append(batch)
+    return batches
 
 
 def _raise_if_unfinished(body: Any) -> None:
@@ -190,21 +222,33 @@ class OpenAIProvider:
         return raw.parse()
 
     def create_embeddings(self, texts: list[str]) -> list[list[float]]:
-        response = self._clients["embedding"].embeddings.create(
-            model=self.embedding_model(),
-            input=texts,
-            encoding_format="float",
-            dimensions=self.embedding_dimensions(),
-        )
-        vectors = [item.embedding for item in response.data]
-        if len(vectors) != len(texts):
-            raise RuntimeError("AI provider did not return one embedding per input text.")
+        """One request per batch (audit 5.6); vectors in the order of ``texts``.
+
+        Each batch is a separate request with the embedding timeout and
+        retries (audit 5.5). The first failing batch raises, so callers never
+        receive a partial set of vectors.
+        """
+        model = self.embedding_model()
         expected = self.embedding_dimensions()
-        invalid = [len(vector) for vector in vectors if len(vector) != expected]
-        if invalid:
-            raise ConfigurationError(
-                f"Embedding dimension mismatch: expected {expected}, received {invalid[0]}."
+        vectors: list[list[float]] = []
+        for batch in _embedding_batches(texts):
+            response = self._clients["embedding"].embeddings.create(
+                model=model,
+                input=batch,
+                encoding_format="float",
+                dimensions=expected,
             )
+            batch_vectors = [
+                item.embedding for item in sorted(response.data, key=lambda item: item.index)
+            ]
+            if len(batch_vectors) != len(batch):
+                raise RuntimeError("AI provider did not return one embedding per input text.")
+            invalid = [len(vector) for vector in batch_vectors if len(vector) != expected]
+            if invalid:
+                raise ConfigurationError(
+                    f"Embedding dimension mismatch: expected {expected}, received {invalid[0]}."
+                )
+            vectors.extend(batch_vectors)
         return vectors
 
 

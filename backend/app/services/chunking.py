@@ -16,6 +16,19 @@ def _encoding():
         return None
 
 
+def count_tokens(text: str) -> int:
+    """Tokens of ``text`` with the chunking encoding (cl100k_base).
+
+    Without tiktoken the UTF-8 byte length is returned: a byte-level BPE
+    never yields more tokens than bytes, so this is a safe upper bound for
+    request budgets (audit 5.6), unlike the chunking estimate of len // 4.
+    """
+    encoding = _encoding()
+    if encoding is None:
+        return len(text.encode("utf-8"))
+    return len(encoding.encode(text, disallowed_special=()))
+
+
 def split_text(
     text: str,
     *,
