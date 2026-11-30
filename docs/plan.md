@@ -1,10 +1,12 @@
 # CaseFlow: UX simulation V5.2 vs. current application
 
+Needed next from outside the team: a staging environment with its own database and keys, separate from production; anonymised real sample files (mixed and scanned PDFs, a 300-page scan, Outlook `.eml` and `.msg`, DOCX and XLSX) for the staging checks and for the open P2 findings 2.5, 2.9 and 2.10; and answers to the open decisions (section "Decisions and support needed").
+
 The target image can be reached by rebuilding the frontend shell and regrouping existing functions; no backend rewrite is needed. Of the 15 product views in the simulation, 2 can be reused as they are, 10 are adaptations of existing components, and 3 are new. Four code findings must be fixed before the first screens, because the new home page would otherwise show rankings and dates that cannot be trusted.
 
-## Status on 27 November
+## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. None of it is deployed yet, and none of it has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage. The interface work has not started.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface is open. Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
 
 | Audit package | Findings | Status |
 | --- | --- | --- |
@@ -27,6 +29,11 @@ Three P2 findings on document extraction followed, also on `fix/audit-p2`:
 - 1.4 (d316ed6): DOCX is read in document order, including headers and footers, nested tables, content controls, tracked insertions, text boxes, comments and footnotes; tables stay at their place in the text.
 - 1.5 (d316ed6): XLSX keeps the formula text when no value is stored, reads comments and applies number and date formats.
 - 1.7 (d316ed6): the tiktoken fallback is logged as a warning.
+
+Three P2 findings on warnings and sources, also on `fix/audit-p2`:
+
+- 3.10 and 4.6 (d9a1720): every warning is kept, and AI statements without a valid source are reported. The Dokumente page and the case tab Dokumente show the Verarbeitungswarnungen of `Partial` documents (92ae9fa).
+- 3.7 (ddac833): all facts are kept, each source stays with its fact, and invalid references are reported.
 
 One further P2 finding followed on `fix/audit-p2`:
 
@@ -53,11 +60,15 @@ One P2 finding on stored source references followed:
 - Fresh answers from the assistant (question, chat message) are not checked; they are built from the chunks that exist at that moment.
 - Tests: `tests/test_chunk_references_after_reindex.py` (9; indexes and re-indexes with the real `index_document` on SQLite; 7 fail on the old code, the other 2 check that reading changes no stored row and that the query count does not grow), `tests/UnavailableSources.test.tsx` (5, all fail on the old code). Backend 548 → 557 passing, frontend 152 → 157, type check clean.
 
-The follow-up on older log lines with personal data followed (not yet committed):
+The follow-up on older log lines with personal data followed (b19c6f5):
 
 - Log privacy: no backend log line writes a file name, storage path, attachment name, warning or note text, sheet title, exception message or document text any more. Caught exceptions are logged by type, category and code location. Stored data, user-facing texts and processing are unchanged. Details and the full list in "Log lines without personal data". Backend 557 → 577 passing.
 
-Every fix has a regression test that fails on the old code. Backend tests went from 194 to 355, frontend tests from 20 to 26.
+The worker image followed (0ccbd6f):
+
+- Worker image: the tiktoken encoding is loaded at build time, so the container never downloads it; indirect dependencies are pinned in `backend/constraints.txt`, which the Dockerfile installs with; pytest is only in `requirements-dev.txt`. Tests: `tests/test_build_files.py` (3). Backend 577 → 580 passing.
+
+Every fix has a regression test that fails on the old code. During the P1 fixes, backend tests went from 194 to 355 and frontend tests from 20 to 26. On 30 November, on `fix/audit-p2`: backend 580 passing, frontend 157 passing.
 
 Four things were done that the audit did not list:
 
@@ -331,7 +342,7 @@ The first functional result, covering p. 1–4 of the simulation in the existing
 | 1. Pages 1–4 | New shell and design tokens. Heute wichtig. Diese Woche. Alle Vorgänge. Case header with seven tabs and the new Fallübersicht. Existing tab contents stay reachable under the new tab names. | Click path as in the simulation: home, case list, open case, switch tabs, back. Deployed on a staging URL for Arpad Kiss to compare. | Dec 11, 2026 |
 | 2. Case content | Sachverhalt, Was ist zu tun?, Risiken & Widersprüche, Dokumente in the new layout. Review badge for AI approvals. | Each tab shows existing AI results with sources. | Dated after the phase 1 review |
 | 3. Drafting | Schriftsatz prüfen and Entwurf erstellen as tabs, with the draft-to-review loop. | Draft created from the form, then reviewed against the file. | Dated after the phase 1 review |
-| 4. Pilot readiness | Audit P2 (12 findings open) and P3 (10 open), the follow-ups below, access model, login limiting, CI, search results view, Einstellungen. | Audit list closed or accepted item by item. | Dated after the phase 1 review |
+| 4. Pilot readiness | Audit P2 (2.5, 2.9, 2.10 open) and P3 (10 open), the follow-ups below, access model, login limiting, CI, search results view, Einstellungen. | Audit list closed or accepted item by item. | Dated after the phase 1 review |
 
 The old screens are replaced route by route, not behind a second application. After phase 1 the old dashboard and the old tab bar are gone, and nothing from phase 2 onward is hidden: the existing tab contents remain usable in their current layout until their turn comes.
 
@@ -443,6 +454,11 @@ Two checks for the monitoring step:
 
 - [ ] The `document_phase` lines appear in the worker log and in the API log (Vercel), one per phase, without file names. For the 300-page scan above, read the durations from the `ocr` and `total` lines.
 - [ ] `GET /monitoring/document-processing` on the real PostgreSQL database: the counts match the documents list, and a job whose lease has expired is listed as stuck.
+
+Two checks for the build:
+
+- [ ] The Vercel API install uses `constraints.txt`. Today `requirements.txt` has no `-c constraints.txt` line, so only the worker image is pinned. Check the installed versions in the Vercel build log. A fix would be that line in `requirements.txt`, or an install command that passes the constraints.
+- [ ] The worker image (`backend/Dockerfile`, daemon in `backend/vercel.json`) builds on the hosting platform, including the tiktoken download at build time.
 
 ## Open follow-ups from the audit work
 
