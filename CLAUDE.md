@@ -7,6 +7,8 @@
 - Plan: docs/plan.md
 
 ## Checks (must stay green)
+- Backend test environment: `pip install -r requirements-dev.txt -c constraints.txt`
+  from backend/ (pytest lives in requirements-dev.txt, not requirements.txt).
 - Backend tests: run `python -m pytest tests -q` from backend/.
   If the active venv has no pytest, use
   C:\Users\ShubhamModi\AppData\Local\Programs\Python\Python313\python.exe
