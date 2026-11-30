@@ -499,6 +499,14 @@ class AIDocumentSuggestion(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
 
+    @property
+    def analysis_coverage(self) -> dict | None:
+        """Coverage of the analysed document (audit 1.8a), kept in raw_response."""
+        if not isinstance(self.raw_response, dict):
+            return None
+        value = self.raw_response.get("analysis_coverage")
+        return value if isinstance(value, dict) else None
+
 
 class CaseIntelligenceSnapshot(Base):
     """Persisted Step 14 Case-Intelligence snapshot.

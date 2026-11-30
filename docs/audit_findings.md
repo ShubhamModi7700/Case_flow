@@ -90,6 +90,8 @@ Pfade beziehen sich auf `backend/app/`, sofern nicht anders angegeben. Die Zeile
 
 ## 1.4
 
+**Status: fixed in code** (commit d316ed6)
+
 - **Priorität:** 1.4: 3–5 (P2)
 - **Datei:** `services/document_extraction.py`
 - **Funktion:** `extract_docx`
@@ -108,6 +110,8 @@ Pfade beziehen sich auf `backend/app/`, sofern nicht anders angegeben. Die Zeile
 | Q1-05 | echt (lokal) | DOCX mit Kopf-/Fusszeile, verschachtelter Tabelle, Inhaltssteuerelement, Aenderungsverfolgung, Textfeld, Kommentar | alle Marker vorhanden, Tabelle an Originalposition | fehlend=['MK_DOCX_HEADER', 'MK_DOCX_FOOTER', 'MK_DOCX_NESTED', 'MK_DOCX_SDT', 'MK_DOCX_INS', 'MK_DOCX_TEXTBOX', 'MK_DOCX_COMMENT']; Reihenfolge korrekt=False {'MK_DOCX_BEFORE': 0, 'MK_DOCX_TABLE': 97, 'MK_DOCX_AFTER': 38}; Warnungen=[] | bestaetigt |
 
 ## 1.5
+
+**Status: fixed in code** (commit d316ed6)
 
 - **Priorität:** 1.5: 1,5–2,5 (P2)
 - **Datei:** `services/document_extraction.py`
@@ -156,6 +160,8 @@ Pfade beziehen sich auf `backend/app/`, sofern nicht anders angegeben. Die Zeile
 | Q1-07 | echt (lokal) | UTF-16-Textanhang (vermerk.txt) | Text korrekt dekodiert (MK_E15_UTF16 lesbar) | Marker gefunden=False; gespeicherter Text beginnt mit `'ÿþM\x00K\x00_\x00E\x001\x005\x00_\x00U\x00T\x00F\x001\x006\x00 \x00P\x00r\x00ü\x00f\x00v\x00e\x00r\x00m\x00e\x00r\x00k\x00 \x00Z\x00e\x00u\x00g\x00'`; Warnungen=[] | bestaetigt |
 
 ## 1.7
+
+**Status: fixed in code** (commit d316ed6)
 
 - **Priorität:** 1.7: 0,5 (P2)
 - **Datei:** `services/chunking.py`

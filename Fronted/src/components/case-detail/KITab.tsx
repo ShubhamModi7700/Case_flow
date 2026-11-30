@@ -22,6 +22,7 @@ import type {
   RiskLevel,
 } from "../../types";
 import { cleanAIText } from "../../utils/aiText";
+import { AnalysisCoverageNote } from "./analysisCoverage";
 
 type KITabProps = {
   caseItem: CaseItem;
@@ -865,6 +866,7 @@ export default function KITab({
               {pendingSuggestion.deadline_source && (
                 <p className="mt-2 text-xs leading-5 text-slate-500">Fristquelle: {pendingSuggestion.deadline_source}</p>
               )}
+              <AnalysisCoverageNote coverage={pendingSuggestion.analysis_coverage} beforeApproval />
             </div>
             <div className="rounded-xl border border-amber-200 bg-white p-4 text-sm text-slate-700">
               <p className="font-semibold text-slate-900">RAG-Quellen</p>
@@ -930,6 +932,7 @@ export default function KITab({
               <p className="mt-1 text-sm text-slate-600">
                 Quelle: {documentsById.get(approvedSuggestion.document_id)?.file_name || `Dokument ${approvedSuggestion.document_id}`}
               </p>
+              <AnalysisCoverageNote coverage={approvedSuggestion.analysis_coverage} />
             </div>
             <span className="rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs font-semibold text-emerald-700">
               {statusLabel(approvedSuggestion.status)}

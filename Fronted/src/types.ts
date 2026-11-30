@@ -189,6 +189,20 @@ export type AISuggestion = {
   status: string;
   created_at: string;
   reviewed_at: string | null;
+  /** Which part of the document the AI saw (audit 1.8a); null for older analyses. */
+  analysis_coverage?: AnalysisCoverage | null;
+};
+
+/** Chunks of the analysed document that went into the AI context (audit 1.8a). */
+export type AnalysisCoverage = {
+  total_chunks: number;
+  fixed_chunks: number;
+  additional_chunks: number;
+  used_chunk_indexes: number[];
+  used_pages: number[];
+  total_pages: number | null;
+  other_document_chunks: number;
+  complete: boolean;
 };
 
 export type ManagementFactSource = {

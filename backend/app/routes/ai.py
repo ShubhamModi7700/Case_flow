@@ -70,6 +70,43 @@ def _document_suggestion_status(
         return None
 
 
+ANALYSIS_FIXED_CHUNKS = 12
+
+
+def _analysis_coverage(
+    own_chunks: list,
+    context_chunks: list[dict],
+) -> dict:
+    """Which part of the document the analysis context covered (audit 1.8a).
+
+    Only describes the selection made by ``analyze_document``; it does not
+    change it. Stored in ``raw_response`` to avoid a schema change.
+    """
+    own_by_id = {chunk.id: chunk for chunk in own_chunks}
+    fixed_ids = {chunk.id for chunk in own_chunks[:ANALYSIS_FIXED_CHUNKS]}
+    used_own = [
+        own_by_id[item["chunk_id"]]
+        for item in context_chunks
+        if item["chunk_id"] in own_by_id
+    ]
+    other_document_chunks = sum(
+        1 for item in context_chunks if item["chunk_id"] not in own_by_id
+    )
+    all_pages = [c.page_number for c in own_chunks if c.page_number is not None]
+    return {
+        "total_chunks": len(own_chunks),
+        "fixed_chunks": len(fixed_ids),
+        "additional_chunks": sum(1 for c in used_own if c.id not in fixed_ids),
+        "used_chunk_indexes": sorted(c.chunk_index for c in used_own),
+        "used_pages": sorted(
+            {c.page_number for c in used_own if c.page_number is not None}
+        ),
+        "total_pages": max(all_pages) if all_pages else None,
+        "other_document_chunks": other_document_chunks,
+        "complete": len({c.id for c in used_own}) == len(own_chunks),
+    }
+
+
 def _newest_evidence_text(
     suggestion: models.AIDocumentSuggestion | None,
 ) -> str:
@@ -391,7 +428,7 @@ def analyze_document(
             "Für dieses Dokument sind keine Textabschnitte vorhanden.",
         )
 
-    document_text = "\n\n".join(chunk.content for chunk in own_chunks[:12])
+    document_text = "\n\n".join(chunk.content for chunk in own_chunks[:ANALYSIS_FIXED_CHUNKS])
     query_vector = create_query_embedding(document_text[:24000])
     candidates = match_cases(
         db=db,
@@ -417,13 +454,14 @@ def analyze_document(
             "page_number": chunk.page_number,
             "similarity": 1.0,
         }
-        for chunk in own_chunks[:12]
+        for chunk in own_chunks[:ANALYSIS_FIXED_CHUNKS]
     ]
     seen_chunk_ids = {item["chunk_id"] for item in own_chunk_payloads}
     related = own_chunk_payloads + [
         item for item in related if item["chunk_id"] not in seen_chunk_ids
     ]
     related = related[:20]
+    coverage = _analysis_coverage(own_chunks, related)
 
     current_case = _case(document.case_id, db) if document.case_id else None
     confirmed_context: list[models.AIDocumentSuggestion] = []
@@ -506,7 +544,10 @@ def analyze_document(
         status="Pending",
         model_name=analysis_model(),
         prompt_version=DOCUMENT_ANALYSIS_PROMPT_VERSION,
-        raw_response=analysis.model_dump(mode="json"),
+        raw_response={
+            **analysis.model_dump(mode="json"),
+            "analysis_coverage": coverage,
+        },
         created_by=current_user.id,
     )
     target_case_id = document.case_id or suggested_case_id

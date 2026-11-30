@@ -22,6 +22,12 @@ On 27 November, five findings from audit package H (AI client and robustness, P2
 - 5.6 (0a6494e): embeddings are sent in batches of at most 2,048 inputs and 250,000 tokens.
 - 5.4: addressed with 4.3 (d4d7db5). The three attempts with 2- and 4-minute backoff are kept, now for transient failures only, and the 30-minute lease is unchanged. A shorter lease is deferred until the 300-page staging check shows how long the longest job runs.
 
+Three P2 findings on document extraction followed, also on `fix/audit-p2`:
+
+- 1.4 (d316ed6): DOCX is read in document order, including headers and footers, nested tables, content controls, tracked insertions, text boxes, comments and footnotes; tables stay at their place in the text.
+- 1.5 (d316ed6): XLSX keeps the formula text when no value is stored, reads comments and applies number and date formats.
+- 1.7 (d316ed6): the tiktoken fallback is logged as a warning.
+
 Every fix has a regression test that fails on the old code. Backend tests went from 194 to 355, frontend tests from 20 to 26.
 
 Four things were done that the audit did not list:

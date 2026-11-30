@@ -12,6 +12,7 @@ endpoint returned HTTP 500 instead of storing a suggestion.
 The AI provider and the database session are mocked.
 """
 
+import re
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, create_autospec
@@ -73,6 +74,7 @@ def test_analyze_document_passes_current_user_to_retrieval(monkeypatch):
         id=101,
         document_id=11,
         case_id=None,
+        chunk_index=0,
         content="Vertragstext",
         page_number=1,
     )
@@ -133,6 +135,7 @@ def test_analyze_document_returns_200_and_stores_suggestion(monkeypatch):
         id=101,
         document_id=11,
         case_id=3,
+        chunk_index=0,
         content="Vertragstext",
         page_number=1,
     )
@@ -195,3 +198,190 @@ def test_analyze_document_returns_200_and_stores_suggestion(monkeypatch):
     analyze_with_llm.assert_called_once()
     context = analyze_with_llm.call_args.args[0]
     assert "Mahnung vom Lieferanten erhalten" in context
+
+
+# --- Audit 1.8a: coverage of the analysed document -------------------------
+#
+# The analysis sends the first 12 chunks plus vector-search hits (at most 20
+# context chunks). Before 1.8a nothing recorded which part of the document
+# that was, so a partial analysis looked like a complete one.
+
+
+def _case_ns():
+    return SimpleNamespace(
+        id=3,
+        title="Lieferstreit",
+        company="Muster GmbH",
+        category="Vertragsrecht",
+        status="In Progress",
+        risk="Medium",
+        risk_reason=None,
+        next_action=None,
+        primary_deadline=None,
+        responsible_person=None,
+        management_summary=None,
+        financial_amount=None,
+    )
+
+
+def _own_chunks(count: int, chunks_per_page: int = 2):
+    return [
+        SimpleNamespace(
+            id=1000 + index,
+            document_id=11,
+            case_id=3,
+            chunk_index=index,
+            content=f"Abschnitt {index}",
+            page_number=index // chunks_per_page + 1,
+        )
+        for index in range(count)
+    ]
+
+
+def _hit(chunk_id: int, document_id: int, page: int) -> dict:
+    return {
+        "chunk_id": chunk_id,
+        "document_id": document_id,
+        "case_id": 3,
+        "content": f"Treffer {chunk_id}",
+        "page_number": page,
+        "similarity": 0.8,
+    }
+
+
+def _run_analysis(monkeypatch, own_chunks, hits):
+    document = SimpleNamespace(
+        id=11, case_id=3, embedding_status="Ready", file_name="vertrag.pdf"
+    )
+    db = _fake_db({
+        models.Document: {"first": document},
+        models.Case: {"first": _case_ns()},
+        models.DocumentChunk: {"all": own_chunks},
+        models.AIDocumentSuggestion: {"all": []},
+    })
+    analysis = schemas.DocumentAIAnalysis(
+        suggested_summary="Zusammenfassung",
+        suggested_risk=schemas.RiskLevel.MEDIUM,
+        risk_reason="Offene Forderung",
+        proposed_case=schemas.SuggestedCaseMatch(case_id=3, confidence=0.9),
+        supporting_chunk_ids=[own_chunks[0].id],
+    )
+    analyze_with_llm = MagicMock(return_value=analysis)
+    monkeypatch.setattr(ai, "create_query_embedding", lambda text: [0.1, 0.2])
+    monkeypatch.setattr(ai, "match_cases", lambda **kwargs: [])
+    monkeypatch.setattr(ai, "retrieve_chunks", lambda **kwargs: list(hits))
+    monkeypatch.setattr(ai, "analysis_model", lambda: "test-model")
+    monkeypatch.setattr(ai, "analyze_document_context", analyze_with_llm)
+
+    app = FastAPI()
+    app.include_router(ai.router)
+    app.dependency_overrides[get_current_user] = lambda: models.User(id=7, role="User")
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = TestClient(app, raise_server_exceptions=True).post(
+        "/documents/11/analyze"
+    )
+    stored = [
+        call.args[0]
+        for call in db.add.call_args_list
+        if isinstance(call.args[0], models.AIDocumentSuggestion)
+    ]
+    return response, stored, analyze_with_llm.call_args.args[0]
+
+
+def test_long_document_coverage_recorded_and_returned(monkeypatch):
+    own = _own_chunks(140)  # two chunks per page: pages 1-70
+    hits = [
+        _hit(1000 + 12, 11, 7),
+        _hit(1000 + 3, 11, 2),  # already among the first 12: not counted twice
+        _hit(5001, 20, 1),  # other document of the case
+        _hit(1000 + 92, 11, 47),
+        _hit(1000 + 13, 11, 7),
+        _hit(5002, 20, 2),
+        _hit(1000 + 14, 11, 8),
+        _hit(1000 + 16, 11, 9),
+    ]
+
+    response, stored, context = _run_analysis(monkeypatch, own, hits)
+
+    assert response.status_code == 200, response.text
+    expected = {
+        "total_chunks": 140,
+        "fixed_chunks": 12,
+        "additional_chunks": 5,
+        "used_chunk_indexes": list(range(12)) + [12, 13, 14, 16, 92],
+        "used_pages": list(range(1, 10)) + [47],
+        "total_pages": 70,
+        "other_document_chunks": 2,
+        "complete": False,
+    }
+    assert len(stored) == 1
+    assert stored[0].raw_response["analysis_coverage"] == expected
+    # The analysis itself is still stored unchanged next to the coverage.
+    assert stored[0].raw_response["suggested_summary"] == "Zusammenfassung"
+    assert response.json()["analysis_coverage"] == expected
+
+    # The chunk selection is unchanged: first 12, then the hits in order.
+    sent = [int(value) for value in re.findall(r"Chunk-ID: (\d+)", context)]
+    assert sent == (
+        [1000 + index for index in range(12)]
+        + [1012, 5001, 1092, 1013, 5002, 1014, 1016]
+    )
+
+
+def test_short_document_fully_covered(monkeypatch):
+    own = _own_chunks(5)
+
+    response, stored, _ = _run_analysis(monkeypatch, own, [_hit(1002, 11, 2)])
+
+    assert response.status_code == 200, response.text
+    coverage = response.json()["analysis_coverage"]
+    assert coverage == stored[0].raw_response["analysis_coverage"]
+    assert coverage["total_chunks"] == 5
+    assert coverage["fixed_chunks"] == 5
+    assert coverage["additional_chunks"] == 0
+    assert coverage["used_pages"] == [1, 2, 3]
+    assert coverage["complete"] is True
+
+
+def test_suggestion_list_returns_coverage_and_null_for_old_analyses(monkeypatch):
+    coverage = {
+        "total_chunks": 5,
+        "fixed_chunks": 5,
+        "additional_chunks": 0,
+        "used_chunk_indexes": [0, 1, 2, 3, 4],
+        "used_pages": [1, 2, 3],
+        "total_pages": 3,
+        "other_document_chunks": 0,
+        "complete": True,
+    }
+    created = datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc)
+    new = models.AIDocumentSuggestion(
+        id=2, document_id=11, current_case_id=3, status="Pending",
+        created_at=created, relevant_chunk_ids=[], relevant_document_ids=[],
+        raw_response={"suggested_summary": "neu", "analysis_coverage": coverage},
+    )
+    old = models.AIDocumentSuggestion(
+        id=1, document_id=12, current_case_id=3, status="Approved",
+        created_at=created, relevant_chunk_ids=[], relevant_document_ids=[],
+        raw_response={"suggested_summary": "alt"},
+    )
+    db = _fake_db({
+        models.Case: {"first": _case_ns()},
+        models.AIDocumentSuggestion: {"all": [new, old]},
+    })
+    monkeypatch.setattr(ai, "require_case_view", lambda *args, **kwargs: None)
+
+    app = FastAPI()
+    app.include_router(ai.router)
+    app.dependency_overrides[get_current_user] = lambda: models.User(id=7, role="User")
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = TestClient(app, raise_server_exceptions=False).get(
+        "/cases/3/ai-suggestions"
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body[0]["analysis_coverage"] == coverage
+    assert body[1]["analysis_coverage"] is None

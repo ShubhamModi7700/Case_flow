@@ -111,6 +111,8 @@
 
 ## 1.4
 
+**Status: fixed in code** (commit d316ed6)
+
 - **Priorität:** 1.4 (P2)
 - **Datei:** `services/document_extraction.py`
 - **Funktion:** `extract_docx`
@@ -129,6 +131,8 @@
 | Q1-05: DOCX mit 10 Merkmalen | alle 10 | 7 fehlen, Tabelle steht falsch ✘ |
 
 ## 1.5
+
+**Status: fixed in code** (commit d316ed6)
 
 - **Priorität:** 1.5 (P2)
 - **Datei:** `services/document_extraction.py`
@@ -171,6 +175,8 @@
 | Q1-07: UTF-16-Text | lesbar | `„ÿþM\x00K\x00…“`, keine Warnung ✘ |
 
 ## 1.7
+
+**Status: fixed in code** (commit d316ed6)
 
 - **Priorität:** 1.7 (P2)
 - **Datei:** `services/chunking.py`

@@ -1011,6 +1011,19 @@ class CaseAISummaryApproval(BaseModel):
 
     relevant_document_ids: list[int] = Field(default_factory=list)
 
+class AnalysisCoverage(BaseModel):
+    """Which chunks of the analysed document the AI saw (audit 1.8a)."""
+
+    total_chunks: int
+    fixed_chunks: int
+    additional_chunks: int
+    used_chunk_indexes: list[int] = Field(default_factory=list)
+    used_pages: list[int] = Field(default_factory=list)
+    total_pages: int | None = None
+    other_document_chunks: int = 0
+    complete: bool
+
+
 class AISuggestionResponse(BaseModel):
     id: int
     document_id: int
@@ -1029,6 +1042,7 @@ class AISuggestionResponse(BaseModel):
     status: str
     created_at: datetime
     reviewed_at: datetime | None = None
+    analysis_coverage: AnalysisCoverage | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
