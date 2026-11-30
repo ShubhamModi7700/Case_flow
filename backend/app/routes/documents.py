@@ -57,7 +57,7 @@ from app.services.document_case_routing import (
     suggest_document_case_route,
 )
 from app.services.embeddings import create_query_embedding
-from app.services.processing_log import processing_trigger, timed_phase
+from app.services.processing_log import log_failure, processing_trigger, timed_phase
 from app.services.retrieval import match_cases
 from app.services.risk import refresh_risk_suggestion
 
@@ -1074,10 +1074,12 @@ def confirm_document_case_route(
     index_failed = False
     try:
         refresh_case_embedding(case=new_case, db=db)
-    except Exception:
+    except Exception as exc:
         db.rollback()
         index_failed = True
-        logger.exception(
+        log_failure(
+            logger,
+            exc,
             "Case embedding refresh failed after case creation: document=%s case=%s",
             document_id_value,
             case_id_value,

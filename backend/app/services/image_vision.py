@@ -97,7 +97,6 @@ def extract_image_with_openai(image_bytes: bytes, *, file_name: str) -> str:
     logger.info(
         "Image Vision completed",
         extra={
-            "file": file_name,
             "characters": len(text),
             "model": get_ai_provider().analysis_model(),
         },

@@ -211,7 +211,9 @@ def test_email_with_only_notes_is_ready_without_processing_error(factory, storag
         record.getMessage() for record in caplog.records
         if record.name == INDEXING_LOGGER and record.levelno == logging.INFO
     ]
-    assert len(note_logs) == 1 and all(note in note_logs[0] for note in expected_notes)
+    # The log line counts the notes; the texts name attachments and stay in
+    # the chunk metadata only (log privacy, see tests/test_log_privacy.py).
+    assert note_logs == ["Document 1 indexed with 2 notes"]
     assert not [
         record for record in caplog.records
         if record.name == INDEXING_LOGGER and record.levelno >= logging.WARNING

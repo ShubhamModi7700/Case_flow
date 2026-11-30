@@ -254,14 +254,16 @@ def test_management_summary_error_hides_exception_and_sql(monkeypatch, caplog):
     )
     db.rollback.assert_called()
 
-    # The full exception is still logged server-side.
+    # The failure is still logged server-side, by type and category; the
+    # exception text (SQL and parameters) stays out of the log too.
     errors = [
         record
         for record in caplog.records
-        if record.levelno == logging.ERROR and record.exc_info
+        if record.levelno == logging.ERROR and getattr(record, "error_type", None)
     ]
     assert errors
-    assert isinstance(errors[0].exc_info[1], DataError)
+    assert errors[0].error_type == "DataError"
+    assert errors[0].error_category == "database"
 
 
 def test_management_summary_truncates_long_responsible_role(monkeypatch):

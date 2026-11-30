@@ -11,6 +11,11 @@ error of a failed phase is logged as its category from
 
 The helpers only measure and log; they never change what is processed and
 re-raise every exception unchanged.
+
+The same rule holds for every backend log line: ``log_failure`` logs a
+caught exception by its type, category and code locations, never by its
+message or traceback text. Exception messages can repeat a storage path, a
+file name or SQL parameters that contain document or summary text.
 """
 
 from __future__ import annotations
@@ -51,6 +56,65 @@ def failure_category(exc: BaseException) -> str:
     from app.services.processing_failures import classify_processing_failure
 
     return classify_processing_failure(exc).category
+
+
+# Modules whose frames count as "our code" for error_location.
+_OWN_MODULE_PREFIXES = ("app.", "scripts.", "__main__")
+
+
+def _frame_names(exc: BaseException) -> list[str]:
+    """``module:line function`` per traceback frame; no source text, no locals."""
+    names: list[str] = []
+    traceback = exc.__traceback__
+    while traceback is not None:
+        frame = traceback.tb_frame
+        module = frame.f_globals.get("__name__", "?")
+        names.append(f"{module}:{traceback.tb_lineno} {frame.f_code.co_name}")
+        traceback = traceback.tb_next
+    return names
+
+
+def exception_log_fields(exc: BaseException) -> dict[str, Any]:
+    """Type, category and code locations of ``exc`` and its chain; never its message."""
+    from app.services.processing_failures import _chain
+
+    frames: list[str] = []
+    for item in _chain(exc):
+        frames.append(f"{type(item).__name__}: {' > '.join(_frame_names(item)) or '-'}")
+    every = _frame_names(exc)
+    own = [name for name in every if name.startswith(_OWN_MODULE_PREFIXES)]
+    return {
+        "error_type": type(exc).__name__,
+        "error_category": failure_category(exc),
+        "error_location": own[-1] if own else (every[-1] if every else "-"),
+        "error_frames": frames,
+    }
+
+
+def log_failure(
+    target: logging.Logger,
+    exc: BaseException,
+    message: str,
+    *args: Any,
+    level: int = logging.ERROR,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Log a caught exception without its message or traceback text.
+
+    Type, category and location go into the message as well, because the
+    API process prints only the message and drops extra fields.
+    """
+    fields = exception_log_fields(exc)
+    target.log(
+        level,
+        message + " error_type=%s error_category=%s at=%s",
+        *args,
+        fields["error_type"],
+        fields["error_category"],
+        fields["error_location"],
+        extra={**(extra or {}), **fields},
+        stacklevel=2,  # file and line of the caller, not of this helper
+    )
 
 
 def _format(value: Any) -> str:

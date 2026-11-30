@@ -7,7 +7,7 @@ from app.database import SessionLocal
 from app.services.document_jobs import claim, finish, needs_indexing
 from app.services.document_indexing import index_document
 from app.services.processing_failures import classify_processing_failure
-from app.services.processing_log import processing_trigger
+from app.services.processing_log import log_failure, processing_trigger
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 logger = logging.getLogger(__name__)
@@ -38,7 +38,9 @@ def _process_next_job():
         # Only transient failures are retried (audit 4.3).
         failure = classify_processing_failure(exc)
         retry = failure.transient
-        logger.exception(
+        # The error text stays in the job (last_error); the log gets no message text.
+        log_failure(
+            logger, exc,
             "Scheduled processing failed for document %s (%s, %s, attempt %s)",
             document_id, "transient" if retry else "permanent", failure.category, attempt,
         )

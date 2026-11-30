@@ -654,6 +654,8 @@
 
 ## 3.9
 
+**Status: fixed in code (option A: stale references marked, not kept)** (commit 396addf)
+
 - **Priorität:** 3.9 (P2)
 - **Datei:** `services/document_indexing.py`
 - **Funktion:** `index_document`

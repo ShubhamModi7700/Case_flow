@@ -31,7 +31,7 @@ from pypdf.generic import IndirectObject
 from app.services import pdf_vision
 from app.services.pdf_vision import extract_scanned_pdf_with_openai
 from app.services.image_vision import extract_image_with_openai
-from app.services.processing_log import ocr_call
+from app.services.processing_log import log_failure, ocr_call
 
 logger = logging.getLogger(__name__)
 
@@ -576,7 +576,7 @@ def _load_docx_annotations(reader: _DocxText, document: Any) -> None:
                 label = f"[Kommentar von {author}]" if author else "[Kommentar]"
                 reader.comments[comment.get(_W + "id")] = f"{label} {text}"
         except Exception as exc:
-            logger.warning("DOCX comments part %s could not be read: %s", part.partname, exc)
+            log_failure(logger, exc, "DOCX comments part could not be read", level=logging.WARNING)
     for kind, reltype in (("footnote", RT.FOOTNOTES), ("endnote", RT.ENDNOTES)):
         for part in _docx_related_parts(document, reltype):
             try:
@@ -588,7 +588,9 @@ def _load_docx_annotations(reader: _DocxText, document: Any) -> None:
                     if text:
                         reader.notes[kind][note.get(_W + "id")] = text
             except Exception as exc:
-                logger.warning("DOCX %s part %s could not be read: %s", kind, part.partname, exc)
+                log_failure(
+                    logger, exc, "DOCX %s part could not be read", kind, level=logging.WARNING,
+                )
 
 
 def _docx_header_footer_texts(
@@ -973,8 +975,20 @@ def _xlsx_sheet_comments(worksheet: Any) -> dict[tuple[int, int], str]:
                 if text:
                     comments[coordinate_to_tuple(reference)] = text
     except Exception as exc:
-        logger.warning("XLSX comments of sheet %r could not be read: %s", worksheet.title, exc)
+        # Sheet number, not the title: a sheet title is document content.
+        log_failure(
+            logger, exc, "XLSX comments of sheet %s could not be read",
+            _xlsx_sheet_number(worksheet), level=logging.WARNING,
+        )
     return comments
+
+
+def _xlsx_sheet_number(worksheet: Any) -> int | str:
+    """1-based position of the sheet in its workbook, for log lines."""
+    try:
+        return worksheet.parent.worksheets.index(worksheet) + 1
+    except Exception:
+        return "?"
 
 
 def _xlsx_formulas(worksheet: Any) -> dict[tuple[int, int], str]:

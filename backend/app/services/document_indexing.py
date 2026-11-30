@@ -545,16 +545,15 @@ def _index_document(*, document: models.Document, db: Session, document_id: int)
         document.chunk_count = len(prepared)
         document.processed_at = utc_now()
         document.processing_error = visible_warning_text(warnings)
+        # Counts only: the texts name attachments; they stay in the chunk metadata.
         if warnings:
             logger.warning(
-                "Document %s indexed with attachment warnings: %s",
-                document.id, " | ".join(warnings[:20]),
+                "Document %s indexed with %s warnings", document.id, len(warnings),
             )
         notes = _processing_notes(prepared)
         if notes:
             logger.info(
-                "Document %s indexed with notes: %s",
-                document.id, " | ".join(notes[:20]),
+                "Document %s indexed with %s notes", document.id, len(notes),
             )
         db.commit()
         return bool(warnings)

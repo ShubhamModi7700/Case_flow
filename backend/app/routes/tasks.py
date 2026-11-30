@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -12,6 +14,9 @@ from app.auth import get_current_user, require_editor
 from app.database import get_db
 from app.services.risk import refresh_risk_suggestion
 from app.services.case_access import require_case_edit, require_case_view
+from app.services.processing_log import log_failure
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     tags=["Tasks"],
@@ -105,8 +110,8 @@ def create_task(
     except SQLAlchemyError as exc:
         db.rollback()
 
-        print("DATABASE ERROR WHILE CREATING TASK:")
-        print(repr(exc))
+        # No exception text: it repeats the SQL parameters (task title, description).
+        log_failure(logger, exc, "Database error while creating task: case=%s", case_id)
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -228,8 +233,7 @@ def complete_task(
     except SQLAlchemyError as exc:
         db.rollback()
 
-        print("DATABASE ERROR WHILE COMPLETING TASK:")
-        print(repr(exc))
+        log_failure(logger, exc, "Database error while completing task: task=%s", task_id)
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -275,8 +279,9 @@ def delete_task(
     except SQLAlchemyError as exc:
         db.rollback()
 
-        print("DATABASE ERROR WHILE DELETING TASK:")
-        print(repr(exc))
+        log_failure(
+            logger, exc, "Database error while deleting task: task=%s case=%s", task_id, case_id,
+        )
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

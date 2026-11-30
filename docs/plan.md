@@ -36,9 +36,9 @@ The audit's monitoring proposal followed on `fix/audit-p2`:
 
 - Monitoring (97e1a4e): backend in code (phase log lines, `GET /monitoring/document-processing`); interface open. Details in "Monitoring of document processing".
 
-One P2 finding on stored source references followed (not yet committed):
+One P2 finding on stored source references followed:
 
-- 3.9, option A: re-indexing a document still gives its chunks new ids, and stored references to the old ids are kept. They are no longer shown as valid sources. Wherever such a reference is shown, it reads "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet (Dateiname)", without page or date; if the document was deleted, "… – Dokument wurde gelöscht". Re-indexing and the schema are unchanged. Whether to keep chunk ids (option B) or old chunk versions (option C) is in the decision list.
+- 3.9, option A (396addf): re-indexing a document still gives its chunks new ids, and stored references to the old ids are kept. They are no longer shown as valid sources. Wherever such a reference is shown, it reads "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet (Dateiname)", without page or date; if the document was deleted, "… – Dokument wurde gelöscht". Re-indexing and the schema are unchanged. Whether to keep chunk ids (option B) or old chunk versions (option C) is in the decision list.
 
 | Stored chunk ids | Shown | Handling |
 | --- | --- | --- |
@@ -52,6 +52,10 @@ One P2 finding on stored source references followed (not yet committed):
 - **Check in the API response, not in the frontend.** Only the database knows which chunks exist; the frontend has no chunk lookup and would need a new endpoint and extra requests. One check (`services/chunk_references.py`) covers every screen and any later client, and a missing source leaves the API without page or date, so no client can show it as valid. The check runs on read and writes nothing back: the stored rows stay as they are, which keeps options B and C open. It costs two queries per response, whatever the number of entries. A reference counts as valid only if its chunk exists and, where the reference names a document, belongs to that document.
 - Fresh answers from the assistant (question, chat message) are not checked; they are built from the chunks that exist at that moment.
 - Tests: `tests/test_chunk_references_after_reindex.py` (9; indexes and re-indexes with the real `index_document` on SQLite; 7 fail on the old code, the other 2 check that reading changes no stored row and that the query count does not grow), `tests/UnavailableSources.test.tsx` (5, all fail on the old code). Backend 548 → 557 passing, frontend 152 → 157, type check clean.
+
+The follow-up on older log lines with personal data followed (not yet committed):
+
+- Log privacy: no backend log line writes a file name, storage path, attachment name, warning or note text, sheet title, exception message or document text any more. Caught exceptions are logged by type, category and code location. Stored data, user-facing texts and processing are unchanged. Details and the full list in "Log lines without personal data". Backend 557 → 577 passing.
 
 Every fix has a regression test that fails on the old code. Backend tests went from 194 to 355, frontend tests from 20 to 26.
 
@@ -385,6 +389,37 @@ Stuck jobs are listed with job id, document id, case id, attempts and minutes, a
 
 Backend tests after this step: 548 passing (528 before). Frontend unchanged: 152 passing, type check clean.
 
+**Log lines without personal data.** The phase lines were private from the start; older log calls were not. Every log call in `backend/app` and `backend/scripts` was checked (logger calls and `print`; line numbers as of this step). The rule is the same as for the phase lines: ids, fixed words and counts only. The texts stay where they were: in the chunk metadata, in `documents.processing_error`, in the job's `last_error` and in the interface.
+
+Caught exceptions are logged with `log_failure` (`services/processing_log.py`) instead of `logger.exception`. The line has no traceback. It carries the same message and ids as before plus `error_type` (class name), `error_category` (the word from `processing_failures`, e.g. `database`, `storage`, `unknown`) and `at=` (the innermost frame in our code, `module:line function`). The extra field `error_frames` lists every frame of the exception chain the same way. The type and location are in the message too, because the API process prints only the message. An exception message is never logged: a storage error names the path, and a database error repeats its SQL parameters (document text, summary text, task titles; see audit Q3-08).
+
+| File:line | Before | Now |
+| --- | --- | --- |
+| `services/document_indexing.py:550` | WARNING with every warning text (attachment names) | `Document N indexed with K warnings` |
+| `services/document_indexing.py:555` | INFO with every note text (attachment names) | `Document N indexed with K notes` |
+| `services/pdf_vision.py:164` | extra field `file` = file name | without `file`; pages, characters, model |
+| `services/image_vision.py:97` | extra field `file` = file name | without `file`; characters, model |
+| `services/document_extraction.py:579` | DOCX part name and exception text | fixed word `comments`, `log_failure` |
+| `services/document_extraction.py:591` | DOCX part name and exception text | fixed word `footnote`/`endnote`, `log_failure` |
+| `services/document_extraction.py:979` | sheet title (document content) and exception text | sheet number, `log_failure` |
+| `routes/ai.py:716` | traceback (embedding refresh after suggestion approval) | `log_failure` |
+| `routes/ai.py:746` | traceback (stale embedding not deleted) | `log_failure` |
+| `routes/ai.py:768` | traceback (automatic management summary) | `log_failure` |
+| `routes/ai.py:1171` | traceback (management summary creation; SQL parameters) | `log_failure` |
+| `routes/ai.py:1407` | traceback (embedding refresh after summary approval) | `log_failure` |
+| `routes/documents.py:1080` | traceback (embedding refresh after case creation) | `log_failure` |
+| `routes/cron_processing.py:42` | traceback (processing failure: storage path, file name) | `log_failure` |
+| `scripts/document_worker.py:191` | traceback (case suggestion failure) | `log_failure` |
+| `scripts/document_worker.py:203` | traceback (processing failure) | `log_failure` |
+| `scripts/document_worker.py:230` | traceback (worker iteration; `finish` writes the error text) | `log_failure` |
+| `routes/tasks.py:114, 236, 282` | `print(repr(exc))` (SQL parameters with task title and description) | `log_failure` with case or task id |
+
+Checked and unchanged, because they contain only ids, counts or fixed words: `routes/ai.py:736` and `:821`, `services/ai_analysis.py:150`, `services/chunking.py:20` (tiktoken load error, no document data), `services/document_case_routing.py:95`, `services/processing_log.py:157` (phase lines), `scripts/document_worker.py:24, 35, 126, 176, 180, 196, 213, 225`. Two `log.exception` calls keep their traceback, because their SQL carries only ids, times, a fixed reason and the similarity: `document_worker.py:38` (lease renewal) and `:179` (automatic assignment). The `print` calls in `database.py`, `seed.py`, `backfill_document_jobs.py`, `migrate.py`, `seed_users.py` and `evaluate_case_routing.py` print paths of the env file, flags, counts or metrics.
+
+Not changed, outside these log calls: `run_case_acceptance.py` and `run_insolvency_acceptance.py` print their result, the sources (file name, sender) and errors to the console. That is the output of a manual acceptance run, not a log. Uvicorn's access log (query strings) and its traceback for unhandled exceptions are not log calls in our code.
+
+Tests: `tests/test_log_privacy.py` (20, one per changed call; all fail on the old code, 17 because a marker leaks and the 3 `tasks.py` tests because the old code wrote no log line). Each test puts markers in the file name, the storage path, the attachment name and the document text; at the exception sites the mocked error repeats them, and at the database sites it is a real `DataError` with the markers as parameters. The test checks every log record (message, extra fields and the formatted record including any traceback) and that the expected line is still written. Three existing tests checked the old lines and were adapted: `test_silent_failures.py` and `test_ai_suggestion_endpoints.py` now check `error_type` instead of `exc_info`, and `test_email_image_notes.py` checks the note count instead of the note texts. Backend 557 → 577 passing.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -411,7 +446,7 @@ Two checks for the monitoring step:
 
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1, and one more during the monitoring step; all were deliberately left for later. None loses content silently; each is small.
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data".
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -427,7 +462,6 @@ Twelve gaps were noticed while fixing P1, and one more during the monitoring ste
 | HTML and plain text worded differently (links, bullets) | The paragraph is stored twice. Check on real emails first. |
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
-| Older log lines with names in them (noticed during the monitoring step) | `document_indexing.py` logs the full warning texts, which contain attachment names; `pdf_vision.py` and `image_vision.py` pass the file name as log data. The new phase lines contain neither. |
 
 ## Decisions and support needed
 

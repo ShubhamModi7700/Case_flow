@@ -23,6 +23,7 @@ from app.services.chunk_references import (
 from app.services.embeddings import create_query_embedding
 from app.services.management_summary import generate_management_summary
 from app.services.openai_client import analysis_model
+from app.services.processing_log import log_failure
 from app.services.risk import calculate_case_risk
 from app.services.retrieval import match_cases, retrieve_chunks
 
@@ -709,10 +710,12 @@ def approve_suggestion(
     case_search_index_update_failed = False
     try:
         refresh_case_embedding(case=case, db=db)
-    except Exception:
+    except Exception as exc:
         db.rollback()
         case_search_index_update_failed = True
-        logger.exception(
+        log_failure(
+            logger,
+            exc,
             "Case embedding refresh failed after suggestion approval: "
             "document=%s case=%s suggestion=%s",
             document_id_value,
@@ -738,9 +741,11 @@ def approve_suggestion(
                     suggestion_id,
                     extra=log_ids,
                 )
-        except Exception:
+        except Exception as delete_exc:
             db.rollback()
-            logger.exception(
+            log_failure(
+                logger,
+                delete_exc,
                 "Stale case embedding could not be deleted: "
                 "document=%s case=%s suggestion=%s",
                 document_id_value,
@@ -758,9 +763,11 @@ def approve_suggestion(
             generated_by=current_user.id,
         )
         management_summary_created = True
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        logger.exception(
+        log_failure(
+            logger,
+            exc,
             "Automatic management-summary generation failed after document approval",
             extra={"case_id": case.id, "suggestion_id": suggestion.id},
         )
@@ -1161,7 +1168,9 @@ def create_management_summary(
         raise
     except Exception as exc:
         db.rollback()
-        logger.exception(
+        log_failure(
+            logger,
+            exc,
             "Management-summary creation failed for case_id=%s user_id=%s",
             case_id,
             current_user.id,
@@ -1393,9 +1402,11 @@ def approve_management_summary(
 
     try:
         refresh_case_embedding(case=case, db=db)
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        logger.exception(
+        log_failure(
+            logger,
+            exc,
             "Case embedding refresh failed after management-summary approval",
             extra={"case_id": case.id, "summary_id": summary.id},
         )

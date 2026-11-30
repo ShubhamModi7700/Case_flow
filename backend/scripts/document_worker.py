@@ -13,7 +13,7 @@ from app.services.document_indexing import index_document
 from app.services.document_jobs import claim, finish, needs_indexing, renew_lease
 from app.services.case_access import require_case_edit
 from app.services.processing_failures import classify_processing_failure
-from app.services.processing_log import clock, failure_category, log_phase, processing_trigger
+from app.services.processing_log import clock, failure_category, log_failure, log_phase, processing_trigger
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("caseflow.worker")
@@ -188,7 +188,8 @@ def _run_once() -> bool:
                     document_id, "routing", outcome="failed", started=routing_started,
                     error=failure_category(exc),
                 )
-            log.exception(
+            log_failure(
+                log, exc,
                 "Non-fatal case suggestion failed: document=%s job=%s attempt=%s stage=%s suggested_case=%s",
                 document_id, job_id, attempt, stage, suggested_case_id,
             )
@@ -198,7 +199,9 @@ def _run_once() -> bool:
         # Only transient failures are retried (audit 4.3).
         failure = classify_processing_failure(exc)
         retry = failure.transient
-        log.exception(
+        # The error text stays in the job (last_error); the log gets no message text.
+        log_failure(
+            log, exc,
             "Processing document %s failed (%s, %s, attempt %s)",
             document_id, "transient" if retry else "permanent", failure.category, attempt,
         )
@@ -223,8 +226,8 @@ def main():
     while not shutdown_requested.is_set():
         try:
             did_work = run_once()
-        except Exception:
-            log.exception("Worker iteration failed; will retry")
+        except Exception as exc:
+            log_failure(log, exc, "Worker iteration failed; will retry")
             did_work = False
             if not args.loop:
                 raise

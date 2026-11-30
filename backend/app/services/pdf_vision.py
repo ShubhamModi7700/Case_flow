@@ -164,7 +164,6 @@ Für jede Seite:
     logger.info(
         "PDF Vision completed",
         extra={
-            "file": file_name,
             "pages": len(result.pages),
             "characters": len(total_text),
             "model": get_ai_provider().analysis_model(),

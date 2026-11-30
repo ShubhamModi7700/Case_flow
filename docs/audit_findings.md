@@ -672,7 +672,7 @@ Pfade beziehen sich auf `backend/app/`, sofern nicht anders angegeben. Die Zeile
 
 ## 3.9
 
-**Status: fixed in code (option A: stale references marked, not kept)** (not yet committed)
+**Status: fixed in code (option A: stale references marked, not kept)** (commit 396addf)
 
 - **Priorität:** 3.9: 3–4 (P2)
 - **Datei:** `services/document_indexing.py`

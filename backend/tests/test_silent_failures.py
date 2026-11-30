@@ -137,7 +137,7 @@ def _error_records(caplog, logger_name):
         for record in caplog.records
         if record.name == logger_name
         and record.levelno == logging.ERROR
-        and record.exc_info
+        and getattr(record, "error_type", None)
     ]
 
 
@@ -174,7 +174,7 @@ def test_confirm_new_case_reports_and_logs_failed_index_refresh(factory, monkeyp
     message = errors[0].getMessage()
     assert "document=1" in message
     assert f"case={case_id}" in message
-    assert isinstance(errors[0].exc_info[1], RuntimeError)
+    assert errors[0].error_type == "RuntimeError"
 
 
 def test_confirm_new_case_without_index_failure_keeps_flag_false(factory, monkeypatch, caplog):
@@ -289,7 +289,7 @@ def test_approve_reports_and_logs_failed_index_refresh(monkeypatch, caplog):
     assert len(errors) == 1
     message = errors[0].getMessage()
     assert "document=21" in message and "case=3" in message
-    assert isinstance(errors[0].exc_info[1], RuntimeError)
+    assert errors[0].error_type == "RuntimeError"
 
     warnings = [
         record for record in caplog.records
@@ -364,4 +364,4 @@ def test_worker_logs_case_suggestion_failure_with_context(factory, monkeypatch, 
     assert f"job={job.id}" in message
     assert "attempt=1" in message
     assert "stage=suggest" in message
-    assert isinstance(errors[0].exc_info[1], RuntimeError)
+    assert errors[0].error_type == "RuntimeError"
