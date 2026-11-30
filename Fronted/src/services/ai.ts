@@ -5,6 +5,7 @@ import type {
   CaseStatus,
   ManagementFactSource,
   RiskLevel,
+  UnavailableReason,
 } from "../types";
 
 const AI_TIMEOUT_MS = 120_000;
@@ -445,6 +446,9 @@ export type AssistantSource = {
   // Optional: older stored responses do not have these fields.
   document_incomplete?: boolean;
   document_warning?: string | null;
+  /** The cited chunk no longer exists (document re-processed or deleted, audit 3.9). */
+  source_unavailable?: boolean;
+  unavailable_reason?: UnavailableReason | null;
 };
 
 export type IncompleteCoverageDocument = { document_id: number; filename: string; processing_error: string | null; supplied: boolean };

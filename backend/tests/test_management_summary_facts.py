@@ -34,7 +34,7 @@ CHUNK_IDS = list(range(101, 109))
 def _fake_db(results: dict) -> MagicMock:
     queries: dict = {}
 
-    def query(model):
+    def query(model, *_columns):  # db.query(A.id, A.x) is keyed by its first column
         if model not in queries:
             q = MagicMock()
             q.filter.return_value = q

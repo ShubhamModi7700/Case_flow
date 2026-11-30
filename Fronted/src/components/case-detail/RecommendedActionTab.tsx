@@ -3,6 +3,7 @@ import { getManagementSummaries } from "../../services/ai";
 import { api } from "../../api";
 import type { CaseAISummary, DocumentItem } from "../../types";
 import { cleanAIText } from "../../utils/aiText";
+import { UnavailableSourceNote } from "../sources/UnavailableSource";
 
 type Props = {
   caseId: number;
@@ -214,7 +215,11 @@ export default function RecommendedActionTab({
                     <div className="leading-6">{cleanAIText(fact)}</div>
                     {sources.length > 0 && (
                       <div className="mt-2 space-y-1 border-t border-slate-200 pt-2">
-                        {sources.map((source) => (
+                        {sources.map((source) => source.source_unavailable ? (
+                          <div key={`${source.fact_index}-${source.chunk_id}`} className="break-all text-xs">
+                            <UnavailableSourceNote fileName={source.file_name} reason={source.unavailable_reason} />
+                          </div>
+                        ) : (
                           <div key={`${source.fact_index}-${source.chunk_id}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 break-all text-xs text-slate-500">
                             <span className="font-medium text-slate-600">Quelle:</span>
                             <span>{source.file_name}</span>

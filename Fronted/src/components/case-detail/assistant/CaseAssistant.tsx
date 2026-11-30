@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import AssistantMarkdown from "./AssistantMarkdown";
+import { sourceLabel } from "./sourceLabel";
 import { api } from "../../../api";
 import type { TaskItem } from "../../../types";
 
@@ -85,7 +86,7 @@ function SourceBadges({
           const source = sourcesById.get(sourceId);
           return (
             <span key={sourceId} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700" title={source?.document_incomplete ? `Dokument unvollständig verarbeitet${source.document_warning ? `: ${source.document_warning}` : ""}` : undefined}>
-              [{sourceId}] {source?.filename ?? "Quelle nicht zugeordnet"}
+              [{sourceId}] {source ? <span className={source.source_unavailable ? "text-amber-800" : undefined}>{sourceLabel(source)}</span> : "Quelle nicht zugeordnet"}
               {source && sourceLocation(source) ? ` · ${sourceLocation(source)}` : ""}
               {source?.document_incomplete && <span className="text-amber-800"> · unvollständig</span>}
             </span>
@@ -118,7 +119,7 @@ function SourcesDisclosure({ sources }: { sources: AssistantSource[] }) {
       <div className="grid gap-2 border-t border-slate-100 p-3 md:grid-cols-2">
         {sources.map((source) => (
           <div key={source.source_id} className="rounded-lg bg-slate-50 p-3 text-sm">
-            <div className="font-semibold text-slate-900">[{source.source_id}] {source.filename}</div>
+            <div className="font-semibold text-slate-900">[{source.source_id}] <span className={source.source_unavailable ? "font-normal text-amber-800" : undefined}>{sourceLabel(source)}</span></div>
             {source.document_date && <div className="mt-1 text-xs text-slate-600">Datum: {source.document_date}</div>}
             {source.sender && <div className="text-xs text-slate-600">Absender: {source.sender}</div>}
             {source.is_attachment && source.parent_filename && <div className="text-xs text-slate-600">Anhang aus: {source.parent_filename}</div>}
@@ -278,7 +279,7 @@ function EvidenceOverview({
           const groups = new Map<string, string[]>();
           for (const id of [...new Set(item.source_ids)]) {
             const source = sourcesById.get(id);
-            const name = source?.filename ?? "Unbekanntes Dokument";
+            const name = source ? sourceLabel(source) : "Unbekanntes Dokument";
             groups.set(name, [...(groups.get(name) ?? []), `${id}${source && sourceLocation(source) ? ` · ${sourceLocation(source)}` : ""}`]);
           }
           return (
@@ -1063,7 +1064,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
                               <p className="text-xs text-slate-500">Abgerufene Textstellen; die Zuordnung einzelner Aussagen bitte prüfen.</p>
                               {turn.response.sources.map((source) => (
                                 <div key={source.source_id} id={`chat-${turn.id}-source-${source.source_id}`} className={`rounded-md p-2 text-xs text-slate-700 ${selectedChatSource === `chat-${turn.id}-source-${source.source_id}` ? "bg-blue-100 ring-2 ring-blue-500" : "bg-white"}`} tabIndex={-1}>
-                                  <strong>[{source.source_id}] {source.filename}</strong>
+                                  <strong>[{source.source_id}] <span className={source.source_unavailable ? "font-normal text-amber-800" : undefined}>{sourceLabel(source)}</span></strong>
                                   {sourceLocation(source) && <span> · {sourceLocation(source)}</span>}
                                   <IncompleteSourceNote source={source} />
                                 </div>

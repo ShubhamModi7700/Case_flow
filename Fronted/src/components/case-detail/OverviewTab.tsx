@@ -19,6 +19,7 @@ import { cleanAIText } from "../../utils/aiText";
 import { formatApiDate } from "../../utils/apiDate";
 import { RiskBadge, StatusBadge } from "./Badges";
 import { caseTabUrl } from "./caseTabs";
+import { UnavailableSourceNote } from "../sources/UnavailableSource";
 
 // Fallübersicht (UX simulation V5.2, p. 4).
 //
@@ -706,14 +707,23 @@ export default function OverviewTab({
                     key={source.chunk_id}
                     className="rounded-nav bg-surface p-2"
                   >
-                    <span className="font-medium">
-                      {source.file_name}
-                    </span>
-                    {source.page_number != null && (
-                      <span> · Seite {source.page_number}</span>
-                    )}
-                    {source.document_date && (
-                      <span> · {source.document_date}</span>
+                    {source.source_unavailable ? (
+                      <UnavailableSourceNote
+                        fileName={source.file_name}
+                        reason={source.unavailable_reason}
+                      />
+                    ) : (
+                      <>
+                        <span className="font-medium">
+                          {source.file_name}
+                        </span>
+                        {source.page_number != null && (
+                          <span> · Seite {source.page_number}</span>
+                        )}
+                        {source.document_date && (
+                          <span> · {source.document_date}</span>
+                        )}
+                      </>
                     )}
                   </li>
                 ))}

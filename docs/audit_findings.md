@@ -672,6 +672,8 @@ Pfade beziehen sich auf `backend/app/`, sofern nicht anders angegeben. Die Zeile
 
 ## 3.9
 
+**Status: fixed in code (option A: stale references marked, not kept)** (not yet committed)
+
 - **Priorität:** 3.9: 3–4 (P2)
 - **Datei:** `services/document_indexing.py`
 - **Funktion:** `index_document`
@@ -1241,5 +1243,7 @@ Limit  (cost=183.47..198.87 rows=12 width=16)
 | Q3-11 | echt, lokale DB | Gegenprobe: gleiche signierte E-Mail bei Schema nur aus scripts/migrate.py (create_all, ohne SQL-Constraint) | Status Partial, Chunks gespeichert | Status=Partial, Chunks=2, processing_error='Anhang smime.p7s: Signaturdatei wird nicht als Text indexiert.' | info |
 
 ## Monitoring (A5 Lösungsvorschläge)
+
+**Status: backend in code; interface open** (commit 97e1a4e)
 
 - **Monitoring:** Laufzeitmetriken je Phase, Partial-/Failed-Quoten, hängende Jobs.

@@ -185,6 +185,8 @@ export type AISuggestion = {
   suggested_risk: RiskLevel | null;
   suggested_risk_reason: string | null;
   relevant_chunk_ids: number[];
+  /** Stored chunk ids that no longer exist (audit 3.9); not in relevant_chunk_ids. */
+  unavailable_chunk_ids?: number[];
   relevant_document_ids: number[];
   status: string;
   created_at: string;
@@ -214,7 +216,13 @@ export type ManagementFactSource = {
   document_date: string | null;
   sender: string | null;
   email_section: string | null;
+  /** The cited chunk no longer exists (document re-processed or deleted, audit 3.9). */
+  source_unavailable?: boolean;
+  unavailable_reason?: UnavailableReason | null;
 };
+
+/** Why a stored source is no longer available (audit 3.9). */
+export type UnavailableReason = "reprocessed" | "document_deleted";
 
 export type CaseAISummary = {
   id: number;
@@ -236,6 +244,8 @@ export type CaseAISummary = {
   status_reason: string | null;
   relevant_document_ids: number[];
   relevant_chunk_ids: number[];
+  /** Stored chunk ids that no longer exist (audit 3.9); not in relevant_chunk_ids. */
+  unavailable_chunk_ids?: number[];
   status: string;
   created_at: string;
   reviewed_at: string | null;

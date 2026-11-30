@@ -16,6 +16,7 @@ from app.services.ai_audit import (
 from app.services.openai_client import analysis_model
 from app.services.case_work_status import build_case_work_status
 from app.services.case_intelligence import build_case_intelligence
+from app.services.chunk_references import mark_assistant_sources, mark_chat_responses
 from app.services.case_qa import (
     CASE_ASSISTANT_PROMPT_VERSION,
     answer_case_question,
@@ -70,9 +71,12 @@ def get_case_intelligence(
     if case is None:
         raise HTTPException(status_code=404, detail="Fall nicht gefunden")
     try:
-        return build_case_intelligence(db=db, user=current_user, case=case, force_refresh=refresh)
+        response = build_case_intelligence(db=db, user=current_user, case=case, force_refresh=refresh)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Die Fall-Intelligence konnte nicht erstellt werden: {exc}") from exc
+    # A stored snapshot can cite chunks of a document re-processed since (audit 3.9).
+    response.sources = mark_assistant_sources(db, response.sources)
+    return response
 
 
 @router.post(
@@ -187,7 +191,10 @@ def get_chat_history(case_id: int, db: Session = Depends(get_db), current_user: 
     rows = (db.query(models.AssistantChatMessage)
             .filter_by(case_id=case_id, user_id=current_user.id)
             .order_by(models.AssistantChatMessage.id.asc()).limit(200).all())
-    return [schemas.ChatMessagePublic(id=r.id, role=r.role, content=r.content, response=r.response_json) for r in rows]
+    # Stored answers can cite chunks of a document re-processed since (audit 3.9).
+    responses = mark_chat_responses(db, [r.response_json for r in rows])
+    return [schemas.ChatMessagePublic(id=r.id, role=r.role, content=r.content, response=response)
+            for r, response in zip(rows, responses)]
 
 
 @router.delete("/cases/{case_id}/assistant/chat", status_code=204)

@@ -781,6 +781,10 @@ class AssistantSource(BaseModel):
     # Source document is Partial: only its readable content was available.
     document_incomplete: bool = False
     document_warning: str | None = None
+    # The cited chunk no longer exists (document re-processed or deleted,
+    # audit 3.9). Set on read by services/chunk_references.py.
+    source_unavailable: bool = False
+    unavailable_reason: Literal["reprocessed", "document_deleted"] | None = None
 
 
 class AssistantCaseIssue(BaseModel):
@@ -962,6 +966,9 @@ class ManagementFactSource(BaseModel):
     document_date: str | None = None
     sender: str | None = None
     email_section: str | None = None
+    # See AssistantSource (audit 3.9).
+    source_unavailable: bool = False
+    unavailable_reason: Literal["reprocessed", "document_deleted"] | None = None
 
 
 class ManagementSummaryAnalysis(BaseModel):
@@ -1038,6 +1045,8 @@ class AISuggestionResponse(BaseModel):
     suggested_risk: str | None = None
     suggested_risk_reason: str | None = None
     relevant_chunk_ids: list[int] = Field(default_factory=list)
+    # Stored chunk ids that no longer exist (audit 3.9); not in relevant_chunk_ids.
+    unavailable_chunk_ids: list[int] = Field(default_factory=list)
     relevant_document_ids: list[int] = Field(default_factory=list)
     status: str
     created_at: datetime
@@ -1077,6 +1086,8 @@ class CaseAISummaryResponse(BaseModel):
     status_reason: str | None = None
     relevant_document_ids: list[int] = Field(default_factory=list)
     relevant_chunk_ids: list[int] = Field(default_factory=list)
+    # Stored chunk ids that no longer exist (audit 3.9); not in relevant_chunk_ids.
+    unavailable_chunk_ids: list[int] = Field(default_factory=list)
     status: str
     created_at: datetime
     reviewed_at: datetime | None = None

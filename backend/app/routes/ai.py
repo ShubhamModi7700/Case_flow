@@ -14,6 +14,12 @@ from app.services.case_access import require_case_edit, require_case_view
 from app.models import utc_now
 from app.services.ai_analysis import analyze_document_context
 from app.services.case_embeddings import refresh_case_embedding
+from app.services.chunk_references import (
+    suggestion_response,
+    suggestion_responses,
+    summary_response,
+    summary_responses,
+)
 from app.services.embeddings import create_query_embedding
 from app.services.management_summary import generate_management_summary
 from app.services.openai_client import analysis_model
@@ -561,7 +567,7 @@ def analyze_document(
     db.add(suggestion)
     db.commit()
     db.refresh(suggestion)
-    return suggestion
+    return suggestion_response(db, suggestion)
 
 
 @router.get(
@@ -575,14 +581,15 @@ def list_case_suggestions(
 ):
     require_case_view(db, current_user, case_id)
     _case(case_id, db)
-    return (
+    return suggestion_responses(
+        db,
         db.query(models.AIDocumentSuggestion)
         .filter(
             (models.AIDocumentSuggestion.current_case_id == case_id)
             | (models.AIDocumentSuggestion.suggested_case_id == case_id)
         )
         .order_by(models.AIDocumentSuggestion.created_at.desc())
-        .all()
+        .all(),
     )
 
 
@@ -1142,12 +1149,13 @@ def create_management_summary(
     case = _case(case_id, db)
 
     try:
-        return _create_management_summary_record(
+        summary = _create_management_summary_record(
             case=case,
             db=db,
             user=current_user,
             generated_by=current_user.id,
         )
+        return summary_response(db, summary)
     except HTTPException:
         db.rollback()
         raise
@@ -1179,11 +1187,12 @@ def list_management_summaries(
     current_user: models.User = Depends(get_current_user),):
     require_case_view(db, current_user, case_id)
     _case(case_id, db)
-    return (
+    return summary_responses(
+        db,
         db.query(models.CaseAISummary)
         .filter(models.CaseAISummary.case_id == case_id)
         .order_by(models.CaseAISummary.created_at.desc())
-        .all()
+        .all(),
     )
 
 
@@ -1198,14 +1207,15 @@ def latest_approved_management_summary(
     require_case_view(db, current_user, case_id)
     """Return the latest confirmed management summary for Overview screens."""
     _case(case_id, db)
-    return (
+    return summary_response(
+        db,
         db.query(models.CaseAISummary)
         .filter(
             models.CaseAISummary.case_id == case_id,
             models.CaseAISummary.status.in_(["Approved", "EditedAndApproved"]),
         )
         .order_by(models.CaseAISummary.reviewed_at.desc(), models.CaseAISummary.created_at.desc())
-        .first()
+        .first(),
     )
 
 
@@ -1390,7 +1400,7 @@ def approve_management_summary(
             extra={"case_id": case.id, "summary_id": summary.id},
         )
 
-    return summary
+    return summary_response(db, summary)
 
 
 @router.post("/case-ai-summaries/{summary_id}/reject")

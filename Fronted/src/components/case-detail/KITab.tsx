@@ -23,6 +23,7 @@ import type {
 } from "../../types";
 import { cleanAIText } from "../../utils/aiText";
 import { AnalysisCoverageNote } from "./analysisCoverage";
+import { UnavailableSourceNote, unavailableSourceText } from "../sources/UnavailableSource";
 
 type KITabProps = {
   caseItem: CaseItem;
@@ -601,6 +602,11 @@ export default function KITab({
                         className="mt-2 w-full resize-y rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-700 disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:p-0"
                       />
                       {(visibleSummary?.document_fact_sources || []).filter((source) => source.fact_index === index).map((source) => (
+                        source.source_unavailable ? (
+                          <p key={`${source.fact_index}-${source.chunk_id}`} className="mt-2 text-xs leading-5">
+                            <UnavailableSourceNote fileName={source.file_name} reason={source.unavailable_reason} />
+                          </p>
+                        ) : (
                         <p key={`${source.fact_index}-${source.chunk_id}`} className="mt-2 text-xs leading-5 text-slate-500">
                           <span className="font-semibold text-slate-600">Quelle:</span> {source.file_name}
                           {source.document_date ? ` · ${source.document_date}` : ""}
@@ -608,6 +614,7 @@ export default function KITab({
                           {source.page_number != null ? ` · Seite ${source.page_number}` : ""}
                           {source.email_section ? ` · ${source.email_section}` : ""}
                         </p>
+                        )
                       ))}
                     </div>
                   )) : (
@@ -871,6 +878,11 @@ export default function KITab({
             <div className="rounded-xl border border-amber-200 bg-white p-4 text-sm text-slate-700">
               <p className="font-semibold text-slate-900">RAG-Quellen</p>
               <p className="mt-1">{pendingSuggestion.relevant_document_ids.length} relevante Dokument(e) · {pendingSuggestion.relevant_chunk_ids.length} Textabschnitt(e)</p>
+              {(pendingSuggestion.unavailable_chunk_ids?.length ?? 0) > 0 && (
+                <p className="mt-1 text-xs leading-5 text-amber-800">
+                  {`${unavailableSourceText()}: ${pendingSuggestion.unavailable_chunk_ids!.length} Textabschnitt(e)`}
+                </p>
+              )}
               {pendingSuggestion.relevant_document_ids.length > 0 && (
                 <p className="mt-2 text-xs leading-5 text-slate-500">
                   {pendingSuggestion.relevant_document_ids.map((id) => documentsById.get(id)?.file_name || `Dokument ${id}`).join(" · ")}

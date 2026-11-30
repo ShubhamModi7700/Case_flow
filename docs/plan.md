@@ -32,6 +32,27 @@ One further P2 finding followed on `fix/audit-p2`:
 
 - 1.8a (04249d9): the document analysis records which chunks it used (fixed chunks, extra chunks from the vector search, pages), and the KI-Prüfung card shows this coverage, with a warning when not the whole document was analysed. 1.8b (map-reduce over all chunks, P3) stays open.
 
+The audit's monitoring proposal followed on `fix/audit-p2`:
+
+- Monitoring (97e1a4e): backend in code (phase log lines, `GET /monitoring/document-processing`); interface open. Details in "Monitoring of document processing".
+
+One P2 finding on stored source references followed (not yet committed):
+
+- 3.9, option A: re-indexing a document still gives its chunks new ids, and stored references to the old ids are kept. They are no longer shown as valid sources. Wherever such a reference is shown, it reads "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet (Dateiname)", without page or date; if the document was deleted, "… – Dokument wurde gelöscht". Re-indexing and the schema are unchanged. Whether to keep chunk ids (option B) or old chunk versions (option C) is in the decision list.
+
+| Stored chunk ids | Shown | Handling |
+| --- | --- | --- |
+| `ai_document_suggestions.relevant_chunk_ids` | KI-Prüfung, card "RAG-Quellen" | API returns only existing ids in `relevant_chunk_ids`, missing ones in `unavailable_chunk_ids`; the card counts only existing sections and adds the note with the number of missing ones (no file name: these ids carry no document) |
+| `case_ai_summaries.document_fact_sources` | KI-Prüfung facts, Fallübersicht "Belege zum Fallkontext", Was ist zu tun? facts | Each missing source is marked (`source_unavailable`, `unavailable_reason`) without page, date, sender and section; note with file name; no "Dokument öffnen" |
+| `case_ai_summaries.relevant_chunk_ids` | not shown | Split as for suggestions |
+| `case_intelligence_snapshots.sources_json` | KI-Assistent: Quellen, Belege, [S1] markers | Marked as above |
+| `assistant_chat_messages.response_json.sources` | Chat history | Marked as above |
+| `ai_document_suggestions.raw_response`, `ai_queries.output_json`, `ai_query_sources.chunk_id` | not returned by the API | Unchanged (audit records) |
+
+- **Check in the API response, not in the frontend.** Only the database knows which chunks exist; the frontend has no chunk lookup and would need a new endpoint and extra requests. One check (`services/chunk_references.py`) covers every screen and any later client, and a missing source leaves the API without page or date, so no client can show it as valid. The check runs on read and writes nothing back: the stored rows stay as they are, which keeps options B and C open. It costs two queries per response, whatever the number of entries. A reference counts as valid only if its chunk exists and, where the reference names a document, belongs to that document.
+- Fresh answers from the assistant (question, chat message) are not checked; they are built from the chunks that exist at that moment.
+- Tests: `tests/test_chunk_references_after_reindex.py` (9; indexes and re-indexes with the real `index_document` on SQLite; 7 fail on the old code, the other 2 check that reading changes no stored row and that the query count does not grow), `tests/UnavailableSources.test.tsx` (5, all fail on the old code). Backend 548 → 557 passing, frontend 152 → 157, type check clean.
+
 Every fix has a regression test that fails on the old code. Backend tests went from 194 to 355, frontend tests from 20 to 26.
 
 Four things were done that the audit did not list:
@@ -430,4 +451,5 @@ Needed during phase 1:
 
 * [ ] Whether a failed automatic case suggestion should be shown to the user in the routing history. Today it leaves no trace outside the server log.
 * [ ] Whether notes about skipped logos and signature files should be visible in the Dokumente tab.
+* [ ] 3.9 option B (keep chunk ids for unchanged text) or C (keep old chunk versions) later? Today (option A) a source cited before a document was processed again is shown as "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet"; the cited passage itself can no longer be shown.
 * [ ] Should text removed by tracked changes be viewable as a separately labelled section? Today a DOCX's tracked deletions are left out of the text; their number is kept in the metadata (`tracked_deletion_count`) and as a processing note ("Dokument enthält n nachverfolgte Löschungen; der gelöschte Text wurde nicht übernommen.").
