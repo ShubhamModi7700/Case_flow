@@ -117,7 +117,7 @@ export function riskItems(
 
   for (const gap of cleanTexts(intelligence.information_gaps)) {
     if (isAnalysisNote(gap)) continue;
-    items.push({ kind: "missing_evidence", basis: "open_question", title: gap, description: [], sources: [] });
+    items.push({ kind: "missing_evidence", basis: "ai_assessment", title: gap, description: [], sources: [] });
   }
 
   for (const issue of cleanTexts(intelligence.unresolved_issues)) {

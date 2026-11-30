@@ -1,25 +1,23 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../../api";
 import type {
-  AISuggestion,
-  CaseAISummary,
   CaseItem,
   DocumentItem,
   TaskItem,
   TimelineEvent,
 } from "../../types";
-import type { DashboardTodayData } from "../../types/dashboard";
-import {
-  getCaseAISuggestions,
-  getLatestApprovedManagementSummary,
-} from "../../services/ai";
 import { cleanAIText } from "../../utils/aiText";
 import { formatApiDate } from "../../utils/apiDate";
+import {
+  cleanApprovedDisplayText,
+  pickApprovedRecommendation,
+  useApprovedContent,
+} from "./approvedRecommendation";
 import { RiskBadge, StatusBadge } from "./Badges";
 import { caseTabUrl } from "./caseTabs";
 import { type DateKind, nextDateEntry } from "./nextDate";
+import { useServerToday } from "./useServerToday";
 import { UnavailableSourceNote } from "../sources/UnavailableSource";
 
 // Fallübersicht (UX simulation V5.2, p. 4).
@@ -45,13 +43,6 @@ interface Development {
   date: string | null;
   headline: string;
   detail: string;
-}
-function cleanApprovedDisplayText(
-  value: string | null | undefined,
-): string {
-  return cleanAIText(value)
-    .replace(/^(?:Als\s+)?KI[- ]Vorschlag\s*:\s*/i, "")
-    .trim();
 }
 function compact(
   value: string | null | undefined,
@@ -263,67 +254,16 @@ export default function OverviewTab({
   documents,
   timeline,
 }: OverviewTabProps) {
-  const [approvedSummary, setApprovedSummary] =
-    useState<CaseAISummary | null>(null);
-  const [latestApprovedSuggestion, setLatestApprovedSuggestion] =
-    useState<AISuggestion | null>(null);
   const [expandedDetail, setExpandedDetail] =
     useState<ExpandedDetail>(null);
   // Server date (Europe/Berlin). Null until known or if the request fails;
   // then nothing is marked overdue.
-  const [today, setToday] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    api
-      .get<DashboardTodayData>("/dashboard/today", {
-        params: { limit: 1 },
-      })
-      .then((response) => {
-        if (active) setToday(response.data.today);
-      })
-      .catch((requestError: unknown) => {
-        console.error(
-          "Serverdatum konnte nicht geladen werden:",
-          requestError,
-        );
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([
-      getLatestApprovedManagementSummary(caseItem.id),
-      getCaseAISuggestions(caseItem.id),
-    ])
-      .then(([summary, suggestions]) => {
-        if (cancelled) return;
-        setApprovedSummary(summary);
-        const latestSuggestion =
-          suggestions
-            .filter((item) =>
-              ["Approved", "EditedAndApproved"].includes(
-                item.status,
-              ),
-            )
-            .sort(
-              (a, b) =>
-                new Date(b.created_at).getTime() -
-                new Date(a.created_at).getTime(),
-            )[0] ?? null;
-        setLatestApprovedSuggestion(latestSuggestion);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setApprovedSummary(null);
-          setLatestApprovedSuggestion(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [caseItem.id, caseItem.updated_at]);
+  const today = useServerToday();
+  // Approved content only; a load failure leaves both empty.
+  const {
+    summary: approvedSummary,
+    suggestion: latestApprovedSuggestion,
+  } = useApprovedContent(caseItem.id, caseItem.updated_at);
 
   const completed = caseItem.status === "Completed";
   const isPast = (date: string | null | undefined): boolean =>
@@ -361,29 +301,16 @@ export default function OverviewTab({
 
   // Recommendation: approved AI content first, then the action stored on
   // the case. Pending or rejected suggestions are never read here.
-  const approvedAction = cleanApprovedDisplayText(
-    approvedSummary?.next_required_action ||
-      latestApprovedSuggestion?.suggested_next_action,
+  const {
+    action: approvedAction,
+    reason: actionReason,
+    sources: contextSources,
+  } = pickApprovedRecommendation(
+    approvedSummary,
+    latestApprovedSuggestion,
   );
   const caseAction = cleanApprovedDisplayText(caseItem.next_action);
   const nextAction = approvedAction || caseAction;
-  const actionFromApprovedSummary = Boolean(
-    approvedSummary?.next_required_action,
-  );
-  const actionReason = actionFromApprovedSummary
-    ? cleanApprovedDisplayText(
-        approvedSummary?.action_justification,
-      )
-    : "";
-  const contextSources = actionFromApprovedSummary
-    ? [
-        ...new Map(
-          (approvedSummary?.document_fact_sources ?? []).map(
-            (source) => [source.chunk_id, source],
-          ),
-        ).values(),
-      ]
-    : [];
 
   // Only the confirmed reason is the case's risk reason. An unconfirmed
   // suggestion is shown only when no reason is confirmed, and marked.

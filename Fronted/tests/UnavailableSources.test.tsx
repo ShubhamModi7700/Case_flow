@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { api } from "../src/api";
 import KITab from "../src/components/case-detail/KITab";
 import OverviewTab from "../src/components/case-detail/OverviewTab";
-import RecommendedActionTab from "../src/components/case-detail/RecommendedActionTab";
+import TodoTab from "../src/components/case-detail/TodoTab";
 import CaseAssistant from "../src/components/case-detail/assistant/CaseAssistant";
 import type { AssistantSource, CaseAssistantResponse, ChatMessage } from "../src/services/ai";
 import type { AISuggestion, CaseAISummary, CaseItem, DocumentItem, ManagementFactSource } from "../src/types";
@@ -133,10 +133,19 @@ describe("Quellen nach erneuter Verarbeitung (Audit 3.9)", () => {
   });
 
   it("Was ist zu tun?: fact sources show the note, no page and no 'Dokument öffnen' for it", async () => {
-    render(<RecommendedActionTab caseId={1} documents={DOCUMENTS} onOpenAI={vi.fn()} />);
+    render(
+      <TodoTab caseId={1} documents={DOCUMENTS} tasks={[]} canEdit={false} onTaskCreated={vi.fn()}
+        onTaskUpdated={vi.fn()} onTaskDeleted={vi.fn()} refreshHistory={vi.fn(async () => {})} onOpenAI={vi.fn()} />,
+    );
 
-    expect(await screen.findByText(NOTE_A)).toBeTruthy();
-    const buttons = screen.getAllByRole("button", { name: "Dokument öffnen" });
+    // QUELLE line of the recommendation: the note, file and page of the other source.
+    const quelle = within(await screen.findByRole("list", { name: "Quellen" }));
+    expect(quelle.getAllByRole("listitem").map((item) => item.textContent)).toEqual([NOTE_A, "rechnung.pdf, S. 3"]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Details zur Empfehlung anzeigen" }));
+    const facts = within(screen.getByRole("region", { name: "Bestätigte Fakten aus den Dokumenten" }));
+    expect(facts.getByText(NOTE_A)).toBeTruthy();
+    const buttons = facts.getAllByRole("button", { name: "Dokument öffnen" });
     expect(buttons).toHaveLength(1);
     expect(buttons[0].parentElement?.textContent).toContain("rechnung.pdf");
     expect(buttons[0].parentElement?.textContent).toContain("Seite 3");

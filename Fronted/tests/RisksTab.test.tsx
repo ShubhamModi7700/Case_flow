@@ -160,13 +160,15 @@ describe("Risiken: items from the stored snapshot", () => {
     expect(card.getByText(AI)).toBeTruthy();
   });
 
-  it("shows an information gap as a missing proof labelled open question, without source", async () => {
+  it("shows an information gap as a missing proof labelled AI assessment, without source", async () => {
     renderTab();
     const card = await riskCard("Unterschriebenes Abnahmeprotokoll fehlt.");
     expect(card.getByText("Fehlender Beleg")).toBeTruthy();
     expect(card.getByText("Ohne Quellenangabe")).toBeTruthy();
-    expect(card.getByText(OPEN)).toBeTruthy();
-    expect(card.getByText(OPEN_LINE)).toBeTruthy();
+    expect(card.getByText(AI)).toBeTruthy();
+    expect(card.getByText(AI_LINE)).toBeTruthy();
+    expect(card.queryByText(OPEN)).toBeNull();
+    expect(card.queryByText(OPEN_LINE)).toBeNull();
   });
 
   it("shows an unresolved issue as an open question", async () => {

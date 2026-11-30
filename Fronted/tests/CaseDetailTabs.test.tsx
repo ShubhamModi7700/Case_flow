@@ -37,12 +37,31 @@ vi.mock("../src/components/case-detail/RisksTab", () => ({
     <div>Risiken-Inhalt {caseId} {canEdit ? "bearbeitbar" : "nur-lesen"}</div>
   ),
 }));
-vi.mock("../src/components/case-detail/RecommendedActionTab", () => ({
-  default: ({ onOpenAI }: { onOpenAI: () => void }) => (
+vi.mock("../src/components/case-detail/TodoTab", () => ({
+  default: ({ caseId, tasks, canEdit, onOpenAI, onTaskCreated, refreshHistory }: {
+    caseId: number;
+    tasks: { id: number; title: string }[];
+    canEdit: boolean;
+    onOpenAI: () => void;
+    onTaskCreated: (task: unknown) => void;
+    refreshHistory: () => Promise<void>;
+  }) => (
     <div>
-      Handlungsempfehlung-Inhalt
+      <p>Was-ist-zu-tun-Inhalt {caseId} {canEdit ? "bearbeitbar" : "nur-lesen"}</p>
+      <ul aria-label="Aufgaben im Tab">
+        {tasks.map((task) => <li key={task.id}>{task.title}</li>)}
+      </ul>
       <button type="button" onClick={onOpenAI}>
         Zu den KI-Vorschlägen
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onTaskCreated({ id: 99, title: "Neue Aufgabe", status: "Open" });
+          void refreshHistory();
+        }}
+      >
+        Aufgabe anlegen
       </button>
     </div>
   ),
@@ -187,14 +206,14 @@ describe("case tab in the URL", () => {
     await screen.findByText("kaufvertrag.pdf");
     await userEvent.click(tabBar().getByRole("button", { name: "Was ist zu tun?" }));
     expect(path()).toBe("/cases/1/was-ist-zu-tun");
-    expect(await screen.findByText("Aufgabenübersicht")).toBeTruthy();
+    expect(await screen.findByText(/Was-ist-zu-tun-Inhalt/)).toBeTruthy();
 
     act(() => window.history.back());
     expect(await screen.findByText("kaufvertrag.pdf")).toBeTruthy();
     expect(path()).toBe("/cases/1/dokumente");
 
     act(() => window.history.forward());
-    expect(await screen.findByText("Aufgabenübersicht")).toBeTruthy();
+    expect(await screen.findByText(/Was-ist-zu-tun-Inhalt/)).toBeTruthy();
     expect(path()).toBe("/cases/1/was-ist-zu-tun");
 
     act(() => window.history.go(-2));
@@ -222,21 +241,43 @@ describe("tab bar", () => {
     expect(tabBar().getByRole("button", { name: "Fallübersicht" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("shows the recommendation above the tasks in Was ist zu tun?", async () => {
+  it("opens Was ist zu tun? at /cases/1/was-ist-zu-tun with the case's tasks and edit right", async () => {
+    responses["/cases/1/tasks"] = [
+      { id: 4, case_id: 1, title: "Mandant anrufen", status: "Open" },
+      { id: 5, case_id: 1, title: "Akte prüfen", status: "Completed" },
+    ];
     open("/cases/1/was-ist-zu-tun");
-    const tasks = await screen.findByText("Aufgabenübersicht");
-    const recommendation = screen.getByText("Handlungsempfehlung-Inhalt");
-    expect(
-      recommendation.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(await screen.findByText("Was-ist-zu-tun-Inhalt 1 bearbeitbar")).toBeTruthy();
+    expect(path()).toBe("/cases/1/was-ist-zu-tun");
+    expect(tabBar().getByRole("button", { name: "Was ist zu tun?" }).getAttribute("aria-current")).toBe("page");
+    const tasks = within(screen.getByRole("list", { name: "Aufgaben im Tab" }));
+    expect(tasks.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Mandant anrufen", "Akte prüfen"]);
+  });
+
+  it("passes the missing edit right to Was ist zu tun?", async () => {
+    responses["/cases/1"] = { ...CASE, user_can_edit: false };
+    open("/cases/1/was-ist-zu-tun");
+    expect(await screen.findByText("Was-ist-zu-tun-Inhalt 1 nur-lesen")).toBeTruthy();
+  });
+
+  it("adds a task created in Was ist zu tun? to the case and reloads the timeline", async () => {
+    open("/cases/1/was-ist-zu-tun");
+    await screen.findByText(/Was-ist-zu-tun-Inhalt/);
+    const timelineCalls = () => vi.mocked(api.get).mock.calls.filter(([url]) => url === "/cases/1/timeline").length;
+    expect(timelineCalls()).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Aufgabe anlegen" }));
+    const tasks = within(screen.getByRole("list", { name: "Aufgaben im Tab" }));
+    expect(tasks.getByText("Neue Aufgabe")).toBeTruthy();
+    await waitFor(() => expect(timelineCalls()).toBe(2));
   });
 });
 
 describe("former URL names", () => {
   it.each([
     ["uebersicht", "/cases/1/falluebersicht", "Übersicht-Inhalt"],
-    ["handlungsempfehlung", "/cases/1/was-ist-zu-tun", "Handlungsempfehlung-Inhalt"],
-    ["aufgaben", "/cases/1/was-ist-zu-tun", "Aufgabenübersicht"],
+    ["handlungsempfehlung", "/cases/1/was-ist-zu-tun", "Was-ist-zu-tun-Inhalt 1 bearbeitbar"],
+    ["aufgaben", "/cases/1/was-ist-zu-tun", "Was-ist-zu-tun-Inhalt 1 bearbeitbar"],
     ["verlauf", "/cases/1/aktivitaeten", "Verlauf-Inhalt"],
     ["ki-vorschlaege", "/cases/1/ki-pruefung", "KI-Vorschläge-Inhalt"],
   ])("/cases/1/%s redirects to %s, replacing the history entry", async (former, target, content) => {
@@ -303,7 +344,7 @@ describe("case header", () => {
 
   it("opens the activity log from Verlauf anzeigen and closes back to the tab", async () => {
     open("/cases/1/was-ist-zu-tun");
-    await screen.findByText("Aufgabenübersicht");
+    await screen.findByText(/Was-ist-zu-tun-Inhalt/);
     await userEvent.click(screen.getByRole("link", { name: "Verlauf anzeigen" }));
     expect(path()).toBe("/cases/1/aktivitaeten");
     expect(await screen.findByText("Verlauf-Inhalt")).toBeTruthy();

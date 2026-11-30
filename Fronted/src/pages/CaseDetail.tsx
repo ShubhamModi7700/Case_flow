@@ -16,12 +16,11 @@ import DocumentsTab from "../components/case-detail/DocumentsTab";
 import EditCaseModal from "../components/case-detail/EditCaseModal";
 import KITab from "../components/case-detail/KITab";
 import OverviewTab from "../components/case-detail/OverviewTab";
-import RecommendedActionTab from "../components/case-detail/RecommendedActionTab";
 import RisksTab from "../components/case-detail/RisksTab";
 import SachverhaltTab from "../components/case-detail/SachverhaltTab";
 import TabButton from "../components/case-detail/TabButton";
-import TasksTab from "../components/case-detail/TasksTab";
 import TimelineTab from "../components/case-detail/TimelineTab";
+import TodoTab from "../components/case-detail/TodoTab";
 import {
   CASE_TAB_BAR,
   caseTabUrl,
@@ -485,23 +484,17 @@ export default function CaseDetail() {
         )}
 
         {activeTab === "todo" && (
-          <div className="space-y-8">
-            <RecommendedActionTab
-              caseId={caseItem.id}
-              documents={documents}
-              onOpenAI={() => openTab("review")}
-            />
-
-            <TasksTab
-              caseId={caseItem.id}
-              tasks={tasks}
-              onTaskCreated={handleTaskCreated}
-              onTaskUpdated={handleTaskUpdated}
-              onTaskDeleted={handleTaskDeleted}
-              refreshHistory={loadTimeline}
-              canEdit={canEdit}
-            />
-          </div>
+          <TodoTab
+            caseId={caseItem.id}
+            documents={documents}
+            tasks={tasks}
+            canEdit={canEdit}
+            onTaskCreated={handleTaskCreated}
+            onTaskUpdated={handleTaskUpdated}
+            onTaskDeleted={handleTaskDeleted}
+            refreshHistory={loadTimeline}
+            onOpenAI={() => openTab("review")}
+          />
         )}
 
         {activeTab === "risks" && <RisksTab caseId={caseItem.id} canEdit={canEdit} />}

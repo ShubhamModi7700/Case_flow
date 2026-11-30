@@ -74,8 +74,11 @@ export default function TaskForm({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <h2 className="text-lg font-semibold text-slate-950">Aufgabe hinzufügen</h2>
+    <section
+      aria-label="Neue Aufgabe"
+      className="rounded-card border border-line bg-surface p-6"
+    >
+      <h3 className="text-lg font-semibold text-ink">Aufgabe hinzufügen</h3>
 
       {error && (
         <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -130,7 +133,7 @@ export default function TaskForm({
           />
         </Field>
 
-        <Field label="Priority">
+        <Field label="Priorität">
           <select
             value={priority}
             onChange={(event) =>
@@ -149,7 +152,7 @@ export default function TaskForm({
           disabled={submitting}
           className="w-full rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {submitting ? "Adding task..." : "Aufgabe hinzufügen"}
+          {submitting ? "Aufgabe wird hinzugefügt …" : "Aufgabe hinzufügen"}
         </button>
       </form>
     </section>
