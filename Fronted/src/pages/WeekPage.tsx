@@ -113,7 +113,7 @@ export default function WeekPage() {
 
   if (!data) {
     return (
-      <div role="status" className="p-8 text-muted xl:pl-page-gutter">
+      <div role="status" className="p-8 text-muted xl:px-page-gutter">
         Diese Woche wird geladen …
       </div>
     );
@@ -123,7 +123,7 @@ export default function WeekPage() {
   const groups = normaliseWeekGroups(data.groups);
 
   return (
-    <div className="max-w-[1260px] p-8 text-ink-soft xl:pl-page-gutter">
+    <div className="p-8 text-ink-soft xl:px-page-gutter">
       <header>
         <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
           Diese Woche / Stand: {formatApiDate(data.today)}

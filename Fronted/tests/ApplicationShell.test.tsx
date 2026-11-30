@@ -246,7 +246,22 @@ describe("page layout next to the sidebar", () => {
   it.each(SHELL_PAGES)("%s sits to the left next to the sidebar, not centred", (file) => {
     const source = read(`pages/${file}`);
     expect(source).not.toMatch(/\bmx-auto\b/);
-    expect(source).toContain("xl:pl-page-gutter");
+  });
+
+  // Pages fill the width up to the right edge, with the same 29 px gutter on
+  // the right as next to the sidebar (from 1280 px). Small controls may keep
+  // their own limits (max-w-md, max-w-56 …); a page-width limit may not.
+  it.each(SHELL_PAGES)("%s fills the width with the 29 px gutter on both sides", (file) => {
+    const source = read(`pages/${file}`);
+    expect(source).not.toMatch(/\bmax-w-(?:\[\d+px\]|[3-7]xl)\b/);
+    expect(source).toContain("xl:px-page-gutter");
+    expect(source).not.toContain("xl:pl-page-gutter");
+  });
+
+  it("gives the shared load-error state the same gutter on both sides", () => {
+    const source = read("components/ranking/rankingDisplay.tsx");
+    expect(source).toContain("xl:px-page-gutter");
+    expect(source).not.toContain("xl:pl-page-gutter");
   });
 
   it("leaves the frame unchanged: sidebar and main side by side, main without its own padding", () => {

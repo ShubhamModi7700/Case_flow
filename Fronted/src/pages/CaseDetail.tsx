@@ -299,7 +299,7 @@ export default function CaseDetail() {
 
   if (loading) {
     return (
-      <div className="p-8 text-slate-500 xl:pl-page-gutter">
+      <div className="p-8 text-slate-500 xl:px-page-gutter">
         Falldetails werden geladen...
       </div>
     );
@@ -307,7 +307,7 @@ export default function CaseDetail() {
 
   if (error) {
     return (
-      <div className="p-8 xl:pl-page-gutter">
+      <div className="p-8 xl:px-page-gutter">
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
           {error}
         </div>
@@ -324,7 +324,7 @@ export default function CaseDetail() {
 
   if (!caseItem) {
     return (
-      <div className="p-8 xl:pl-page-gutter">
+      <div className="p-8 xl:px-page-gutter">
         <p>Fall wurde nicht gefunden.</p>
 
         <Link
@@ -338,7 +338,7 @@ export default function CaseDetail() {
   }
 
   return (
-    <div className="max-w-7xl p-8 xl:pl-page-gutter">
+    <div className="p-8 xl:px-page-gutter">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <nav aria-label="Brotkrumenpfad">

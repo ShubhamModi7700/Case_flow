@@ -89,7 +89,7 @@ type LoadErrorProps = { message: string; onRetry: () => void };
 
 export function LoadError({ message, onRetry }: LoadErrorProps) {
   return (
-    <div className="p-8 xl:pl-page-gutter">
+    <div className="p-8 xl:px-page-gutter">
       <div
         role="alert"
         className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-danger/30 bg-danger-soft p-5 text-danger"

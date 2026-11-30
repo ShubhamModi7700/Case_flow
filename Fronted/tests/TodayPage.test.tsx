@@ -216,25 +216,37 @@ describe("Heute wichtig", () => {
     expect(within(third).getByText("Kein Termin hinterlegt")).toBeTruthy();
   });
 
-  it("shows the classification and its reasons on the card", async () => {
+  it("puts the reasons into the title attribute of the date line instead of showing them", async () => {
     mockToday(response(simulation));
     open();
 
-    const [first, second] = await rows();
-    expect(within(first).getByText("Hoch: Frist morgen")).toBeTruthy();
+    const [first, second, third] = await rows();
+    const firstLine = within(first).getByText("Frist morgen · 19.11.2026");
+    expect(firstLine.getAttribute("title")).toBe("Hoch: Frist morgen");
+    expect(within(second).getByText("Kein Termin hinterlegt").getAttribute("title"))
+      .toBe("Mittel: Neuer Eingang (1 Dokument)");
+    // Without reasons, the title repeats the (possibly cut) line.
+    expect(within(third).getByText("Wiedervorlage · 24.11.2026").getAttribute("title"))
+      .toBe("Wiedervorlage · 24.11.2026");
+
+    // The middle column shows one line only; the reasons are hidden text for screen readers.
+    const middle = firstLine.parentElement!;
+    const visible = Array.from(middle.children).filter((child) => !child.classList.contains("sr-only"));
+    expect(visible).toEqual([firstLine]);
+    const hidden = within(first).getByText("Hoch: Frist morgen");
+    expect(hidden.className).toBe("sr-only");
     expect(within(first).getByText("Einstufung Hoch:")).toBeTruthy();
-    expect(within(second).getByText("Mittel: Neuer Eingang (1 Dokument)")).toBeTruthy();
   });
 
-  it("shows the case number above the title on each card", async () => {
+  it("does not show the case number on the cards", async () => {
     mockToday(response(simulation));
     open();
 
-    const [first, second] = await rows();
-    expect(within(first).getByText("CF-0001")).toBeTruthy();
-    expect(within(second).getByText("CF-0002")).toBeTruthy();
-    // The number is not part of the title heading.
-    expect(rowTitles([first])).toEqual(["Nordwerk · Kaufpreisforderung"]);
+    const cards = await rows();
+    for (const card of cards) {
+      expect(card.textContent).not.toMatch(/CF-\d{4}/);
+    }
+    expect(rowTitles(cards)[0]).toBe("Nordwerk · Kaufpreisforderung");
   });
 
   it("colours the dot like the Alle Vorgänge badge (Hoch red, Mittel amber, Im Blick blue, Geplant grey)", async () => {
@@ -326,7 +338,7 @@ describe("long texts from real data", () => {
   ).join("\n");
   const LONG_COMPANY = "Nordwerk Maschinen- und Anlagenbau Gesellschaft mit beschränkter Haftung & Co. KG";
 
-  it("clamps title and next step to two lines and keeps the full text in a title attribute", async () => {
+  it("cuts title and next step to one line and keeps the full text in a title attribute", async () => {
     mockToday(response([
       item(1, LONG_COMPANY, "Kaufpreisforderung aus Liefervertrag", "Hoch", "2026-11-19", "deadline", {
         next_step: LONG_STEP,
@@ -339,11 +351,13 @@ describe("long texts from real data", () => {
     const heading = within(row).getByRole("heading", { level: 3 });
     expect(heading.textContent).toBe(`Einstufung Hoch: ${fullTitle}`);
     expect(heading.getAttribute("title")).toBe(fullTitle);
-    expect(heading.className).toContain("line-clamp-2");
+    expect(heading.className).toContain("truncate");
+    expect(heading.className).not.toContain("line-clamp");
 
     const step = within(row).getByText((_, element) => element?.textContent === LONG_STEP && element.tagName === "P");
     expect(step.getAttribute("title")).toBe(LONG_STEP);
-    expect(step.className).toContain("line-clamp-2");
+    expect(step.className).toContain("truncate");
+    expect(step.className).not.toContain("line-clamp");
   });
 
   it("shows the placeholder step in full in its title attribute when no step is set", async () => {
@@ -354,120 +368,60 @@ describe("long texts from real data", () => {
     expect(step.getAttribute("title")).toBe("Nächste Maßnahme festlegen");
   });
 
-  it("cuts the reasons line to one line with the full text in a title attribute", async () => {
+  it("cuts the date line to one line and keeps all reasons in its title attribute", async () => {
     const reasons = ["Frist morgen", "Neuer Eingang (3 Dokumente)", "Aufgabe überfällig", "Hohes Risiko bestätigt"];
     mockToday(response([
       item(1, "Nordwerk", "A", "Hoch", "2026-11-19", "deadline", { classification_reasons: reasons }),
     ]));
     open();
 
-    const line = within((await rows())[0]).getByText(`Hoch: ${reasons.join(" · ")}`);
+    const line = within((await rows())[0]).getByText("Frist morgen · 19.11.2026");
     expect(line.getAttribute("title")).toBe(`Hoch: ${reasons.join(" · ")}`);
     expect(line.className).toContain("truncate");
   });
 });
 
-describe("'Mehr anzeigen' under the next step", () => {
+describe("no 'Mehr anzeigen' on the cards", () => {
   const LONG_STEP = "LANG: Schriftsatz prüfen, Fristen abgleichen, Mandanten informieren und Akte ergänzen.";
-  let cutOff = (element: Element) => element.textContent?.startsWith("LANG") ?? false;
 
-  // jsdom does no layout, so the step's heights are stubbed: a text counts as
-  // cut off while it is clamped and `cutOff` says it overflows.
+  // jsdom does no layout: stub the heights so that the long step overflows
+  // its box, as it would in the browser.
   beforeEach(() => {
-    cutOff = (element) => element.textContent?.startsWith("LANG") ?? false;
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => 48);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => 24);
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
-      return this.classList.contains("line-clamp-2") && cutOff(this) ? 120 : 48;
+      return this.textContent?.startsWith("LANG") ? 120 : 24;
     });
   });
 
-  function stepOf(row: HTMLElement, text: string) {
-    return within(row).getByText((_, element) => element?.tagName === "P" && element.textContent === text);
-  }
-
-  it("is not shown when the step fits in two lines", async () => {
-    mockToday(response(simulation));
-    open();
-
-    await rows();
-    expect(screen.queryByRole("button", { name: /anzeigen$/ })).toBeNull();
-  });
-
-  it("is shown only on the card whose step is cut off", async () => {
+  it("shows no button on a card, even when the step is cut off", async () => {
     mockToday(response([
-      item(1, "Nordwerk", "A", "Hoch", "2026-11-19", "deadline", { next_step: "Kurz" }),
-      item(2, "Südwerk", "B", "Mittel", null, null, { next_step: LONG_STEP }),
+      item(1, "Nordwerk", "A", "Hoch", "2026-11-19", "deadline", { next_step: LONG_STEP }),
+      item(2, "Südwerk", "B", "Mittel", null, null, { next_step: "Kurz" }),
     ]));
     open();
 
-    const [first, second] = await rows();
-    expect(within(first).queryByRole("button")).toBeNull();
-    const button = within(second).getByRole("button", { name: "Mehr anzeigen" });
-    expect(button.getAttribute("aria-controls")).toBe(stepOf(second, LONG_STEP).id);
-  });
-
-  it("toggles between the clamped and the full step", async () => {
-    mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: LONG_STEP })]));
-    open();
-
-    const [row] = await rows();
-    const step = stepOf(row, LONG_STEP);
-    const button = within(row).getByRole("button", { name: "Mehr anzeigen" });
-    expect(step.className).toContain("line-clamp-2");
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-
-    await userEvent.click(button);
-    expect(step.className).not.toContain("line-clamp-2");
-    expect(button.textContent).toBe("Weniger anzeigen");
-    expect(button.getAttribute("aria-expanded")).toBe("true");
-    expect(step.getAttribute("title")).toBe(LONG_STEP);
-
-    await userEvent.click(button);
-    expect(step.className).toContain("line-clamp-2");
-    expect(button.textContent).toBe("Mehr anzeigen");
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("does not open the case", async () => {
-    mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: LONG_STEP })]));
-    renderWithCaseRoute();
-
-    const [row] = await rows();
-    const button = within(row).getByRole("button", { name: "Mehr anzeigen" });
-    expect(button.closest("a")).toBeNull();
-    await userEvent.click(button);
-
-    expect(screen.queryByText(/^Fallseite/)).toBeNull();
-    expect(within(row).getByRole("button", { name: "Weniger anzeigen" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2, name: "Heute wichtig" })).toBeTruthy();
-  });
-
-  it("appears when the card becomes narrower and the step no longer fits", async () => {
-    cutOff = () => false;
-    mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: LONG_STEP })]));
-    open();
-
-    const [row] = await rows();
-    expect(within(row).queryByRole("button")).toBeNull();
-
-    cutOff = (element) => element.textContent?.startsWith("LANG") ?? false;
+    const cards = await rows();
     act(() => {
       window.dispatchEvent(new Event("resize"));
     });
-    expect(within(row).getByRole("button", { name: "Mehr anzeigen" })).toBeTruthy();
+    for (const card of cards) {
+      expect(within(card).queryByRole("button")).toBeNull();
+    }
+    expect(screen.queryByText("Mehr anzeigen")).toBeNull();
+    expect(screen.queryByText("Weniger anzeigen")).toBeNull();
   });
 });
 
 describe("layout", () => {
-  it("aligns the page to the left next to the sidebar and keeps the maximum width", async () => {
+  it("fills the width next to the sidebar with the 29 px gutter on both sides", async () => {
     mockToday(response(simulation));
     open();
 
     await rows();
     const root = screen.getByRole("heading", { level: 1 }).closest("header")?.parentElement;
     expect(root?.className).not.toContain("mx-auto");
-    expect(root?.className).toContain("max-w-[1260px]");
-    expect(root?.className).toContain("xl:pl-page-gutter");
+    expect(root?.className).not.toMatch(/\bmax-w-/);
+    expect(root?.className).toContain("xl:px-page-gutter");
   });
 });
 

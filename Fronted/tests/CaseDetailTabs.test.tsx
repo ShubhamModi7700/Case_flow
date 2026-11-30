@@ -381,3 +381,25 @@ describe("case header", () => {
     expect(Boolean(screen.queryByRole("button", { name: "Fall löschen" }))).toBe(del);
   });
 });
+
+describe("case page alignment", () => {
+  // p. 4: the case page starts 29 px after the sidebar like every other page
+  // and runs to 29 px before the right edge. Nothing between main and the
+  // page may limit or centre it.
+  it.each(["/cases/1", "/cases/1/dokumente", "/cases/1/ki-assistent"])(
+    "%s fills the width next to the sidebar, not centred",
+    async (url) => {
+      open(url);
+      const heading = await screen.findByRole("heading", { level: 1 });
+      const root = heading.closest("header")?.parentElement;
+      const main = screen.getByRole("main");
+      expect(root?.parentElement).toBe(main);
+      expect(root?.className).not.toMatch(/\bmax-w-/);
+      expect(root?.className).toContain("xl:px-page-gutter");
+      expect(root?.className).not.toContain("xl:pl-page-gutter");
+      for (let element = heading as HTMLElement | null; element && element !== main; element = element.parentElement) {
+        expect(element.className).not.toMatch(/\bmx-auto\b|\bmax-w-/);
+      }
+    },
+  );
+});

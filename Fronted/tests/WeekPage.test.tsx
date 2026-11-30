@@ -313,14 +313,14 @@ describe("invalid API answer", () => {
 });
 
 describe("layout", () => {
-  it("aligns the page to the left next to the sidebar and keeps the maximum width", async () => {
+  it("fills the width next to the sidebar with the 29 px gutter on both sides", async () => {
     mockWeek(week([{ day: "2026-11-19", items: [nordwerk] }]));
     open();
 
     const root = (await screen.findByRole("heading", { level: 1 })).closest("header")?.parentElement;
     expect(root?.className).not.toContain("mx-auto");
-    expect(root?.className).toContain("max-w-[1260px]");
-    expect(root?.className).toContain("xl:pl-page-gutter");
+    expect(root?.className).not.toMatch(/\bmax-w-/);
+    expect(root?.className).toContain("xl:px-page-gutter");
   });
 });
 

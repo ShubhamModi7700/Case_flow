@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api";
@@ -20,7 +19,6 @@ import {
   PAGE_FOLDER_ICON_SIZE,
   PAGE_LAYERS_ICON_SIZE,
 } from "../components/shell/ShellIcons";
-import { formatCaseNumber } from "../types";
 import type { DashboardTodayData, RankedCaseItem } from "../types/dashboard";
 import { daysBetween, formatApiDate } from "../utils/apiDate";
 
@@ -131,7 +129,7 @@ export default function TodayPage() {
 
   if (!data) {
     return (
-      <div role="status" className="p-8 text-muted xl:pl-page-gutter">
+      <div role="status" className="p-8 text-muted xl:px-page-gutter">
         Heute wichtig wird geladen …
       </div>
     );
@@ -143,7 +141,7 @@ export default function TodayPage() {
   const allPlanned = rows.length > 0 && data.items.every((item) => item.classification === "Geplant");
 
   return (
-    <div className="max-w-[1260px] p-8 text-ink-soft xl:pl-page-gutter">
+    <div className="p-8 text-ink-soft xl:px-page-gutter">
       <header>
         <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
           Heute wichtig / Stand: {formatApiDate(data.today)}
@@ -252,84 +250,40 @@ export default function TodayPage() {
 
 type TodayRowProps = { item: RankedCaseItem; today: string; primary: boolean };
 
-/**
- * True while the element's text is cut off by its line clamp. Measured only
- * while `active` (the clamp is on), so the answer survives expanding the text.
- */
-function useIsClamped(ref: RefObject<HTMLElement | null>, active: boolean, text: string) {
-  const [clamped, setClamped] = useState(false);
-
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!active || !element) return;
-    const measure = () => setClamped(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(measure);
-      observer.observe(element);
-      return () => observer.disconnect();
-    }
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [ref, active, text]);
-
-  return clamped;
-}
-
 function TodayRow({ item, today, primary }: TodayRowProps) {
   const titleId = useId();
-  const stepId = useId();
-  const stepRef = useRef<HTMLParagraphElement>(null);
-  const [expanded, setExpanded] = useState(false);
   const urgent = item.classification === "Hoch" || item.classification === "Mittel";
   const title = caseTitle(item);
   const step = item.next_step || "Nächste Maßnahme festlegen";
-  const reasons = `${item.classification}: ${item.classification_reasons.join(" · ")}`;
-  const stepCut = useIsClamped(stepRef, !expanded, step);
+  const dateLabel = nextDateLabel(item, today);
+  const reasons =
+    item.classification_reasons.length > 0
+      ? `${item.classification}: ${item.classification_reasons.join(" · ")}`
+      : null;
 
-  // Real next steps run to ten lines and more; the card shows two lines of
-  // title and step and one line of reasons. The full text stays in the DOM
-  // and in the title attribute; "Mehr anzeigen" shows the whole step on the
-  // card (only when it is cut off). It is a button outside the case link, so
-  // it never opens the case.
+  // As on p. 1: title, next step and the date line are one line each, cut
+  // with an ellipsis. The full texts stay in the DOM and in title attributes;
+  // the reasons are only the date line's title (and hidden text for screen
+  // readers), not shown on the card.
   return (
     <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_auto]`}>
       <ClassificationDot classification={item.classification} className="h-3 w-3" />
 
       <div className="min-w-0">
-        <p className="text-xs text-muted tabular-nums">{formatCaseNumber(item.case_id)}</p>
-        <h3 id={titleId} title={title} className="line-clamp-2 break-words text-xl font-semibold text-ink">
+        <h3 id={titleId} title={title} className="truncate text-xl font-semibold text-ink">
           <span className="sr-only">Einstufung {item.classification}: </span>
           {title}
         </h3>
-        <p
-          ref={stepRef}
-          id={stepId}
-          title={step}
-          className={`mt-1 break-words ${expanded ? "whitespace-pre-line" : "line-clamp-2"} ${urgent ? "text-brand" : "text-muted"}`}
-        >
+        <p title={step} className={`mt-1 truncate ${urgent ? "text-brand" : "text-muted"}`}>
           {step}
         </p>
-        {(stepCut || expanded) && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={stepId}
-            onClick={() => setExpanded((open) => !open)}
-            className="mt-1 text-sm font-semibold text-brand hover:underline"
-          >
-            {expanded ? "Weniger anzeigen" : "Mehr anzeigen"}
-          </button>
-        )}
       </div>
 
       <div className="col-start-2 min-w-0 md:col-start-auto">
-        <p className="text-[15px]">{nextDateLabel(item, today)}</p>
-        {item.classification_reasons.length > 0 && (
-          <p title={reasons} className="mt-1 truncate text-sm text-muted">
-            {reasons}
-          </p>
-        )}
+        <p title={reasons ?? dateLabel} className="truncate text-[15px]">
+          {dateLabel}
+        </p>
+        {reasons && <p className="sr-only">{reasons}</p>}
       </div>
 
       <Link
