@@ -74,6 +74,8 @@
   --spacing-sidebar: 252px;
   --spacing-sidebar-narrow: 224px;
   --spacing-search: 376px;
+  /* Gap between sidebar card and page content from 1280 px (p. 1: 22 pt). */
+  --spacing-page-gutter: 29px;
 }
 
 :root {

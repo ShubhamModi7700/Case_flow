@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -224,6 +227,35 @@ describe("user menu", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Abmelden" })).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
+});
+
+describe("page layout next to the sidebar", () => {
+  // Under jsdom, `URL` is jsdom's class, so paths are built with node:path.
+  const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
+  const read = (relative: string) => readFileSync(resolve(SRC, relative), "utf8");
+  // Every page shown inside the frame (Login has its own full-screen layout).
+  const SHELL_PAGES = readdirSync(resolve(SRC, "pages")).filter(
+    (file) => file.endsWith(".tsx") && file !== "Login.tsx",
+  );
+
+  it("defines the 29 px gap of p. 1 between sidebar and page as a token", () => {
+    expect(read("index.css")).toMatch(/--spacing-page-gutter:\s*29px;/);
+  });
+
+  it.each(SHELL_PAGES)("%s sits to the left next to the sidebar, not centred", (file) => {
+    const source = read(`pages/${file}`);
+    expect(source).not.toMatch(/\bmx-auto\b/);
+    expect(source).toContain("xl:pl-page-gutter");
+  });
+
+  it("leaves the frame unchanged: sidebar and main side by side, main without its own padding", () => {
+    open("/");
+    const main = screen.getByRole("main");
+    expect(main.id).toBe("inhalt");
+    expect(main.className).toBe("min-w-0 flex-1 focus:outline-none");
+    expect(main.parentElement?.className).toBe("flex items-start pl-4 xl:pl-[23px]");
+    expect(main.previousElementSibling?.contains(sidebar())).toBe(true);
   });
 });
 

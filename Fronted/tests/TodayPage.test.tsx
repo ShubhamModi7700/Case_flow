@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 
 import { api } from "../src/api";
 import {
@@ -81,6 +81,23 @@ function open(role: UserRole = "User") {
   render(<MemoryRouter><TodayPage /></MemoryRouter>);
 }
 
+function CaseStub() {
+  return <p>Fallseite {useParams().id}</p>;
+}
+
+// Heute wichtig at "/" with a stand-in case page, to see whether a click navigates.
+function renderWithCaseRoute() {
+  auth.role = "User";
+  render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route path="/" element={<TodayPage />} />
+        <Route path="/cases/:id" element={<CaseStub />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
 async function rows() {
   const list = await screen.findByRole("list");
   return within(list).getAllByRole("listitem");
@@ -147,16 +164,31 @@ describe("Heute wichtig", () => {
     expect(screen.getByRole("link", { name: /Alle 10 anzeigen/ }).getAttribute("href")).toBe("/cases");
   });
 
-  it("labels the first button 'Fall öffnen' and the others 'Fallvorschau'", async () => {
+  it("labels every button 'Fall öffnen'; rows 2 and later keep the lighter style", async () => {
     mockToday(response(simulation));
     open();
 
     const links = (await rows()).map((row) => within(row).getByRole("link"));
     expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["Fall öffnen", "/cases/1"],
-      ["Fallvorschau", "/cases/2"],
-      ["Fallvorschau", "/cases/3"],
+      ["Fall öffnen", "/cases/2"],
+      ["Fall öffnen", "/cases/3"],
     ]);
+    expect(screen.queryByText("Fallvorschau")).toBeNull();
+    const background = (link: HTMLElement) => link.className.match(/\bbg-(brand(?:-soft)?)\b/)?.[1];
+    expect(links.map(background)).toEqual(["brand", "brand-soft", "brand-soft"]);
+    // Each button names its case through the card title.
+    expect(links[1].getAttribute("aria-describedby")).toBe(
+      within((await rows())[1]).getByRole("heading", { level: 3 }).id,
+    );
+  });
+
+  it("opens the full case from 'Fall öffnen' on a later row", async () => {
+    mockToday(response(simulation));
+    renderWithCaseRoute();
+
+    await userEvent.click(within((await rows())[1]).getByRole("link", { name: "Fall öffnen" }));
+    expect(await screen.findByText("Fallseite 2")).toBeTruthy();
   });
 
   it("takes today from the API, not from the browser clock", async () => {
@@ -332,6 +364,110 @@ describe("long texts from real data", () => {
     const line = within((await rows())[0]).getByText(`Hoch: ${reasons.join(" · ")}`);
     expect(line.getAttribute("title")).toBe(`Hoch: ${reasons.join(" · ")}`);
     expect(line.className).toContain("truncate");
+  });
+});
+
+describe("'Mehr anzeigen' under the next step", () => {
+  const LONG_STEP = "LANG: Schriftsatz prüfen, Fristen abgleichen, Mandanten informieren und Akte ergänzen.";
+  let cutOff = (element: Element) => element.textContent?.startsWith("LANG") ?? false;
+
+  // jsdom does no layout, so the step's heights are stubbed: a text counts as
+  // cut off while it is clamped and `cutOff` says it overflows.
+  beforeEach(() => {
+    cutOff = (element) => element.textContent?.startsWith("LANG") ?? false;
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => 48);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+      return this.classList.contains("line-clamp-2") && cutOff(this) ? 120 : 48;
+    });
+  });
+
+  function stepOf(row: HTMLElement, text: string) {
+    return within(row).getByText((_, element) => element?.tagName === "P" && element.textContent === text);
+  }
+
+  it("is not shown when the step fits in two lines", async () => {
+    mockToday(response(simulation));
+    open();
+
+    await rows();
+    expect(screen.queryByRole("button", { name: /anzeigen$/ })).toBeNull();
+  });
+
+  it("is shown only on the card whose step is cut off", async () => {
+    mockToday(response([
+      item(1, "Nordwerk", "A", "Hoch", "2026-11-19", "deadline", { next_step: "Kurz" }),
+      item(2, "Südwerk", "B", "Mittel", null, null, { next_step: LONG_STEP }),
+    ]));
+    open();
+
+    const [first, second] = await rows();
+    expect(within(first).queryByRole("button")).toBeNull();
+    const button = within(second).getByRole("button", { name: "Mehr anzeigen" });
+    expect(button.getAttribute("aria-controls")).toBe(stepOf(second, LONG_STEP).id);
+  });
+
+  it("toggles between the clamped and the full step", async () => {
+    mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: LONG_STEP })]));
+    open();
+
+    const [row] = await rows();
+    const step = stepOf(row, LONG_STEP);
+    const button = within(row).getByRole("button", { name: "Mehr anzeigen" });
+    expect(step.className).toContain("line-clamp-2");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.click(button);
+    expect(step.className).not.toContain("line-clamp-2");
+    expect(button.textContent).toBe("Weniger anzeigen");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(step.getAttribute("title")).toBe(LONG_STEP);
+
+    await userEvent.click(button);
+    expect(step.className).toContain("line-clamp-2");
+    expect(button.textContent).toBe("Mehr anzeigen");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("does not open the case", async () => {
+    mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: LONG_STEP })]));
+    renderWithCaseRoute();
+
+    const [row] = await rows();
+    const button = within(row).getByRole("button", { name: "Mehr anzeigen" });
+    expect(button.closest("a")).toBeNull();
+    await userEvent.click(button);
+
+    expect(screen.queryByText(/^Fallseite/)).toBeNull();
+    expect(within(row).getByRole("button", { name: "Weniger anzeigen" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Heute wichtig" })).toBeTruthy();
+  });
+
+  it("appears when the card becomes narrower and the step no longer fits", async () => {
+    cutOff = () => false;
+    mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: LONG_STEP })]));
+    open();
+
+    const [row] = await rows();
+    expect(within(row).queryByRole("button")).toBeNull();
+
+    cutOff = (element) => element.textContent?.startsWith("LANG") ?? false;
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(within(row).getByRole("button", { name: "Mehr anzeigen" })).toBeTruthy();
+  });
+});
+
+describe("layout", () => {
+  it("aligns the page to the left next to the sidebar and keeps the maximum width", async () => {
+    mockToday(response(simulation));
+    open();
+
+    await rows();
+    const root = screen.getByRole("heading", { level: 1 }).closest("header")?.parentElement;
+    expect(root?.className).not.toContain("mx-auto");
+    expect(root?.className).toContain("max-w-[1260px]");
+    expect(root?.className).toContain("xl:pl-page-gutter");
   });
 });
 

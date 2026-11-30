@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import {
+  API_DATE,
   CARD_CLASS,
   ClassificationDot,
   DATE_KIND_LABEL,
   LoadError,
   TODAY_MIN_ROWS,
   caseTitle,
+  isRankedCaseItem,
 } from "../components/ranking/rankingDisplay";
 import {
   FolderIcon,
@@ -33,21 +36,6 @@ const MIN_ROWS = TODAY_MIN_ROWS;
 export function selectTodayRows(items: RankedCaseItem[]): RankedCaseItem[] {
   return items.filter(
     (item, index) => index < MIN_ROWS || item.classification === "Hoch",
-  );
-}
-
-const CLASSES = new Set(["Hoch", "Mittel", "Im Blick", "Geplant"]);
-const API_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function isRankedCaseItem(value: unknown): value is RankedCaseItem {
-  if (typeof value !== "object" || value === null) return false;
-  const item = value as Record<string, unknown>;
-  return (
-    typeof item.case_id === "number" &&
-    typeof item.title === "string" &&
-    typeof item.classification === "string" &&
-    CLASSES.has(item.classification) &&
-    Array.isArray(item.classification_reasons)
   );
 }
 
@@ -143,7 +131,7 @@ export default function TodayPage() {
 
   if (!data) {
     return (
-      <div role="status" className="p-8 text-muted">
+      <div role="status" className="p-8 text-muted xl:pl-page-gutter">
         Heute wichtig wird geladen …
       </div>
     );
@@ -155,7 +143,7 @@ export default function TodayPage() {
   const allPlanned = rows.length > 0 && data.items.every((item) => item.classification === "Geplant");
 
   return (
-    <div className="mx-auto max-w-[1260px] p-8 text-ink-soft">
+    <div className="max-w-[1260px] p-8 text-ink-soft xl:pl-page-gutter">
       <header>
         <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
           Heute wichtig / Stand: {formatApiDate(data.today)}
@@ -264,16 +252,46 @@ export default function TodayPage() {
 
 type TodayRowProps = { item: RankedCaseItem; today: string; primary: boolean };
 
+/**
+ * True while the element's text is cut off by its line clamp. Measured only
+ * while `active` (the clamp is on), so the answer survives expanding the text.
+ */
+function useIsClamped(ref: RefObject<HTMLElement | null>, active: boolean, text: string) {
+  const [clamped, setClamped] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!active || !element) return;
+    const measure = () => setClamped(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [ref, active, text]);
+
+  return clamped;
+}
+
 function TodayRow({ item, today, primary }: TodayRowProps) {
   const titleId = useId();
+  const stepId = useId();
+  const stepRef = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
   const urgent = item.classification === "Hoch" || item.classification === "Mittel";
   const title = caseTitle(item);
   const step = item.next_step || "Nächste Maßnahme festlegen";
   const reasons = `${item.classification}: ${item.classification_reasons.join(" · ")}`;
+  const stepCut = useIsClamped(stepRef, !expanded, step);
 
   // Real next steps run to ten lines and more; the card shows two lines of
   // title and step and one line of reasons. The full text stays in the DOM
-  // and in the title attribute.
+  // and in the title attribute; "Mehr anzeigen" shows the whole step on the
+  // card (only when it is cut off). It is a button outside the case link, so
+  // it never opens the case.
   return (
     <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_auto]`}>
       <ClassificationDot classification={item.classification} className="h-3 w-3" />
@@ -285,11 +303,24 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
           {title}
         </h3>
         <p
+          ref={stepRef}
+          id={stepId}
           title={step}
-          className={`mt-1 line-clamp-2 break-words ${urgent ? "text-brand" : "text-muted"}`}
+          className={`mt-1 break-words ${expanded ? "whitespace-pre-line" : "line-clamp-2"} ${urgent ? "text-brand" : "text-muted"}`}
         >
           {step}
         </p>
+        {(stepCut || expanded) && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={stepId}
+            onClick={() => setExpanded((open) => !open)}
+            className="mt-1 text-sm font-semibold text-brand hover:underline"
+          >
+            {expanded ? "Weniger anzeigen" : "Mehr anzeigen"}
+          </button>
+        )}
       </div>
 
       <div className="col-start-2 min-w-0 md:col-start-auto">
@@ -310,7 +341,7 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
             : "col-start-2 flex h-[41px] min-w-[154px] items-center justify-center justify-self-start rounded-control bg-brand-soft px-6 font-semibold text-brand hover:bg-brand hover:text-white md:col-start-auto md:justify-self-end"
         }
       >
-        {primary ? "Fall öffnen" : "Fallvorschau"}
+        Fall öffnen
       </Link>
     </li>
   );

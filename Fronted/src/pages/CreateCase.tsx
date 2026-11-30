@@ -164,7 +164,7 @@ export default function CreateCase() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl p-8">
+    <div className="max-w-5xl p-8 xl:pl-page-gutter">
       <header className="mb-8">
         <h1 className="text-3xl font-bold text-slate-950">
           Fall anlegen

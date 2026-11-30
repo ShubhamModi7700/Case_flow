@@ -3,11 +3,13 @@ import { Link } from "react-router-dom";
 
 import { api } from "../api";
 import {
+  API_DATE,
   CARD_CLASS,
-  ClassificationLabel,
+  ClassificationBadge,
   DATE_KIND_LABEL,
   LoadError,
   caseTitle,
+  isRankedCaseItem,
 } from "../components/ranking/rankingDisplay";
 import type {
   DashboardWeekData,
@@ -26,6 +28,41 @@ import { addDays, formatApiDate } from "../utils/apiDate";
 // Left out on purpose: the simulation's "Eine unbestätigte Frist wird nicht als
 // gesichert dargestellt" - the data has no "confirmed deadline" status
 // (docs/plan.md).
+
+function isWeekItem(value: unknown): value is DashboardWeekItem {
+  if (!isRankedCaseItem(value)) return false;
+  const item = value as unknown as Record<string, unknown>;
+  return (
+    typeof item.entry_kind === "string" &&
+    Object.prototype.hasOwnProperty.call(DATE_KIND_LABEL, item.entry_kind) &&
+    typeof item.entry_step === "string"
+  );
+}
+
+/**
+ * True only for a usable GET /dashboard/week answer. A misrouted request can
+ * return an HTML page with status 200; that must show the error state, not
+ * broken cards.
+ */
+export function isDashboardWeekData(value: unknown): value is DashboardWeekData {
+  if (typeof value !== "object" || value === null) return false;
+  const data = value as Record<string, unknown>;
+  return (
+    typeof data.today === "string" &&
+    API_DATE.test(data.today) &&
+    Array.isArray(data.groups) &&
+    data.groups.every((group: unknown) => {
+      if (typeof group !== "object" || group === null) return false;
+      const { day, items } = group as Record<string, unknown>;
+      return (
+        typeof day === "string" &&
+        API_DATE.test(day) &&
+        Array.isArray(items) &&
+        items.every(isWeekItem)
+      );
+    })
+  );
+}
 
 /** Groups in date order, every case once (under its first date), no empty groups. */
 export function normaliseWeekGroups(groups: DashboardWeekGroup[]): DashboardWeekGroup[] {
@@ -51,8 +88,15 @@ export default function WeekPage() {
     setFailed(false);
     setData(null);
     api
-      .get<DashboardWeekData>("/dashboard/week")
-      .then((response) => setData(response.data))
+      .get<unknown>("/dashboard/week")
+      .then((response) => {
+        if (isDashboardWeekData(response.data)) {
+          setData(response.data);
+        } else {
+          console.error("Ungültige Antwort von /dashboard/week:", response.data);
+          setFailed(true);
+        }
+      })
       .catch((requestError) => {
         console.error(requestError);
         setFailed(true);
@@ -69,7 +113,7 @@ export default function WeekPage() {
 
   if (!data) {
     return (
-      <div role="status" className="p-8 text-muted">
+      <div role="status" className="p-8 text-muted xl:pl-page-gutter">
         Diese Woche wird geladen …
       </div>
     );
@@ -79,11 +123,16 @@ export default function WeekPage() {
   const groups = normaliseWeekGroups(data.groups);
 
   return (
-    <div className="mx-auto max-w-[1260px] p-8 text-ink-soft">
+    <div className="max-w-[1260px] p-8 text-ink-soft xl:pl-page-gutter">
       <header>
+        <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
+          Diese Woche / Stand: {formatApiDate(data.today)}
+        </p>
         <h1 className="text-page-title font-bold leading-tight text-ink">Nächste 7 Tage</h1>
         {firstDay && (
-          <p className="mt-2 text-lg text-muted">Vorschau ab {formatApiDate(firstDay)}</p>
+          <p className="mt-2 text-lg text-muted">
+            Vorschau ab {formatApiDate(firstDay)} · nicht identisch mit der Gesamtliste
+          </p>
         )}
       </header>
 
@@ -95,7 +144,7 @@ export default function WeekPage() {
           </Link>
         </div>
       ) : (
-        <div className="mt-8 space-y-8">
+        <div className="mt-8 space-y-4">
           {groups.map((group) => (
             <WeekGroup key={group.day} group={group} />
           ))}
@@ -105,37 +154,56 @@ export default function WeekPage() {
   );
 }
 
+// As on p. 2, each card carries its date in a box on the left; the date
+// heading of the group is kept for screen readers only.
 function WeekGroup({ group }: { group: DashboardWeekGroup }) {
   const headingId = useId();
+  const day = formatApiDate(group.day);
   return (
     <section aria-labelledby={headingId}>
-      <h2 id={headingId} className="mb-3 text-xl font-bold text-ink">
-        {formatApiDate(group.day)}
+      <h2 id={headingId} className="sr-only">
+        {day}
       </h2>
-      <ol className="space-y-3">
+      <ol className="space-y-4">
         {group.items.map((item) => (
-          <WeekCard key={item.case_id} item={item} />
+          <WeekCard key={item.case_id} item={item} day={day} />
         ))}
       </ol>
     </section>
   );
 }
 
-function WeekCard({ item }: { item: DashboardWeekItem }) {
+function WeekCard({ item, day }: { item: DashboardWeekItem; day: string }) {
+  const title = caseTitle(item);
+  const step = `${DATE_KIND_LABEL[item.entry_kind]} · ${item.entry_step}`;
+
+  // Long titles and steps are cut after two lines, as on Heute wichtig; the
+  // full text stays in the DOM and in the title attribute.
   return (
-    <li className={`flex flex-wrap items-center justify-between gap-4 ${CARD_CLASS} px-6 py-5`}>
-      <div className="min-w-0">
+    <li className={`flex flex-wrap items-center gap-x-9 gap-y-4 ${CARD_CLASS} px-5 py-6`}>
+      <span
+        aria-hidden="true"
+        data-testid="week-date"
+        className="flex h-[63px] w-[161px] shrink-0 items-center justify-center rounded-control bg-brand-soft font-semibold text-brand tabular-nums"
+      >
+        {day}
+      </span>
+      <div className="min-w-0 flex-1 basis-64">
         <p className="text-xs text-muted tabular-nums">{formatCaseNumber(item.case_id)}</p>
-        <h3 className="text-lg font-semibold text-ink">
+        <h3 title={title} className="line-clamp-2 break-words text-[22px] text-ink">
           <Link to={`/cases/${item.case_id}`} className="hover:text-brand hover:underline">
-            {caseTitle(item)}
+            {title}
           </Link>
         </h3>
-        <p className="mt-1 text-muted">
-          {DATE_KIND_LABEL[item.entry_kind]} · {item.entry_step}
+        <p title={step} className="mt-1 line-clamp-2 break-words text-[17px] text-muted">
+          {step}
         </p>
       </div>
-      <ClassificationLabel classification={item.classification} />
+      {/* p. 2: a wide filled box at the right, 263 x 45 px. */}
+      <ClassificationBadge
+        classification={item.classification}
+        sizeClassName="h-[45px] min-w-[160px] items-center justify-center px-6 text-[15px] xl:w-[263px]"
+      />
     </li>
   );
 }

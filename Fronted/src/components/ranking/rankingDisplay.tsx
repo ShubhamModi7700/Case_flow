@@ -32,6 +32,22 @@ export const DATE_KIND_LABEL: Record<RankingDateKind, string> = {
   follow_up: "Wiedervorlage",
 };
 
+const CLASSES = new Set<string>(["Hoch", "Mittel", "Im Blick", "Geplant"]);
+export const API_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** True for a ranked case as the dashboard endpoints send it. */
+export function isRankedCaseItem(value: unknown): value is RankedCaseItem {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.case_id === "number" &&
+    typeof item.title === "string" &&
+    typeof item.classification === "string" &&
+    CLASSES.has(item.classification) &&
+    Array.isArray(item.classification_reasons)
+  );
+}
+
 // Heute wichtig shows at least this many rows (and every Hoch case);
 // Alle Vorgänge highlights the same rows.
 export const TODAY_MIN_ROWS = 3;
@@ -43,23 +59,20 @@ export function caseTitle(item: Pick<RankedCaseItem, "company" | "title">): stri
   return company ? `${company} · ${item.title}` : item.title;
 }
 
-export function ClassificationLabel({ classification }: { classification: RankingClass }) {
-  return (
-    <span className="inline-flex items-center gap-2 rounded-control border border-line bg-surface-subtle px-3 py-1 text-sm font-semibold text-ink-soft">
-      <ClassificationDot classification={classification} />
-      <span>
-        <span className="sr-only">Einstufung </span>
-        {classification}
-      </span>
-    </span>
-  );
-}
+type BadgeProps = {
+  classification: RankingClass;
+  /** Size and padding; the default is the p. 3 badge. */
+  sizeClassName?: string;
+};
 
 // Filled badge as on Alle Vorgänge (simulation p. 3).
-export function ClassificationBadge({ classification }: { classification: RankingClass }) {
+export function ClassificationBadge({
+  classification,
+  sizeClassName = "px-4 py-1 text-[13px]",
+}: BadgeProps) {
   return (
     <span
-      className={`inline-flex rounded-control px-4 py-1 text-[13px] font-semibold ${CLASSIFICATION_COLOURS[classification].badge}`}
+      className={`inline-flex rounded-control font-semibold ${sizeClassName} ${CLASSIFICATION_COLOURS[classification].badge}`}
     >
       <span className="sr-only">Einstufung </span>
       {classification}
@@ -76,7 +89,7 @@ type LoadErrorProps = { message: string; onRetry: () => void };
 
 export function LoadError({ message, onRetry }: LoadErrorProps) {
   return (
-    <div className="p-8">
+    <div className="p-8 xl:pl-page-gutter">
       <div
         role="alert"
         className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-danger/30 bg-danger-soft p-5 text-danger"

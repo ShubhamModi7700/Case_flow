@@ -3,12 +3,12 @@ import { cleanup, render } from "@testing-library/react";
 
 import {
   ClassificationBadge,
-  ClassificationLabel,
+  ClassificationDot,
 } from "../src/components/ranking/rankingDisplay";
 import type { RankingClass } from "../src/types/dashboard";
 
-// One colour scheme for the Einstufung: the dot (Heute wichtig, Diese Woche)
-// and the badge (Alle Vorgänge) use the same colour token per classification.
+// One colour scheme for the Einstufung: the dot (Heute wichtig) and the badge
+// (Alle Vorgänge, Diese Woche) use the same colour token per classification.
 
 afterEach(cleanup);
 
@@ -20,7 +20,7 @@ const EXPECTED: [RankingClass, string][] = [
 ];
 
 function dotTone(classification: RankingClass) {
-  const { container } = render(<ClassificationLabel classification={classification} />);
+  const { container } = render(<ClassificationDot classification={classification} />);
   const dot = container.querySelector('span.rounded-full[aria-hidden="true"]');
   return dot?.className.match(/\bbg-([a-z-]+)/)?.[1];
 }
