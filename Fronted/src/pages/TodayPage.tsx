@@ -8,9 +8,15 @@ import {
   ClassificationDot,
   DATE_KIND_LABEL,
   LoadError,
+  TODAY_MIN_ROWS,
   caseTitle,
 } from "../components/ranking/rankingDisplay";
-import { FolderIcon, LayersIcon } from "../components/shell/ShellIcons";
+import {
+  FolderIcon,
+  LayersIcon,
+  PAGE_FOLDER_ICON_SIZE,
+  PAGE_LAYERS_ICON_SIZE,
+} from "../components/shell/ShellIcons";
 import { formatCaseNumber } from "../types";
 import type { DashboardTodayData, RankedCaseItem } from "../types/dashboard";
 import { daysBetween, formatApiDate } from "../utils/apiDate";
@@ -22,7 +28,7 @@ import { daysBetween, formatApiDate } from "../utils/apiDate";
 // the API maximum and cut after the last Hoch case or after MIN_ROWS rows,
 // whichever comes later (docs/plan.md, row "Heute wichtig").
 export const TODAY_REQUEST_LIMIT = 100;
-const MIN_ROWS = 3;
+const MIN_ROWS = TODAY_MIN_ROWS;
 
 export function selectTodayRows(items: RankedCaseItem[]): RankedCaseItem[] {
   return items.filter(
@@ -154,7 +160,7 @@ export default function TodayPage() {
         <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
           Heute wichtig / Stand: {formatApiDate(data.today)}
         </p>
-        <h1 className="text-page-title font-bold leading-tight text-ink">
+        <h1 className="text-[40px] font-bold leading-tight text-ink">
           {greetingFor(currentHour(data.timezone))}
         </h1>
         <p className="mt-2 text-lg text-muted">
@@ -163,13 +169,13 @@ export default function TodayPage() {
             : `${total} ${total === 1 ? "offener Fall" : "offene Fälle"}. Case Flow zeigt zuerst, wo Handlungsbedarf besteht.`}
         </p>
         {total > 0 && (
-          <p className="mt-1 text-muted">
+          <p className="mt-1 text-[15px] text-muted">
             Wählen Sie einen Vorgang aus oder öffnen Sie die Liste aller Fälle.
           </p>
         )}
       </header>
 
-      <section aria-labelledby="heute-wichtig" className="mt-8">
+      <section aria-labelledby="heute-wichtig" className="mt-6">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="heute-wichtig" className="text-[28px] font-bold text-ink">
             Heute wichtig
@@ -208,12 +214,12 @@ export default function TodayPage() {
         {remaining > 0 && (
           <div
             data-testid="weitere-vorgaenge"
-            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-card bg-brand-soft px-5 py-3"
+            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-card bg-brand-soft px-5 py-2"
           >
             <div className="flex items-center gap-4">
-              <LayersIcon className="text-brand" />
+              <LayersIcon size={PAGE_LAYERS_ICON_SIZE} className="text-brand" />
               <div>
-                <p className="font-semibold text-ink">
+                <p className="text-[17px] font-semibold text-ink">
                   {remaining === 1
                     ? "1 weiterer Vorgang vorhanden"
                     : `${remaining} weitere Vorgänge vorhanden`}
@@ -236,7 +242,7 @@ export default function TodayPage() {
           className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface px-6 py-4"
         >
           <div className="flex items-center gap-4">
-            <FolderIcon className="text-brand" />
+            <FolderIcon size={PAGE_FOLDER_ICON_SIZE} className="text-brand" />
             <div>
               <h2 id="unterlagen-hinzufuegen" className="text-lg font-semibold text-ink">
                 Unterlagen hinzufügen
@@ -246,7 +252,7 @@ export default function TodayPage() {
           </div>
           <Link
             to="/documents?upload=1"
-            className="rounded-control bg-brand-soft px-10 py-3 font-semibold text-brand hover:bg-brand hover:text-white"
+            className="flex h-[43px] items-center rounded-control bg-brand-soft px-10 font-semibold text-brand hover:bg-brand hover:text-white"
           >
             Mehrfach-Upload
           </Link>
@@ -269,12 +275,12 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
   // title and step and one line of reasons. The full text stays in the DOM
   // and in the title attribute.
   return (
-    <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto]`}>
+    <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_auto]`}>
       <ClassificationDot classification={item.classification} className="h-3 w-3" />
 
       <div className="min-w-0">
         <p className="text-xs text-muted tabular-nums">{formatCaseNumber(item.case_id)}</p>
-        <h3 id={titleId} title={title} className="line-clamp-2 break-words text-lg font-semibold text-ink">
+        <h3 id={titleId} title={title} className="line-clamp-2 break-words text-xl font-semibold text-ink">
           <span className="sr-only">Einstufung {item.classification}: </span>
           {title}
         </h3>
@@ -287,7 +293,7 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
       </div>
 
       <div className="col-start-2 min-w-0 md:col-start-auto">
-        <p>{nextDateLabel(item, today)}</p>
+        <p className="text-[15px]">{nextDateLabel(item, today)}</p>
         {item.classification_reasons.length > 0 && (
           <p title={reasons} className="mt-1 truncate text-sm text-muted">
             {reasons}
@@ -300,8 +306,8 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
         aria-describedby={titleId}
         className={
           primary
-            ? "col-start-2 justify-self-start rounded-control bg-brand px-10 py-3 text-center font-semibold text-white hover:bg-brand/90 md:col-start-auto md:justify-self-end"
-            : "col-start-2 justify-self-start rounded-control bg-brand-soft px-9 py-3 text-center font-semibold text-brand hover:bg-brand hover:text-white md:col-start-auto md:justify-self-end"
+            ? "col-start-2 flex h-[41px] min-w-[154px] items-center justify-center justify-self-start rounded-control bg-brand px-6 font-semibold text-white hover:bg-brand/90 md:col-start-auto md:justify-self-end"
+            : "col-start-2 flex h-[41px] min-w-[154px] items-center justify-center justify-self-start rounded-control bg-brand-soft px-6 font-semibold text-brand hover:bg-brand hover:text-white md:col-start-auto md:justify-self-end"
         }
       >
         {primary ? "Fall öffnen" : "Fallvorschau"}

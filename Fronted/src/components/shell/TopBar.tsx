@@ -9,7 +9,7 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 
 import type { UserRole } from "../../types";
-import { LogoMark, SearchIcon } from "./ShellIcons";
+import { LogoMark, SEARCH_ICON_SIZE, SearchIcon } from "./ShellIcons";
 
 // Same labels as the role selection on the user administration page.
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -61,7 +61,7 @@ function CaseSearch() {
       onSubmit={handleSubmit}
       className="flex h-[41px] w-full max-w-search items-center gap-2 rounded-control border border-line bg-canvas px-3 text-muted focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20"
     >
-      <SearchIcon />
+      <SearchIcon size={SEARCH_ICON_SIZE} />
       <label htmlFor="shell-case-search" className="sr-only">
         Fälle durchsuchen
       </label>

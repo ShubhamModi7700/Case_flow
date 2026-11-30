@@ -6,13 +6,15 @@ import {
   DocumentIcon,
   FolderIcon,
   LayersIcon,
+  NAV_ICON_SIZE,
+  type IconProps,
 } from "./ShellIcons";
 
 type SidebarEntry = {
   label: string;
   to: string;
   end?: boolean;
-  Icon: ComponentType<{ className?: string }>;
+  Icon: ComponentType<IconProps>;
   managerOnly?: boolean;
 };
 
@@ -65,6 +67,7 @@ export default function Sidebar({
               {({ isActive }) => (
                 <>
                   <Icon
+                    size={NAV_ICON_SIZE}
                     className={
                       isActive ? "text-brand" : "text-muted"
                     }

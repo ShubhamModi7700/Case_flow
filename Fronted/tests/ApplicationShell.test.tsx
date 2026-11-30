@@ -128,6 +128,16 @@ describe("sidebar", () => {
     expect(currentLinks()).toEqual(["Einstellungen"]);
   });
 
+  it("draws the sidebar icons and the search icon at the size of the simulation", () => {
+    open("/");
+    const icons = within(sidebar()).getAllByRole("link").map((link) => link.querySelector("svg"));
+    expect(icons.map((icon) => icon?.getAttribute("width"))).toEqual(["30", "30", "30", "30", "30"]);
+    // Stroke scaled so that the line stays about 2 px wide.
+    expect(icons[0]?.getAttribute("stroke-width")).toBe("1.6");
+    const search = screen.getByRole("search").querySelector("svg");
+    expect(search?.getAttribute("width")).toBe("32");
+  });
+
   it.each<UserRole>(["User", "Viewer", "Shareholder"])(
     "hides Einstellungen for the role %s",
     (role) => {

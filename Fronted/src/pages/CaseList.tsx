@@ -16,6 +16,7 @@ import { useAuth } from "../AuthContext";
 import {
   ClassificationBadge,
   DATE_KIND_LABEL,
+  TODAY_MIN_ROWS,
   caseTitle,
   formatRank,
 } from "../components/ranking/rankingDisplay";
@@ -406,12 +407,12 @@ export default function CaseList() {
           </h1>
 
           {!loading && !error && (
-            <p className="mt-2 text-lg text-muted">
-              {sortedCases.length === 1
-                ? "1 Vorgang"
-                : `${sortedCases.length} Vorgänge`}
-              {sortBy === "priority" &&
-                " · Reihenfolge nach Handlungsbedarf"}
+            // Text of the simulation (p. 3); the number of cases is in
+            // the heading. The order note only for the priority sort.
+            <p className="mt-2 text-base text-muted">
+              {sortBy === "priority"
+                ? "Erst die Auswahl öffnet eine Fallübersicht. Reihenfolge nach Handlungsbedarf."
+                : "Erst die Auswahl öffnet eine Fallübersicht."}
             </p>
           )}
         </div>
@@ -661,8 +662,9 @@ export default function CaseList() {
           </p>
         </div>
       ) : (
-        <table className="w-full table-fixed border-separate border-spacing-y-1.5">
-          <thead className="text-left text-xs font-semibold uppercase tracking-wider text-muted">
+        <div className="border-t border-line pt-2">
+        <table className="w-full table-fixed border-separate border-spacing-y-1">
+          <thead className="text-left text-xs font-semibold uppercase tracking-wide text-muted">
             <tr>
               <th scope="col" className="w-16 px-4 py-2">
                 Rang
@@ -692,6 +694,7 @@ export default function CaseList() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
@@ -710,36 +713,45 @@ function CaseRow({
   const href = `/cases/${caseItem.id}`;
   const title = caseTitle(caseItem);
   const step = caseItem.next_step || "Nächste Maßnahme festlegen";
-  const cell = "border-y border-line bg-surface px-4 py-2 align-middle";
+  const emphasised = isOnTodayPage(caseItem);
+  // Simulation p. 3: only the row ranked 01 has a frame and a brand bar
+  // on the left; the other rows are white without a border.
+  const top = caseItem.rank === 1;
+  const cell = `bg-surface px-4 py-2 align-middle ${top ? "border-y border-line" : ""}`;
+  const lastCell = top ? "border-r border-line" : "";
 
   return (
-    <tr className="text-sm">
+    <tr
+      className="text-sm"
+      data-emphasis={emphasised ? "true" : "false"}
+      data-top={top ? "true" : undefined}
+    >
       <td
-        className={`${cell} rounded-l-control border-l font-semibold tabular-nums ${
-          caseItem.classification === "Hoch" ||
-          caseItem.classification === "Mittel" ||
-          caseItem.classification === "Im Blick"
-            ? "text-brand"
-            : "text-muted"
-        }`}
+        className={`${cell} rounded-l-control font-semibold tabular-nums ${
+          top ? "border-l-4 border-l-brand" : ""
+        } ${emphasised ? "text-brand" : "text-muted"}`}
       >
         {ranked ? formatRank(caseItem.rank as number) : "–"}
       </td>
 
       {/* One line per piece of text, cut with an ellipsis; the full title
-          and next step are in the title attribute. */}
+          and next step are in the title attribute. The case number opens
+          the date line, so a row has two lines as on p. 3. */}
       <td className={cell}>
-        <p className="text-xs text-muted tabular-nums">
-          {formatCaseNumber(caseItem.id)}
-        </p>
         <Link
           to={href}
           title={title}
-          className="block truncate font-semibold text-ink hover:underline"
+          className={`block truncate text-base text-ink hover:underline ${
+            emphasised ? "font-semibold" : "font-normal"
+          }`}
         >
           {title}
         </Link>
-        <p className="mt-0.5 truncate text-xs text-muted">
+        <p className="mt-0.5 truncate text-[11px] text-muted">
+          <span className="tabular-nums">
+            {formatCaseNumber(caseItem.id)}
+          </span>
+          {" · "}
           {dateLine(caseItem, ranked)}
         </p>
       </td>
@@ -771,7 +783,7 @@ function CaseRow({
         )}
       </td>
 
-      <td className={`${cell} ${ranked ? "" : "rounded-r-control border-r xl:rounded-none xl:border-r-0"}`}>
+      <td className={`${cell} ${ranked ? "" : `rounded-r-control ${lastCell} xl:rounded-none xl:border-r-0`}`}>
         {caseItem.classification ? (
           <ClassificationBadge
             classification={caseItem.classification}
@@ -782,7 +794,7 @@ function CaseRow({
       </td>
 
       <td
-        className={`${cell} hidden rounded-r-control border-r text-right xl:table-cell`}
+        className={`${cell} hidden rounded-r-control ${lastCell} text-right xl:table-cell`}
       >
         <Link
           to={href}
@@ -808,7 +820,18 @@ function dateLine(caseItem: CaseItem, ranked: boolean): string {
     return "Kein Termin hinterlegt";
   }
 
-  return `${DATE_KIND_LABEL[caseItem.next_date_kind]} · ${formatApiDate(caseItem.next_date)}`;
+  // "Frist am 19.11.2026", "Wiedervorlage am 24.11.2026" (simulation p. 3).
+  return `${DATE_KIND_LABEL[caseItem.next_date_kind]} am ${formatApiDate(caseItem.next_date)}`;
+}
+
+// The rows Heute wichtig shows (rank 1 to 3 and every Hoch case, see
+// selectTodayRows) get a brand rank and a bold title, as rows 01-03 on
+// p. 3. Display only; the order is unchanged.
+function isOnTodayPage(caseItem: CaseItem): boolean {
+  return (
+    typeof caseItem.rank === "number" &&
+    (caseItem.rank <= TODAY_MIN_ROWS || caseItem.classification === "Hoch")
+  );
 }
 
 // "Frist heute" / "Aufgabe morgen" as in the simulation; needs the server date.

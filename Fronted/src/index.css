@@ -1,12 +1,41 @@
 @import "tailwindcss";
 
 /*
+ * Lato 2.015 (the font of the UX simulation), bundled locally: no CDN.
+ * Licence: src/assets/fonts/OFL.txt (SIL Open Font License 1.1).
+ * Weights 400, 600 and 700. font-medium (500) falls back to 400 and
+ * font-black (900) to 700, as the browser picks the nearest weight.
+ */
+@font-face {
+  font-family: "Lato";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/lato-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Lato";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/lato-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Lato";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./assets/fonts/lato-700.woff2") format("woff2");
+}
+
+/*
  * Design tokens from docs/Case-Flow-UX-Simulation-V5.2-Anwaltstest.pdf,
  * pages 1-4 (measured in the PDF, 1 pt = 1.333 px). Listed in docs/plan.md,
  * section "Design tokens". Each @theme entry also creates the matching
  * Tailwind utility (bg-brand, text-ink, rounded-card, text-nav, w-sidebar ...).
- * The PDF uses Lato; it is not bundled, so the stack falls back to the
- * system font when Lato is not installed.
+ * Lato comes first; the system fonts are the fallback while it loads.
  */
 @theme {
   --font-sans:

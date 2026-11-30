@@ -4,21 +4,38 @@
 
 import type { ReactNode } from "react";
 
+// Drawn sizes in the simulation (measured in docs/simulation/p01.png):
+// sidebar and search icons about 27 x 25 px, the layers and folder icons
+// on Heute wichtig about 31 x 26 and 30 x 20 px.
+export const NAV_ICON_SIZE = 30;
+export const SEARCH_ICON_SIZE = 32;
+export const PAGE_LAYERS_ICON_SIZE = 32;
+export const PAGE_FOLDER_ICON_SIZE = 31;
+
+export type IconProps = { className?: string; size?: number };
+
+// The 24-unit paths are scaled to `size`; the stroke stays about 2 px.
+function strokeFor(size: number): number {
+  return Number(((2 * 24) / size).toFixed(2));
+}
+
 function OutlineIcon({
   children,
   className = "",
+  size = 25,
 }: {
   children: ReactNode;
   className?: string;
+  size?: number;
 }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="25"
-      height="25"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth={size === 25 ? 2 : strokeFor(size)}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -30,50 +47,50 @@ function OutlineIcon({
   );
 }
 
-export function CalendarIcon({ className }: { className?: string }) {
+export function CalendarIcon({ className, size }: IconProps) {
   return (
-    <OutlineIcon className={className}>
+    <OutlineIcon className={className} size={size}>
       <rect x="2.5" y="4" width="19" height="17" rx="2" />
       <path d="M2.5 9h19M7.5 3v4M16.5 3v4" />
     </OutlineIcon>
   );
 }
 
-export function FolderIcon({ className }: { className?: string }) {
+export function FolderIcon({ className, size }: IconProps) {
   return (
-    <OutlineIcon className={className}>
+    <OutlineIcon className={className} size={size}>
       <path d="M1.5 9 5.5 5h6l2 2h9v12h-21Z" />
     </OutlineIcon>
   );
 }
 
-export function DocumentIcon({ className }: { className?: string }) {
+export function DocumentIcon({ className, size }: IconProps) {
   return (
-    <OutlineIcon className={className}>
+    <OutlineIcon className={className} size={size}>
       <rect x="4" y="2.5" width="16" height="19" rx="1.7" />
       <path d="M8 8.5h8M8 13.5h8M8 17.5h7" />
     </OutlineIcon>
   );
 }
 
-export function LayersIcon({ className }: { className?: string }) {
+export function LayersIcon({ className, size }: IconProps) {
   return (
-    <OutlineIcon className={className}>
+    <OutlineIcon className={className} size={size}>
       <path d="M12 3 22 9 12 15 2 9Z" />
       <path d="m2 15 10 6 10-6" />
     </OutlineIcon>
   );
 }
 
-export function SearchIcon({ className }: { className?: string }) {
+export function SearchIcon({ className, size = 20 }: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth={size === 20 ? 2 : strokeFor(size)}
       strokeLinecap="round"
       aria-hidden="true"
       focusable="false"

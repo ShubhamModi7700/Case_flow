@@ -198,7 +198,11 @@ describe("rank order", () => {
     open();
 
     const nordwerk = await rowOf("Nordwerk · Kaufpreisforderung");
-    expect(nordwerk.textContent).toContain("Frist · 19.11.2026");
+    // Date line as on p. 3: case number, then "<kind> am <date>".
+    expect(within(nordwerk).getByText("CF-0001").parentElement?.textContent).toBe(
+      "CF-0001 · Frist am 19.11.2026",
+    );
+    expect(nordwerk.textContent).not.toContain("Frist · 19.11.2026");
     expect(nordwerk.textContent).toContain("Antwort vorbereiten · Frist morgen");
     expect(within(nordwerk).getByText("Hoch").parentElement?.textContent).toBe("Einstufung Hoch");
 
@@ -207,7 +211,52 @@ describe("rank order", () => {
     expect(suedwerk.textContent).toContain("Einstufung Mittel");
   });
 
-  it("shows the case number above the title in the Vorgang column, also for cases without rank", async () => {
+  it("writes 'Wiedervorlage am' and 'Aufgabe am' in the date line", async () => {
+    server.cases = [
+      ranked(1, 1, { next_date: "2026-11-24", next_date_kind: "follow_up" }),
+      ranked(2, 2, { next_date: "2026-11-25", next_date_kind: "task" }),
+    ];
+    open();
+    expect(within(await rowOf("Firma 1 · Titel 1")).getByText("CF-0001").parentElement?.textContent).toBe(
+      "CF-0001 · Wiedervorlage am 24.11.2026",
+    );
+    expect(within(await rowOf("Firma 2 · Titel 2")).getByText("CF-0002").parentElement?.textContent).toBe(
+      "CF-0002 · Aufgabe am 25.11.2026",
+    );
+  });
+
+  it("highlights the rows Heute wichtig shows (rank 1-3 and every Hoch case) without reordering", async () => {
+    server.cases = [
+      ranked(1, 1, { classification: "Hoch" }),
+      ranked(2, 2, { classification: "Mittel" }),
+      ranked(3, 3, { classification: "Geplant" }),
+      ranked(4, 4, { classification: "Hoch" }),
+      ranked(5, 5, { classification: "Im Blick" }),
+      makeCase(6, { status: "Completed" }),
+    ];
+    open();
+    const rows = await bodyRows();
+    expect(await rankColumn()).toEqual(["01", "02", "03", "04", "05", "–"]);
+    expect(rows.map((row) => row.getAttribute("data-emphasis"))).toEqual([
+      "true", "true", "true", "true", "false", "false",
+    ]);
+    // Rank number in brand colour and bold title only for those rows.
+    expect(within(rows[2]).getAllByRole("cell")[0].className).toContain("text-brand");
+    expect(within(rows[4]).getAllByRole("cell")[0].className).toContain("text-muted");
+    expect(within(rows[2]).getByRole("link", { name: "Firma 3 · Titel 3" }).className).toContain("font-semibold");
+    expect(within(rows[4]).getByRole("link", { name: "Firma 5 · Titel 5" }).className).toContain("font-normal");
+  });
+
+  it("frames only the row ranked 01 and gives it the brand bar", async () => {
+    server.cases = [ranked(2, 2), ranked(1, 1), makeCase(3, { status: "Completed" })];
+    open();
+    const rows = await bodyRows();
+    expect(rows.map((row) => row.getAttribute("data-top"))).toEqual(["true", null, null]);
+    expect(within(rows[0]).getAllByRole("cell")[0].className).toContain("border-l-brand");
+    expect(within(rows[1]).getAllByRole("cell")[0].className).not.toContain("border-l-brand");
+  });
+
+  it("shows the case number at the start of the date line in the Vorgang column, also for cases without rank", async () => {
     server.cases = [
       ranked(2, 1, { company: "Südwerk", title: "Leistungsabrechnung", classification: "Mittel" }),
       makeCase(12, { status: "Completed" }),
@@ -233,7 +282,12 @@ describe("header", () => {
     open();
     expect(await screen.findByRole("heading", { level: 1, name: "Alle 3 Vorgänge" })).toBeTruthy();
     expect(screen.getByText("Meine Fälle / Gesamtübersicht")).toBeTruthy();
-    expect(await screen.findByText("3 Vorgänge · Reihenfolge nach Handlungsbedarf")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Erst die Auswahl öffnet eine Fallübersicht. Reihenfolge nach Handlungsbedarf.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/3 Vorgänge ·/)).toBeNull();
   });
 
   it("names the page 'Alle Vorgänge' without a number while loading", () => {
@@ -242,10 +296,11 @@ describe("header", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Alle Vorgänge" })).toBeTruthy();
   });
 
-  it("uses the singular for one case", async () => {
+  it("leaves out the order note in the subline under another sort", async () => {
     server.cases = [ranked(1, 1)];
-    open();
-    expect(await screen.findByText(/^1 Vorgang\b/)).toBeTruthy();
+    open("?sort=caseAsc");
+    expect(await screen.findByText("Erst die Auswahl öffnet eine Fallübersicht.")).toBeTruthy();
+    expect(screen.queryByText(/Reihenfolge nach Handlungsbedarf/)).toBeNull();
   });
 
   it.each<[UserRole, boolean]>([

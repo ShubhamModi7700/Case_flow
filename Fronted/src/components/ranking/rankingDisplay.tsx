@@ -32,6 +32,10 @@ export const DATE_KIND_LABEL: Record<RankingDateKind, string> = {
   follow_up: "Wiedervorlage",
 };
 
+// Heute wichtig shows at least this many rows (and every Hoch case);
+// Alle Vorgänge highlights the same rows.
+export const TODAY_MIN_ROWS = 3;
+
 export const CARD_CLASS = "rounded-card border border-line bg-surface";
 
 export function caseTitle(item: Pick<RankedCaseItem, "company" | "title">): string {
@@ -55,7 +59,7 @@ export function ClassificationLabel({ classification }: { classification: Rankin
 export function ClassificationBadge({ classification }: { classification: RankingClass }) {
   return (
     <span
-      className={`inline-flex rounded-control px-3 py-1 text-sm font-semibold ${CLASSIFICATION_COLOURS[classification].badge}`}
+      className={`inline-flex rounded-control px-4 py-1 text-[13px] font-semibold ${CLASSIFICATION_COLOURS[classification].badge}`}
     >
       <span className="sr-only">Einstufung </span>
       {classification}

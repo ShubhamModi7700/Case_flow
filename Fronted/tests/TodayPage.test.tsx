@@ -4,7 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 import { api } from "../src/api";
-import { FolderIcon, LayersIcon } from "../src/components/shell/ShellIcons";
+import {
+  FolderIcon,
+  LayersIcon,
+  PAGE_FOLDER_ICON_SIZE,
+  PAGE_LAYERS_ICON_SIZE,
+} from "../src/components/shell/ShellIcons";
 import TodayPage, { greetingFor, isDashboardTodayData } from "../src/pages/TodayPage";
 import type {
   DashboardTodayData,
@@ -355,8 +360,12 @@ describe("header lines and icons", () => {
   });
 
   it("shows the layers icon on 'weitere Vorgänge' and the folder icon on 'Unterlagen hinzufügen'", async () => {
-    const layers = render(<LayersIcon className="text-brand" />).container.innerHTML;
-    const folder = render(<FolderIcon className="text-brand" />).container.innerHTML;
+    const layers = render(
+      <LayersIcon size={PAGE_LAYERS_ICON_SIZE} className="text-brand" />,
+    ).container.innerHTML;
+    const folder = render(
+      <FolderIcon size={PAGE_FOLDER_ICON_SIZE} className="text-brand" />,
+    ).container.innerHTML;
     cleanup();
 
     mockToday(response(simulation));
@@ -368,6 +377,9 @@ describe("header lines and icons", () => {
 
     const upload = screen.getByRole("region", { name: "Unterlagen hinzufügen" });
     expect(upload.querySelector("svg")?.outerHTML).toBe(folder);
+    // Drawn sizes of p. 1: about 31 x 26 and 30 x 20 px.
+    expect(more.querySelector("svg")?.getAttribute("width")).toBe("32");
+    expect(upload.querySelector("svg")?.getAttribute("width")).toBe("31");
   });
 });
 
