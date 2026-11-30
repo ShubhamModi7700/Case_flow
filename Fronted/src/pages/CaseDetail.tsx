@@ -17,6 +17,7 @@ import EditCaseModal from "../components/case-detail/EditCaseModal";
 import KITab from "../components/case-detail/KITab";
 import OverviewTab from "../components/case-detail/OverviewTab";
 import RecommendedActionTab from "../components/case-detail/RecommendedActionTab";
+import RisksTab from "../components/case-detail/RisksTab";
 import SachverhaltTab from "../components/case-detail/SachverhaltTab";
 import TabButton from "../components/case-detail/TabButton";
 import TasksTab from "../components/case-detail/TasksTab";
@@ -502,6 +503,8 @@ export default function CaseDetail() {
             />
           </div>
         )}
+
+        {activeTab === "risks" && <RisksTab caseId={caseItem.id} canEdit={canEdit} />}
 
         {activeTab === "documents" && (
           <div>

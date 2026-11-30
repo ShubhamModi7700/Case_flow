@@ -4,6 +4,10 @@
 snapshot with its freshness and the audit-3.9 source check, or null. Unlike
 ``POST /cases/:id/assistant/intelligence`` it never starts an AI analysis:
 the AI path is patched to fail, and no snapshot or ai_queries row is written.
+
+``POST /cases/:id/assistant/intelligence`` starts an analysis and needs edit
+rights on the case (``require_case_edit``), like the start button in the
+Sachverhalt and Risiken tabs. A user who can only view gets 403 and nothing runs.
 """
 
 from datetime import datetime
@@ -31,7 +35,9 @@ def _jsonb_as_sqlite_json(element, compiler, **kw):  # test-only DDL shim
 
 
 TABLES = [
+    models.User.__table__,
     models.Case.__table__,
+    models.CaseAccess.__table__,
     models.Task.__table__,
     models.Document.__table__,
     models.DocumentChunk.__table__,
@@ -74,7 +80,10 @@ def factory(monkeypatch):
     engine.dispose()
 
 
-def _client(factory) -> TestClient:
+MANAGER = models.User(id=1, role="Manager", is_active=True, full_name="Erika Muster")
+
+
+def _client(factory, user: models.User = MANAGER) -> TestClient:
     app = FastAPI()
     app.include_router(assistant.router)
 
@@ -86,9 +95,7 @@ def _client(factory) -> TestClient:
             db.close()
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_current_user] = lambda: models.User(
-        id=1, role="Manager", is_active=True, full_name="Erika Muster"
-    )
+    app.dependency_overrides[get_current_user] = lambda: user
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -212,3 +219,54 @@ def test_unknown_case_is_404(factory):
     assert response.status_code == 404
     assert response.json()["detail"] == "Fall nicht gefunden"
     assert AI_CALLS == []
+
+
+# --- POST /cases/:id/assistant/intelligence needs edit rights ---------------
+
+
+def _user(factory, user_id, role, *, access=None) -> models.User:
+    """Stored user; ``access`` None = no case_access row, else its can_edit."""
+    with factory() as db:
+        db.add(models.User(id=user_id, email=f"u{user_id}@example.test", full_name=f"Nutzer {user_id}",
+                           hashed_password="x", role=role, is_active=True))
+        if access is not None:
+            db.add(models.CaseAccess(case_id=1, user_id=user_id, can_edit=access))
+        db.commit()
+    return models.User(id=user_id, role=role, is_active=True, full_name=f"Nutzer {user_id}")
+
+
+@pytest.mark.parametrize("role, access", [
+    ("Shareholder", None),   # global read access, no edit rights
+    ("User", None),          # no access row
+    ("User", False),         # access row with view rights only
+])
+def test_view_only_user_cannot_start_an_analysis(factory, role, access):
+    user = _user(factory, 2, role, access=access)
+    before = _row_counts(factory)
+
+    for refresh in ("false", "true"):
+        response = _client(factory, user).post(f"/cases/1/assistant/intelligence?refresh={refresh}")
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == "Sie haben keine Bearbeitungsberechtigung für diesen Fall"
+
+    assert AI_CALLS == []
+    assert _row_counts(factory) == before == (0, 0)
+
+
+def test_user_with_edit_rights_may_start_an_analysis(factory, monkeypatch):
+    user = _user(factory, 3, "User", access=True)
+    started = []
+
+    def fake_build(*, db, user, case, force_refresh):
+        started.append((user.id, case.id, force_refresh))
+        return schemas.AssistantCaseIntelligenceResponse(
+            intelligence=schemas.AssistantCaseIntelligence(),
+            work_status=schemas.AssistantCaseWorkStatus(note=""),
+        )
+
+    monkeypatch.setattr(assistant, "build_case_intelligence", fake_build)
+
+    response = _client(factory, user).post("/cases/1/assistant/intelligence?refresh=true")
+
+    assert response.status_code == 200, response.text
+    assert started == [(3, 1, True)]

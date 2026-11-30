@@ -23,6 +23,7 @@ describe("case tab URL names", () => {
     expect(caseTabUrl(12, "overview")).toBe("/cases/12/falluebersicht");
     expect(caseTabUrl(12, "facts")).toBe("/cases/12/sachverhalt");
     expect(caseTabUrl(12, "todo")).toBe("/cases/12/was-ist-zu-tun");
+    expect(caseTabUrl(12, "risks")).toBe("/cases/12/risiken");
     expect(caseTabUrl(12, "documents")).toBe("/cases/12/dokumente");
     expect(caseTabUrl(12, "assistant")).toBe("/cases/12/ki-assistent");
     expect(caseTabUrl(12, "review")).toBe("/cases/12/ki-pruefung");
@@ -31,6 +32,10 @@ describe("case tab URL names", () => {
 
   it("resolve sachverhalt to the Sachverhalt tab without redirect", () => {
     expect(resolveCaseTab("sachverhalt")).toEqual({ tab: "facts", canonical: true });
+  });
+
+  it("resolve risiken to the Risiken tab without redirect", () => {
+    expect(resolveCaseTab("risiken")).toEqual({ tab: "risks", canonical: true });
   });
 
   it("treat a missing tab as the overview without redirect", () => {
@@ -72,6 +77,7 @@ describe("case tab bar", () => {
       "overview",
       "facts",
       "todo",
+      "risks",
       "documents",
       "assistant",
     ]);
@@ -79,6 +85,7 @@ describe("case tab bar", () => {
       "Fallübersicht",
       "Sachverhalt",
       "Was ist zu tun?",
+      "Risiken & Widersprüche",
       "Dokumente",
       "KI-Assistent",
     ]);

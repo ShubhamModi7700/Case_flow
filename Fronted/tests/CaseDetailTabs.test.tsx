@@ -32,6 +32,11 @@ vi.mock("../src/components/case-detail/OverviewTab", () => ({
 vi.mock("../src/components/case-detail/SachverhaltTab", () => ({
   default: () => <div>Sachverhalt-Inhalt</div>,
 }));
+vi.mock("../src/components/case-detail/RisksTab", () => ({
+  default: ({ caseId, canEdit }: { caseId: number; canEdit: boolean }) => (
+    <div>Risiken-Inhalt {caseId} {canEdit ? "bearbeitbar" : "nur-lesen"}</div>
+  ),
+}));
 vi.mock("../src/components/case-detail/RecommendedActionTab", () => ({
   default: ({ onOpenAI }: { onOpenAI: () => void }) => (
     <div>
@@ -120,6 +125,30 @@ describe("case tab in the URL", () => {
     expect(await screen.findByText("Sachverhalt-Inhalt")).toBeTruthy();
   });
 
+  it("opens the Risiken tab from /cases/1/risiken with the case and edit right", async () => {
+    open("/cases/1/risiken");
+    expect(await screen.findByText("Risiken-Inhalt 1 bearbeitbar")).toBeTruthy();
+    expect(screen.queryByText("Übersicht-Inhalt")).toBeNull();
+    expect(path()).toBe("/cases/1/risiken");
+    expect(
+      tabBar().getByRole("button", { name: "Risiken & Widersprüche" }).getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("passes the missing edit right to the Risiken tab", async () => {
+    responses["/cases/1"] = { ...CASE, user_can_edit: false };
+    open("/cases/1/risiken");
+    expect(await screen.findByText("Risiken-Inhalt 1 nur-lesen")).toBeTruthy();
+  });
+
+  it("opens Risiken & Widersprüche from the tab bar", async () => {
+    open("/cases/1");
+    await screen.findByText("Übersicht-Inhalt");
+    await userEvent.click(tabBar().getByRole("button", { name: "Risiken & Widersprüche" }));
+    expect(path()).toBe("/cases/1/risiken");
+    expect(await screen.findByText(/Risiken-Inhalt/)).toBeTruthy();
+  });
+
   it("changes the URL when a tab is clicked, without reloading the case", async () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
@@ -187,7 +216,9 @@ describe("tab bar", () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
     const labels = tabBar().getAllByRole("button").map((button) => button.textContent);
-    expect(labels).toEqual(["Fallübersicht", "Sachverhalt", "Was ist zu tun?", "Dokumente", "KI-Assistent"]);
+    expect(labels).toEqual([
+      "Fallübersicht", "Sachverhalt", "Was ist zu tun?", "Risiken & Widersprüche", "Dokumente", "KI-Assistent",
+    ]);
     expect(tabBar().getByRole("button", { name: "Fallübersicht" }).getAttribute("aria-current")).toBe("page");
   });
 

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app import models, schemas
 from app.auth import get_current_user
 from app.database import get_db
-from app.services.case_access import require_case_view
+from app.services.case_access import require_case_edit, require_case_view
 from app.services.evidence_coverage import mark_incomplete_sources, select_prompt_chunks, summarize_coverage
 from app.services.ai_audit import (
     create_ai_query_log,
@@ -87,8 +87,9 @@ def get_case_intelligence(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-   
-    require_case_view(db, current_user, case_id)
+    # Starts a (paid) AI analysis and stores a snapshot: editors only, like
+    # the button in the Sachverhalt and Risiken tabs.
+    require_case_edit(db, current_user, case_id)
     case = db.query(models.Case).filter(models.Case.id == case_id).first()
     if case is None:
         raise HTTPException(status_code=404, detail="Fall nicht gefunden")

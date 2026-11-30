@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5) is done in code (section "Sachverhalt tab"; backend 586, frontend 177 passing). The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface is open. Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5) and the Risiken & Widersprüche tab (p. 7) are done in code (sections "Sachverhalt tab" and "Risiken & Widersprüche tab"; backend 590, frontend 209 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface is open. Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
 
 | Audit package | Findings | Status |
 | --- | --- | --- |
@@ -93,11 +93,11 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Heute wichtig (p. 1) | `Dashboard.tsx`, `DashboardWorklist.tsx`, `GET /dashboard/worklist` | Adapt | **Done in code (frontend).** `/` is now `pages/TodayPage.tsx` on `GET /dashboard/today`: one row per case, no KPI cards, no worklist. Rows shown: every case classified Hoch, and at least three rows. The page requests `limit=100` (the API maximum); the API sorts by Einstufung first, so all Hoch cases lead and the page cuts after the last Hoch case or after row 3, whichever is later. With more than 100 Hoch cases the rest is only reachable via "Alle M anzeigen" (a backend filter by class would fix that). Dates and "heute / morgen / überfällig" use `today` from the API; only the greeting reads the clock (hour in Europe/Berlin). "Unterlagen hinzufügen" links to `/documents?upload=1` and is shown to Manager and User, the roles that can upload. Each card shows the case number (CF-0002) in small muted text above the title. The Einstufung dot uses the common colour scheme (see Alle Vorgänge). Tests: `tests/TodayPage.test.tsx` (18). |
 | Diese Woche (p. 2) | `next_seven_days_items` from the same endpoint, today a toggle inside the worklist | Adapt | **Done in code (frontend).** `/woche` is now `pages/WeekPage.tsx` on `GET /dashboard/week`. Heading "Nächste 7 Tage", subline "Vorschau ab …" with the API's `today` plus one day, the first day of the API window (today+1 to today+7); the browser clock is not read. One group per date, in date order; each case once, under its earliest date in the window, with title, kind and step of that date (`entry_kind`, `entry_step`, not the case's overall next date), its Einstufung as a label, and a link to the case. The page also sorts and de-duplicates the groups itself, although the API already guarantees both. States: loading, error with "Erneut versuchen", and "Keine Termine in den nächsten 7 Tagen" with a link to Heute wichtig. Left out: the simulation's line "Eine unbestätigte Frist wird nicht als gesichert dargestellt", because the data has no "confirmed deadline" status (see the inconsistencies below). The simulation's labels ("Hohe Priorität", "Wiedervorlage", "Geplant") mix classification and date kind; the page shows the Einstufung throughout. Each card shows the case number (CF-0002) in small muted text above the title. Colours (the common scheme, see Alle Vorgänge), card style, date kinds and the error box are shared with Heute wichtig (`components/ranking/rankingDisplay.tsx`). The old dashboard is removed (section "Old dashboard: removed"). Tests: `tests/WeekPage.test.tsx` (13). |
 | Alle Vorgänge (p. 3) | `CaseList.tsx`, `GET /cases?sort=priority` | Adapt | **Done in code (frontend).** `/cases` heading "Alle Vorgänge", subline with the number of cases shown. Default sort is priority (also after "Zurücksetzen"; unknown `?sort=` values fall back to it). Columns Rang (01, 02 …), Vorgang (case number such as CF-0002 in small muted text above, company · title, next date and its kind below), Nächster Schritt / Termin, Einstufung as a filled badge; the title links to the case, "Öffnen ›" is an extra mouse target from 1280 px. Cases without a rank (completed, archived) show "–" and come last. Alle / Offen / Abgeschlossen and four Schnellfilter chips stay visible; search stays visible; Status, Risiko, Sortierung and Zurücksetzen sit behind a "Filter" button (closed by default, shows the number of active detailed filters). The banner now lists every active filter. Overdue and "heute / morgen" use the server's Berlin date from `GET /dashboard/today?limit=1` (no backend change; without it, nothing is marked). A line "N Vorschläge zur Prüfung" from `GET /dashboard/summary` appears only above zero, without a link (see "Old dashboard"). The Einstufung uses one colour scheme on all pages, for the badge here and the dots on Heute wichtig and Diese Woche: Hoch red, Mittel amber, Im Blick blue, Geplant grey. It is defined once in `components/ranking/rankingDisplay.tsx` (`CLASSIFICATION_COLOURS`). It follows the badges on p. 3; the dots on p. 1 and 2 of the simulation (Mittel blue, Im Blick green) deliberately differ from it. `tests/rankingDisplay.test.tsx` (4) checks that dot and badge match. The columns Status, Risiko and Verantwortlich are no longer shown; the Fallnummer is in the Vorgang column. Layout at 1280 / 1024 px not checked in a browser. Tests: `tests/CaseList.test.tsx` (30). |
-| Case header and seven tabs (p. 4–10) | `CaseDetail.tsx`, `TabButton.tsx` | Adapt | **Header and tab bar done in code (frontend); tab contents unchanged.** Header as on p. 4: breadcrumb "Meine Fälle / CF-0001" (link to `/cases`), "Firma · Titel", status badge, department as a small line if set. The risk badge left the header (p. 4 has none; Fallübersicht still shows it). Right side: "KI-Vorschläge prüfen" with the number of pending AI suggestions plus management summaries (from the existing `/ai-suggestions` and `/management-summaries` lists; no number at 0, hidden number if the count fails), "Verlauf anzeigen", "Fall bearbeiten" (`user_can_edit`) and "Fall löschen" (Manager), as before. Tab bar: Fallübersicht, Sachverhalt, Was ist zu tun?, Dokumente, KI-Assistent, without counts. Sachverhalt followed on 30 November (phase 2); Risiken & Widersprüche comes in phase 2, Schriftsatz prüfen and Entwurf erstellen in phase 3; KI-Assistent stays as an extra tab until then. "Was ist zu tun?" shows the current Handlungsempfehlung with the current Aufgaben below it. KI-Prüfung (`ki-pruefung`) and Verlauf (`aktivitaeten`) are views without a tab, opened from the header, with "Schließen" back to the tab you came from. Unsaved input: every tab still drops its local input when you leave it. Merging Handlungsempfehlung and Aufgaben means a half-filled task form or task edit is no longer lost when moving between recommendation and tasks; nothing is newly lost. `/aufgaben` lands at the top of "Was ist zu tun?", not at the tasks. KITab still mentions the "Tab ‚Handlungsempfehlung'" in its text (phase 2). Layout not checked in a browser. Tests: `tests/CaseDetailTabs.test.tsx` (22), `tests/caseTabs.test.tsx` (12). |
+| Case header and seven tabs (p. 4–10) | `CaseDetail.tsx`, `TabButton.tsx` | Adapt | **Header and tab bar done in code (frontend); tab contents unchanged.** Header as on p. 4: breadcrumb "Meine Fälle / CF-0001" (link to `/cases`), "Firma · Titel", status badge, department as a small line if set. The risk badge left the header (p. 4 has none; Fallübersicht still shows it). Right side: "KI-Vorschläge prüfen" with the number of pending AI suggestions plus management summaries (from the existing `/ai-suggestions` and `/management-summaries` lists; no number at 0, hidden number if the count fails), "Verlauf anzeigen", "Fall bearbeiten" (`user_can_edit`) and "Fall löschen" (Manager), as before. Tab bar: Fallübersicht, Sachverhalt, Was ist zu tun?, Risiken & Widersprüche, Dokumente, KI-Assistent, without counts. Sachverhalt and Risiken & Widersprüche followed on 30 November (phase 2); Schriftsatz prüfen and Entwurf erstellen come in phase 3; KI-Assistent stays as an extra tab until then. "Was ist zu tun?" shows the current Handlungsempfehlung with the current Aufgaben below it. KI-Prüfung (`ki-pruefung`) and Verlauf (`aktivitaeten`) are views without a tab, opened from the header, with "Schließen" back to the tab you came from. Unsaved input: every tab still drops its local input when you leave it. Merging Handlungsempfehlung and Aufgaben means a half-filled task form or task edit is no longer lost when moving between recommendation and tasks; nothing is newly lost. `/aufgaben` lands at the top of "Was ist zu tun?", not at the tasks. KITab still mentions the "Tab ‚Handlungsempfehlung'" in its text (phase 2). Layout not checked in a browser. Tests: `tests/CaseDetailTabs.test.tsx` (22), `tests/caseTabs.test.tsx` (12). |
 | Fallübersicht (p. 4) | `OverviewTab.tsx`: signal cards, latest development, approved summary | Adapt | **Done in code (frontend).** Heading "Fallübersicht", then "Fall auf einen Blick" with Status, Nächster Termin (earliest of main deadline, follow-up date and open task due dates, with its kind or task title; "Hauptfrist: …" below when another date comes first), Risiko (the case risk, see below) and Letzte Entwicklung (approved management summary, otherwise the latest approved suggestion), plus "Verantwortlich". Below it, the "Offener Handlungsbedarf" chips as before. Recommendation card: only approved AI content is labelled "Case-Flow-Empfehlung · freigegeben" (approved management summary, otherwise the latest approved suggestion); a next action stored on the case is labelled "Nächste Maßnahme (im Fall hinterlegt)"; without either, "Keine freigegebene Empfehlung" with a link to KI-Prüfung. Pending and rejected suggestions are never shown there. "Begründung anzeigen" and "Belege zum Fallkontext anzeigen (n)" stay on the card; sources show file, page and date, as clause references do not exist. "Zu den nächsten Schritten" and "Nächste Schritte" (up to three open tasks by due date) link to Was ist zu tun? via `caseTabUrl`. Tiles: Was ist zu tun? (open tasks), Dokumente (count), Verlauf (entries, opens `aktivitaeten`). Kurzkontext card unchanged. Overdue uses the server's Berlin date (row "Inconsistent today"). An unconfirmed AI risk reason, formerly shown unmarked as the risk reason when none was confirmed, now appears only under "KI-Vorschlag · nicht bestätigt". "Fall bearbeiten" is only in the case header. Left out for lack of data: "Neuer Eingang", the Sachverhalt and Risiken tiles (no tab yet; the Risiken count would need the AI intelligence call). The "Priorität" cell shows the case risk, labelled "Risiko", because `GET /cases/:id` does not return the ranking fields. The risk confirmation ("Risiko übernehmen") is not in the overview; see the open decisions. Layout not checked in a browser. Tests: `tests/OverviewTab.test.tsx` (19). |
 | Sachverhalt & Chronologie (p. 5) | `key_events` and `executive_summary` from the stored case-intelligence snapshot; case fields | Adapt | **Done in code (backend and frontend).** Tab "Sachverhalt" (`/cases/:id/sachverhalt`) between Fallübersicht and Was ist zu tun?. Details in "Sachverhalt tab" below. Tests: `tests/test_case_intelligence_latest.py` (6), `tests/SachverhaltTab.test.tsx` (17). |
 | Was ist zu tun? (p. 6) | `RecommendedActionTab.tsx`, `TasksTab.tsx` | Adapt | From one recommendation to a ranked list, each with reason and source. |
-| Risiken & Widersprüche (p. 7) | `contradictions`, `information_gaps`, `unresolved_issues` in case intelligence | New | New tab on existing data. The fact / AI assessment / open question labelling partly exists (facts vs. party claims). |
+| Risiken & Widersprüche (p. 7) | `contradictions`, `evidence_map`, `information_gaps`, `unresolved_issues` from the stored case-intelligence snapshot | New | **Done in code (frontend).** Tab "Risiken & Widersprüche" (`/cases/:id/risiken`) between Was ist zu tun? and Dokumente. Details in "Risiken & Widersprüche tab" below. Tests: `tests/RisksTab.test.tsx` (28). |
 | Dokumente (p. 8) | `DocumentsTab.tsx` | Reuse | Optional: role label per document (Kernbeleg, Neuer Eingang). That attribute does not exist yet. |
 | Schriftsatz prüfen (p. 9) | `brief_review` mode, `BriefReviewView` | Adapt | Own tab. The draft excerpt with the highlighted passage next to the findings is new. |
 | Entwurf erstellen (p. 10) | `brief_evidence`, `brief_outline`, `brief_draft` modes and their form in `CaseAssistant.tsx` | Adapt | Own tab. Dokumentart, Adressat, Ziel and Hinweise already exist as fields; "Ton" is missing. |
@@ -114,7 +114,7 @@ The tab shows the latest stored case-intelligence snapshot and the case fields. 
 **Read-only endpoint.** `GET /cases/:id/assistant/intelligence/latest` returns the latest stored snapshot with its freshness, or `null`.
 - It never starts an AI analysis and writes nothing: no snapshot and no `ai_queries` row (`latest_case_intelligence` in `services/case_intelligence.py`).
 - The sources go through the 3.9 check (`mark_assistant_sources`), as with the POST.
-- Opening the tab calls only this endpoint. `POST /cases/:id/assistant/intelligence` is unchanged; without a snapshot it starts an analysis, which is why the tab does not use it on open.
+- Opening the tab calls only this endpoint. `POST /cases/:id/assistant/intelligence` starts an analysis when there is no snapshot, which is why the tab does not use it on open. Since the Risiken step, the POST needs edit rights (`require_case_edit`), like the button; the GET needs view rights only.
 
 **Start button.** Only users who can edit the case see it.
 - "KI-Analyse starten" when there is no snapshot.
@@ -150,6 +150,83 @@ Tests:
 - Frontend `tests/SachverhaltTab.test.tsx` (17).
 - Changed: `tests/caseTabs.test.tsx` (+1) and `tests/CaseDetailTabs.test.tsx` (+2) for the URL `sachverhalt`, tab order and old links. The new and changed tests fail on the old code.
 - Backend 580 → 586 passing, frontend 157 → 177, type check clean. Layout not checked in a browser.
+
+## Risiken & Widersprüche tab
+
+The tab (`/cases/:id/risiken`) shows contradictions, missing evidence and open questions from the same stored snapshot as the Sachverhalt tab. The same rules apply:
+- Opening the tab calls only `GET …/intelligence/latest`; it never starts an analysis.
+- The content carries the label "KI-Analyse · nicht bestätigt" and the freshness line.
+- Editors see the same start button.
+- The empty states and the load error with "Erneut versuchen" are the same.
+
+The label, freshness line, start button, source display and load states are shared with Sachverhalt in `components/case-detail/caseIntelligenceParts.tsx`; they were moved there, not copied. The Sachverhalt tests pass unchanged.
+
+**Layout.**
+- Heading "Risiken & Widersprüche".
+- A subline with the counts, e.g. "1 Widerspruch · 2 fehlende Belege · 1 offene Frage". Only kinds with items are named.
+- Then one card per item, grouped as Widersprüche, fehlende Belege, offene Fragen; within a group, in the order of the analysis. Each card shows:
+  - the kind;
+  - the title;
+  - a description, where the data has one;
+  - the sources: file and "S. n", the 3.9 note "Quelle nicht mehr verfügbar – …", or "Ohne Quellenangabe";
+  - the type label with its explaining line.
+- With a snapshot but no items: "Die gespeicherte KI-Analyse enthält keine Widersprüche, fehlenden Belege oder offenen Fragen."
+
+| Snapshot field | Kind | Title / description | Sources | Type label |
+| --- | --- | --- | --- | --- |
+| `contradictions[]` | Widerspruch | `text` / – | `source_ids` | Belegte Tatsache if at least one cited source is still available; otherwise KI-Einschätzung |
+| `evidence_map[]` with `evidence_status` "contradicted" | Widerspruch | `claim` / `evidence_reason` | `source_ids` | KI-Einschätzung |
+| `evidence_map[]` with `evidence_status` "insufficient" | Fehlender Beleg | `claim` / `evidence_reason`, "Fehlt: …" from `missing_proof` | `source_ids` | KI-Einschätzung |
+| `information_gaps[]`, without the analysis notes below | Fehlender Beleg | text / – | none (plain text) | Offene Frage |
+| `unresolved_issues[]` | Offene Frage | text / – | none (plain text) | Offene Frage |
+
+The explaining lines:
+- "Belegte Tatsache – In konkret benannter Quelle dokumentiert."
+- "KI-Einschätzung – Aus Quellenabgleich abgeleitet."
+- "Offene Frage – Weitere Prüfung oder Unterlagen nötig."
+
+**Analysis notes.** The backend writes its own notes into `information_gaps`:
+- `intelligence_batches.py`: "Analyseumfang: …", "Nicht analysierte Dokumente: …", "Unvollständig verarbeitete Dokumente …", "KI-Aussagen ohne gültige Quelle …", "Semantische Themengruppierung nicht durchgeführt …";
+- `case_intelligence.py`: the fallback "Aus den freigegebenen Dokumenten konnte keine strukturierte Fall-Intelligence erzeugt werden."
+
+They describe the analysis, not missing evidence. The tab recognises them by these fixed beginnings (`ANALYSIS_NOTE_PREFIXES` in `RisksTab.tsx`), does not count them, and lists them in a separate card "Hinweise zum Analyseumfang". If the backend wording changes, a note would appear as a fehlender Beleg; the prefixes must then be changed with it.
+
+**Fields not used:**
+- `issues[]` (`facts`, `party_claims`, `counterevidence`, `gaps`): the prompt groups the same evidence a second time by topic, so items would appear twice.
+- `unsupported_statements`: already summarised in the analysis note "KI-Aussagen ohne gültige Quelle".
+- `evidence_map[]` with "direct" or "indirect": supported, so not a risk.
+- `key_facts`, `documented_obligations`, `key_events`, `key_entities`, `executive_summary`: not risks.
+- `work_status` (overdue deadline, open decisions): from the database, not the analysis; shown in Was ist zu tun?.
+
+**Left out for lack of data:**
+- **Priority badge (Hoch, Prüfen).** No field of the case analysis holds a priority or severity (`impact` exists only in the brief review). See the decision list.
+- **A short title separate from the description** for `contradictions`, `information_gaps` and `unresolved_issues`: each has one text only.
+- **Sources for gaps and open questions:** both are plain text without `source_ids`.
+- **Clause references**, as in Sachverhalt.
+- **Removing duplicates** between `contradictions` and `evidence_map` "contradicted": there is no shared key. The prompt forbids repeating items between sections.
+- **A Risiken tile in the Fallübersicht** is still not shown. It could now read the stored snapshot instead of the AI call (follow-up).
+
+**Edit rights for the analysis.** `POST /cases/:id/assistant/intelligence` now checks `require_case_edit` instead of `require_case_view`. A user who can only view gets 403 "Sie haben keine Bearbeitungsberechtigung für diesen Fall", and nothing runs: no AI call, no snapshot, no `ai_queries` row. View-only users are:
+- Shareholders;
+- Users without an access entry for the case;
+- Users whose access entry has `can_edit=false`.
+
+As in the other edit routes, the check comes before the 404, so a non-editor gets 403 for an unknown case too. Managers and Users with `can_edit` are unchanged.
+
+Tests:
+- Backend `tests/test_case_intelligence_latest.py` (+4):
+  - three view-only cases, each trying `refresh=false` and `true`. These fail on the old code;
+  - one editor case, which checks that the guard still lets editors through.
+- Frontend `tests/RisksTab.test.tsx` (28):
+  - each row of the mapping with its kind, type label, explaining line and sources;
+  - the count line in singular and plural;
+  - every analysis-note prefix;
+  - the empty states and the load error;
+  - that opening the tab makes one GET and no POST;
+  - the button: first start, refresh, none when current, none for viewers, fixed error text.
+- Changed: `tests/caseTabs.test.tsx` (+1) and `tests/CaseDetailTabs.test.tsx` (+3) for the URL `risiken`, the tab order and the edit right passed to the tab.
+- All new and changed tests fail on the old code.
+- Backend 586 → 590 passing, frontend 177 → 209, type check clean. Layout not checked in a browser.
 
 ## Navigation shell and design tokens
 
@@ -544,7 +621,9 @@ Needed during phase 1:
 - [ ] Lato as a bundled font: yes or no. Colours, sizes and icons are now taken from the PDF (section "Navigation shell and design tokens"); without Lato the system font is shown.
 
 * [ ] Was removing the "Fall-Intelligence" start button from KI-Assistent in commit 2aa56a1 ("fixing bug", 16 November) on purpose? The analysis can now be started from the Sachverhalt tab; KI-Assistent still contains the unused `CaseIntelligenceView`.
-* [ ] Should `POST /cases/:id/assistant/intelligence` require edit rights? The Sachverhalt button is shown only to users who can edit the case, but the endpoint checks only view rights, so any viewer can start an analysis through the API.
+* [x] Should `POST /cases/:id/assistant/intelligence` require edit rights? Done: it now checks `require_case_edit`, like the button (section "Risiken & Widersprüche tab").
+* [ ] Priority badge on Risiken & Widersprüche (p. 7 shows "Hoch", "Prüfen"): the case analysis has no field for it. Either the analysis gets a severity per item (prompt and schema change; older snapshots have none), or a fixed rule sets it (e.g. every Widerspruch "Hoch", everything else "Prüfen"). Until then no badge is shown.
+* [ ] Type labels on Risiken & Widersprüche: please confirm the rule. A Widerspruch with an available source is "Belegte Tatsache", a Widerspruch or fehlender Beleg rated by the AI in `evidence_map` is "KI-Einschätzung", and information gaps and open questions are "Offene Frage". The simulation shows the labels but gives no rule.
 * [ ] Whether a failed automatic case suggestion should be shown to the user in the routing history. Today it leaves no trace outside the server log.
 * [ ] Whether notes about skipped logos and signature files should be visible in the Dokumente tab.
 * [ ] 3.9 option B (keep chunk ids for unchanged text) or C (keep old chunk versions) later? Today (option A) a source cited before a document was processed again is shown as "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet"; the cited passage itself can no longer be shown.
