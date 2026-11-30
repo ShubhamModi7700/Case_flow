@@ -128,6 +128,20 @@ describe("case tab in the URL", () => {
     expect(path()).toBe("/cases/1/dokumente");
   });
 
+  it("shows the Dokumente tab in the p. 8 layout with the upload link inside it", async () => {
+    responses["/cases/1/documents"] = [{ ...DOCUMENT, is_new_incoming: true, description: "Vertrag" }];
+    open("/cases/1/dokumente");
+    expect(await screen.findByRole("heading", { level: 2, name: "Dokumente der Fallakte" })).toBeTruthy();
+    expect(screen.getByText("1 Dokument")).toBeTruthy();
+    expect(screen.getByText("Neuer Eingang")).toBeTruthy();
+    expect(screen.getByText("Hochgeladen am 20.11.2026 · Vertrag")).toBeTruthy();
+    const uploads = screen.getAllByRole("link", { name: "+ Dokumente hinzufügen" });
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0].getAttribute("href")).toBe("/documents?case_id=1&upload=1");
+    expect(tabBar().getByRole("button", { name: "Dokumente" }).getAttribute("aria-current")).toBe("page");
+    expect(path()).toBe("/cases/1/dokumente");
+  });
+
   it("opens the Sachverhalt tab from /cases/1/sachverhalt", async () => {
     open("/cases/1/sachverhalt");
     expect(await screen.findByText("Sachverhalt-Inhalt")).toBeTruthy();

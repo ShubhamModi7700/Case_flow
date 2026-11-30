@@ -62,7 +62,7 @@ afterEach(cleanup);
 function renderTab(): void {
   render(
     <MemoryRouter>
-      <DocumentsTab caseId={7} documents={DOCUMENTS} reload={async () => {}} canEdit isManager onOpenAI={() => {}} />
+      <DocumentsTab caseId={7} documents={DOCUMENTS} reload={async () => {}} canEdit isManager />
     </MemoryRouter>,
   );
 }

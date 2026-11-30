@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from pathlib import Path
 from io import BytesIO
 from html import escape
@@ -51,7 +52,9 @@ from app.services.document_indexing import (
     index_document,
 )
 from app.services.document_jobs import acquire_lease, enqueue, finish
+from app.clock import berlin_today
 from app.services.case_embeddings import refresh_case_embedding
+from app.services.case_ranking import new_document_cutoff
 from app.services.document_case_routing import (
     CaseCandidate,
     suggest_document_case_route,
@@ -642,9 +645,18 @@ def list_all_documents(
     return [_serialize_document(document) for document in documents]
 
 
+def _is_new_incoming(uploaded_at: datetime | None, cutoff: datetime) -> bool:
+    """Same window as the ranking's "Neuer Eingang"; naive times are UTC (SQLite)."""
+    if uploaded_at is None:
+        return False
+    if uploaded_at.tzinfo is None:
+        uploaded_at = uploaded_at.replace(tzinfo=timezone.utc)
+    return uploaded_at >= cutoff
+
+
 @router.get(
     "/cases/{case_id}/documents",
-    response_model=list[schemas.DocumentResponse],
+    response_model=list[schemas.CaseDocumentResponse],
 )
 def list_case_documents(
     case_id: int,
@@ -660,7 +672,14 @@ def list_case_documents(
         .order_by(models.Document.uploaded_at.desc())
         .all()
     )
-    return [_serialize_document(document) for document in documents]
+    cutoff = new_document_cutoff(berlin_today())
+    return [
+        schemas.CaseDocumentResponse(
+            **_serialize_document(document).model_dump(),
+            is_new_incoming=_is_new_incoming(document.uploaded_at, cutoff),
+        )
+        for document in documents
+    ]
 
 
 @router.patch(

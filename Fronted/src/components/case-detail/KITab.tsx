@@ -23,7 +23,7 @@ import type {
 } from "../../types";
 import { cleanAIText } from "../../utils/aiText";
 import { AnalysisCoverageNote } from "./analysisCoverage";
-import { UnavailableSourceNote, unavailableSourceText } from "../sources/UnavailableSource";
+import { UnavailableSourceNote, unavailableChunksText } from "../sources/UnavailableSource";
 
 type KITabProps = {
   caseItem: CaseItem;
@@ -311,7 +311,7 @@ export default function KITab({
         status_reason: summaryForm.status_reason || null,
         relevant_document_ids: pendingSummary.relevant_document_ids,
       });
-      setNotice("Der KI-Entwurf wurde bestätigt. Die freigegebene Handlungsempfehlung ist jetzt im Tab „Handlungsempfehlung“ verfügbar.");
+      setNotice("Der KI-Entwurf wurde bestätigt. Die freigegebene Handlungsempfehlung ist jetzt im Tab „Was ist zu tun?“ verfügbar.");
       await Promise.all([loadAIData(), onCaseChanged()]);
     } catch (requestError) {
       setError(
@@ -560,7 +560,7 @@ export default function KITab({
 
           <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Entwurf der Handlungsempfehlung</p>
-            <p className="mt-1 text-sm text-slate-600">Hier prüfen und bearbeiten Sie den noch nicht freigegebenen KI-Entwurf. Erst nach Ihrer Bestätigung erscheint die freigegebene Fassung im separaten Tab „Handlungsempfehlung“.</p>
+            <p className="mt-1 text-sm text-slate-600">Hier prüfen und bearbeiten Sie den noch nicht freigegebenen KI-Entwurf. Erst nach Ihrer Bestätigung erscheint die freigegebene Fassung im Tab „Was ist zu tun?“.</p>
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <div className="lg:col-span-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -880,7 +880,7 @@ export default function KITab({
               <p className="mt-1">{pendingSuggestion.relevant_document_ids.length} relevante Dokument(e) · {pendingSuggestion.relevant_chunk_ids.length} Textabschnitt(e)</p>
               {(pendingSuggestion.unavailable_chunk_ids?.length ?? 0) > 0 && (
                 <p className="mt-1 text-xs leading-5 text-amber-800">
-                  {`${unavailableSourceText()}: ${pendingSuggestion.unavailable_chunk_ids!.length} Textabschnitt(e)`}
+                  {`${unavailableChunksText(pendingSuggestion, documentsById)}: ${pendingSuggestion.unavailable_chunk_ids!.length} Textabschnitt(e)`}
                 </p>
               )}
               {pendingSuggestion.relevant_document_ids.length > 0 && (

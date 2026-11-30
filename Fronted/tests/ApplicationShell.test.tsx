@@ -152,7 +152,8 @@ describe("search field in the top bar", () => {
 
     expect(window.location.pathname).toBe("/cases");
     expect(new URLSearchParams(window.location.search).get("search")).toBe("Müller & Co");
-    expect(await screen.findByRole("heading", { name: "Alle Vorgänge" })).toBeTruthy();
+    // "Alle N Vorgänge" once loaded, "Alle Vorgänge" before.
+    expect(await screen.findByRole("heading", { name: /^Alle (\d+ )?Vorgänge$/ })).toBeTruthy();
     expect((field as HTMLInputElement).value).toBe("");
   });
 

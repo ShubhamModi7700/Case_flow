@@ -5,12 +5,13 @@ import KITab from "../src/components/case-detail/KITab";
 import {
   analyzeDocument,
   approveAISuggestion,
+  approveManagementSummary,
   generateManagementSummary,
   getCaseAISuggestions,
   getManagementSummaries,
   processDocument,
 } from "../src/services/ai";
-import type { AISuggestion, CaseItem, DocumentItem } from "../src/types";
+import type { AISuggestion, CaseAISummary, CaseItem, DocumentItem } from "../src/types";
 
 vi.mock("../src/services/ai", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/services/ai")>();
@@ -18,6 +19,7 @@ vi.mock("../src/services/ai", async (importOriginal) => {
     ...original,
     analyzeDocument: vi.fn(),
     approveAISuggestion: vi.fn(),
+    approveManagementSummary: vi.fn(),
     generateManagementSummary: vi.fn(),
     getCaseAISuggestions: vi.fn(),
     getManagementSummaries: vi.fn(),
@@ -97,5 +99,35 @@ describe("KI-Tab: Dokumente analysieren & Zusammenfassung", () => {
 
     expect(await screen.findByText(/Der Suchindex des Falls konnte nicht aktualisiert werden/)).toBeTruthy();
     expect(approveAISuggestion).toHaveBeenCalledOnce();
+  });
+});
+
+describe("KI-Tab: points to the tab „Was ist zu tun?“", () => {
+  const PENDING_SUMMARY = {
+    id: 7, case_id: 12, short_case_summary: "Lieferstreit offen.", document_facts: [],
+    document_fact_sources: [], interpretation: null, responsible_role: null,
+    action_justification: null, uncertainty_notes: [], latest_development: null,
+    next_required_action: "Stellungnahme vorbereiten", open_deadline: null, deadline_comment: null,
+    suggested_risk: null, risk_comment: null, suggested_status: null, status_reason: null,
+    relevant_document_ids: [], relevant_chunk_ids: [], status: "Pending",
+    created_at: "2026-11-20T10:00:00Z", reviewed_at: null,
+  } as CaseAISummary;
+
+  it("names „Was ist zu tun?“, not the old tab „Handlungsempfehlung“, in the draft hint and after approval", async () => {
+    vi.mocked(getManagementSummaries).mockResolvedValue([PENDING_SUMMARY]);
+    vi.mocked(approveManagementSummary).mockResolvedValue(undefined as never);
+    render(
+      <KITab caseItem={CASE} documents={[]} canEdit isManager onCaseChanged={vi.fn().mockResolvedValue(undefined)} />,
+    );
+
+    expect(await screen.findByText(/erscheint die freigegebene Fassung im Tab „Was ist zu tun\?“/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Bestätigen und in Fall übernehmen" }));
+
+    expect(
+      await screen.findByText(/Die freigegebene Handlungsempfehlung ist jetzt im Tab „Was ist zu tun\?“ verfügbar/),
+    ).toBeTruthy();
+    expect(approveManagementSummary).toHaveBeenCalledOnce();
+    expect(document.body.textContent).not.toContain("Tab „Handlungsempfehlung“");
   });
 });

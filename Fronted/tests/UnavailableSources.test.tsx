@@ -107,6 +107,44 @@ describe("Quellen nach erneuter Verarbeitung (Audit 3.9)", () => {
     expect(screen.getByText(`${NOTE}: 2 Textabschnitt(e)`)).toBeTruthy();
   });
 
+  describe("KI-Prüfung: cause of the missing sections on the suggestion card", () => {
+    // Suggestion created 20.11. at 10:00; documents processed before that
+    // still have the sections the suggestion cited.
+    const BEFORE = "2026-11-19T10:00:00Z";
+    const AFTER = "2026-11-21T10:00:00Z";
+    const processed = (id: number, name: string, at: string) => ({ ...documentItem(id, name), processed_at: at });
+
+    it("says 'gelöscht' when a relevant document is gone and no remaining one was processed again", async () => {
+      responses["/cases/1/ai-suggestions"] = [{ ...PENDING_SUGGESTION, relevant_document_ids: [2, 7] }];
+      const documents = [processed(1, "vertrag.pdf", BEFORE), processed(2, "rechnung.pdf", BEFORE)];
+      render(<KITab caseItem={CASE} documents={documents} canEdit isManager onCaseChanged={vi.fn()} />);
+
+      expect(
+        await screen.findByText("Quelle nicht mehr verfügbar – Dokument wurde gelöscht: 2 Textabschnitt(e)"),
+      ).toBeTruthy();
+      expect(document.body.textContent).not.toContain("neu verarbeitet: 2");
+    });
+
+    it("keeps 'neu verarbeitet' when no relevant document is gone", async () => {
+      const documents = [processed(1, "vertrag.pdf", AFTER), processed(2, "rechnung.pdf", BEFORE)];
+      render(<KITab caseItem={CASE} documents={documents} canEdit isManager onCaseChanged={vi.fn()} />);
+
+      expect(await screen.findByText(`${NOTE}: 2 Textabschnitt(e)`)).toBeTruthy();
+    });
+
+    it("names both causes when a document is gone and another was processed again after the suggestion", async () => {
+      responses["/cases/1/ai-suggestions"] = [{ ...PENDING_SUGGESTION, relevant_document_ids: [2, 7] }];
+      const documents = [processed(1, "vertrag.pdf", AFTER), processed(2, "rechnung.pdf", BEFORE)];
+      render(<KITab caseItem={CASE} documents={documents} canEdit isManager onCaseChanged={vi.fn()} />);
+
+      expect(
+        await screen.findByText(
+          "Quelle nicht mehr verfügbar – Dokument wurde gelöscht oder neu verarbeitet: 2 Textabschnitt(e)",
+        ),
+      ).toBeTruthy();
+    });
+  });
+
   it("KI-Prüfung: approved summary shows the note for the old source, the other source unchanged", async () => {
     render(<KITab caseItem={CASE} documents={DOCUMENTS} canEdit isManager onCaseChanged={vi.fn()} />);
 

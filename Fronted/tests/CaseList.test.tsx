@@ -153,6 +153,12 @@ async function settle() {
   await act(async () => {});
 }
 
+// Group, chips, search and the detailed filters sit behind "Filter".
+async function openFilters() {
+  const toggle = await screen.findByRole("button", { name: /^Filter( \(\d+\))?$/ });
+  if (toggle.getAttribute("aria-expanded") !== "true") await userEvent.click(toggle);
+}
+
 describe("rank order", () => {
   it("lists ranked cases by rank as two digits and cases without rank last with –", async () => {
     server.cases = [
@@ -222,11 +228,18 @@ describe("rank order", () => {
 });
 
 describe("header", () => {
-  it("names the page Alle Vorgänge and counts the cases shown", async () => {
+  it("names the page 'Alle N Vorgänge' with the kicker and keeps the subline", async () => {
     server.cases = [ranked(1, 1), ranked(2, 2), makeCase(3, { status: "Completed" })];
     open();
-    expect(await screen.findByRole("heading", { level: 1, name: "Alle Vorgänge" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Alle 3 Vorgänge" })).toBeTruthy();
+    expect(screen.getByText("Meine Fälle / Gesamtübersicht")).toBeTruthy();
     expect(await screen.findByText("3 Vorgänge · Reihenfolge nach Handlungsbedarf")).toBeTruthy();
+  });
+
+  it("names the page 'Alle Vorgänge' without a number while loading", () => {
+    vi.mocked(api.get).mockReturnValue(new Promise(() => {}));
+    open();
+    expect(screen.getByRole("heading", { level: 1, name: "Alle Vorgänge" })).toBeTruthy();
   });
 
   it("uses the singular for one case", async () => {
@@ -255,6 +268,7 @@ describe("quick filters", () => {
     ["Maßnahme fehlt", "missing_next_action", "true", true],
   ] as const)("%s switches ?%s on and off and keeps other parameters", async (label, param, value, sent) => {
     open("?search=abc");
+    await openFilters();
     const chip = await screen.findByRole("button", { name: label });
     expect(chip.getAttribute("aria-pressed")).toBe("false");
 
@@ -275,6 +289,7 @@ describe("quick filters", () => {
 
   it("shows a chip as pressed when its parameter is in the URL and combines chips", async () => {
     open("?overdue=true");
+    await openFilters();
     expect((await screen.findByRole("button", { name: "Überfällig" })).getAttribute("aria-pressed")).toBe(
       "true",
     );
@@ -323,6 +338,7 @@ describe("existing filters", () => {
 
   it("sets status_group with Offen and clears the management filters", async () => {
     open("?overdue=true&missing_owner=true&search=x");
+    await openFilters();
     await userEvent.click(await screen.findByRole("button", { name: "Offen" }));
 
     expect(params().get("status_group")).toBe("open");
@@ -338,9 +354,9 @@ describe("existing filters", () => {
     expect(params().has("status_group")).toBe(false);
   });
 
-  it("counts active detailed filters and clears everything with Zurücksetzen", async () => {
+  it("counts every active filter and clears everything with Zurücksetzen", async () => {
     open("?status=New&risk=Low&sort=caseAsc&search=x&overdue=true");
-    const toggle = await screen.findByRole("button", { name: "Filter (3)" });
+    const toggle = await screen.findByRole("button", { name: "Filter (5)" });
     await userEvent.click(toggle);
 
     await userEvent.click(screen.getByRole("button", { name: "Zurücksetzen" }));
@@ -379,6 +395,7 @@ describe("existing filters", () => {
   it("shows the banner for URL filters and removes them with Filter entfernen", async () => {
     open("?upcoming=true&risk=High");
     expect(await screen.findByText("Anstehende Fristen · Hohes Risiko")).toBeTruthy();
+    await openFilters();
     expect(screen.getByRole("button", { name: "Hohes Risiko" }).getAttribute("aria-pressed")).toBe("true");
     await waitFor(() =>
       expect(lastCaseRequest()).toEqual(expect.objectContaining({ upcoming: true, risk: "High" })),
@@ -388,6 +405,108 @@ describe("existing filters", () => {
 
     expect(screen.getByTestId("location").textContent).toBe("");
     expect(screen.queryByText(/Aktiver Management-Filter/)).toBeNull();
+  });
+});
+
+describe("default view: list only, filters behind the Filter button", () => {
+  it("hides group buttons, quick-filter chips and the search box until Filter is opened", async () => {
+    server.cases = [ranked(1, 1)];
+    open();
+    await rowOf("Firma 1 · Titel 1");
+
+    const toggle = screen.getByRole("button", { name: "Filter" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    for (const name of ["Alle", "Offen", "Abgeschlossen", "Überfällig", "Hohes Risiko", "Ohne Zuständigkeit", "Maßnahme fehlt", "Suchen"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.queryByRole("textbox", { name: "Vorgänge durchsuchen" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Schnellfilter" })).toBeNull();
+    // The review line and "+ Fall anlegen" stay outside.
+    expect(screen.getByRole("link", { name: "+ Fall anlegen" })).toBeTruthy();
+
+    await userEvent.click(toggle);
+
+    expect(screen.getByRole("group", { name: "Schnellfilter" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Offen" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Vorgänge durchsuchen" })).toBeTruthy();
+  });
+
+  it.each([
+    ["?overdue=true&search=abc", "Filter (2)"],
+    ["?status_group=open&missing_owner=true&missing_next_action=true", "Filter (3)"],
+    ["?risk=High", "Filter (1)"],
+    ["?upcoming=true", "Filter (1)"],
+    ["", "Filter"],
+  ])("counts the active filters of %s on the button", async (search, label) => {
+    open(search);
+    expect(await screen.findByRole("button", { name: label })).toBeTruthy();
+  });
+
+  it("shows the search term in the banner, since the search box is hidden", async () => {
+    open("?search=Nordwerk&overdue=true");
+    expect(await screen.findByText("Überfällige Fristen · Suche: „Nordwerk“")).toBeTruthy();
+    await waitFor(() =>
+      expect(lastCaseRequest()).toEqual(expect.objectContaining({ search: "Nordwerk", overdue: true })),
+    );
+  });
+
+  it("a chip behind the button still sets its URL parameter and request, and raises the count", async () => {
+    open("?search=abc");
+    await openFilters();
+    await userEvent.click(screen.getByRole("button", { name: "Ohne Zuständigkeit" }));
+
+    expect(params().get("missing_owner")).toBe("true");
+    expect(params().get("search")).toBe("abc");
+    await waitFor(() => expect(lastCaseRequest().missing_owner).toBe(true));
+    expect(screen.getByRole("button", { name: "Filter (2)" }).getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+describe("compact rows with long texts", () => {
+  const LONG_STEP = `Stellungnahme vorbereiten. ${"Weitere Einzelheiten zum Vorgehen. ".repeat(20)}Ende.`;
+  const LONG_COMPANY = "Nordwerk Maschinen- und Anlagenbau Gesellschaft mit beschränkter Haftung & Co. KG";
+
+  it("cuts the title and next step to one line and keeps the full text in a title attribute", async () => {
+    server.cases = [
+      ranked(1, 1, {
+        company: LONG_COMPANY,
+        title: "Kaufpreisforderung",
+        next_step: LONG_STEP,
+        classification: "Hoch",
+      }),
+    ];
+    open();
+
+    const fullTitle = `${LONG_COMPANY} · Kaufpreisforderung`;
+    const link = await screen.findByRole("link", { name: fullTitle });
+    expect(link.getAttribute("title")).toBe(fullTitle);
+    expect(link.className).toContain("truncate");
+
+    const step = within(link.closest("tr") as HTMLElement).getByText(LONG_STEP);
+    expect(step.getAttribute("title")).toBe(LONG_STEP);
+    expect(step.className).toContain("truncate");
+  });
+
+  it("keeps the overdue marker outside the cut step text", async () => {
+    server.today = "2026-11-26";
+    server.cases = [
+      ranked(1, 1, {
+        company: "Nordwerk",
+        title: "A",
+        next_step: LONG_STEP,
+        next_date: "2026-11-20",
+        next_date_kind: "task",
+      }),
+    ];
+    open();
+
+    const row = await rowOf("Nordwerk · A");
+    const marker = await within(row).findByText("überfällig");
+    const step = within(row).getByText(LONG_STEP);
+    expect(step.contains(marker)).toBe(false);
+    const suffix = marker.parentElement as HTMLElement;
+    expect(suffix.className).toContain("shrink-0");
+    expect(suffix.className).not.toContain("truncate");
   });
 });
 
@@ -439,7 +558,8 @@ describe("overdue uses the server date", () => {
 
     // The server date has arrived once "heute" is shown.
     const control = await rowOf("Kontrolle · B");
-    expect(await within(control).findByText(/Heute erledigen · Aufgabe heute/)).toBeTruthy();
+    expect(await within(control).findByText("· Aufgabe heute")).toBeTruthy();
+    expect(within(control).getByText("Heute erledigen")).toBeTruthy();
     expect(within(await rowOf("Nordwerk · A")).queryByText("überfällig")).toBeNull();
   });
 

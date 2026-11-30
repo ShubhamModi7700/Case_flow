@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 import { api } from "../src/api";
-import TodayPage, { greetingFor } from "../src/pages/TodayPage";
+import { FolderIcon, LayersIcon } from "../src/components/shell/ShellIcons";
+import TodayPage, { greetingFor, isDashboardTodayData } from "../src/pages/TodayPage";
 import type {
   DashboardTodayData,
   RankedCaseItem,
@@ -278,6 +279,130 @@ describe("Heute wichtig", () => {
     expect(screen.queryByText("Kritisch")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Priorisierte Maßnahmen" })).toBeNull();
     expect(api.get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("long texts from real data", () => {
+  const LONG_STEP = Array.from(
+    { length: 12 },
+    (_, line) => `Zeile ${line + 1}: Schriftsatz prüfen, Fristen abgleichen und Mandanten informieren.`,
+  ).join("\n");
+  const LONG_COMPANY = "Nordwerk Maschinen- und Anlagenbau Gesellschaft mit beschränkter Haftung & Co. KG";
+
+  it("clamps title and next step to two lines and keeps the full text in a title attribute", async () => {
+    mockToday(response([
+      item(1, LONG_COMPANY, "Kaufpreisforderung aus Liefervertrag", "Hoch", "2026-11-19", "deadline", {
+        next_step: LONG_STEP,
+      }),
+    ]));
+    open();
+
+    const [row] = await rows();
+    const fullTitle = `${LONG_COMPANY} · Kaufpreisforderung aus Liefervertrag`;
+    const heading = within(row).getByRole("heading", { level: 3 });
+    expect(heading.textContent).toBe(`Einstufung Hoch: ${fullTitle}`);
+    expect(heading.getAttribute("title")).toBe(fullTitle);
+    expect(heading.className).toContain("line-clamp-2");
+
+    const step = within(row).getByText((_, element) => element?.textContent === LONG_STEP && element.tagName === "P");
+    expect(step.getAttribute("title")).toBe(LONG_STEP);
+    expect(step.className).toContain("line-clamp-2");
+  });
+
+  it("shows the placeholder step in full in its title attribute when no step is set", async () => {
+    mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: null })]));
+    open();
+
+    const step = within((await rows())[0]).getByText("Nächste Maßnahme festlegen");
+    expect(step.getAttribute("title")).toBe("Nächste Maßnahme festlegen");
+  });
+
+  it("cuts the reasons line to one line with the full text in a title attribute", async () => {
+    const reasons = ["Frist morgen", "Neuer Eingang (3 Dokumente)", "Aufgabe überfällig", "Hohes Risiko bestätigt"];
+    mockToday(response([
+      item(1, "Nordwerk", "A", "Hoch", "2026-11-19", "deadline", { classification_reasons: reasons }),
+    ]));
+    open();
+
+    const line = within((await rows())[0]).getByText(`Hoch: ${reasons.join(" · ")}`);
+    expect(line.getAttribute("title")).toBe(`Hoch: ${reasons.join(" · ")}`);
+    expect(line.className).toContain("truncate");
+  });
+});
+
+describe("header lines and icons", () => {
+  it("shows 'Heute wichtig / Stand' with the API date above the greeting and the hint below the subline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-01T09:00:00Z"));
+    mockToday(response(simulation, 10, "2026-11-30"));
+    open();
+    await rows();
+
+    const kicker = screen.getByText("Heute wichtig / Stand: 30.11.2026");
+    const greeting = screen.getByRole("heading", { level: 1 });
+    expect(kicker.compareDocumentPosition(greeting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const subline = screen.getByText(/^10 offene Fälle\./);
+    const hint = screen.getByText("Wählen Sie einen Vorgang aus oder öffnen Sie die Liste aller Fälle.");
+    expect(subline.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("does not show the hint when there are no open cases", async () => {
+    mockToday(response([], 0));
+    open();
+    await screen.findByText("Heute wichtig / Stand: 18.11.2026");
+    expect(screen.queryByText(/Wählen Sie einen Vorgang aus/)).toBeNull();
+  });
+
+  it("shows the layers icon on 'weitere Vorgänge' and the folder icon on 'Unterlagen hinzufügen'", async () => {
+    const layers = render(<LayersIcon className="text-brand" />).container.innerHTML;
+    const folder = render(<FolderIcon className="text-brand" />).container.innerHTML;
+    cleanup();
+
+    mockToday(response(simulation));
+    open();
+    await rows();
+
+    const more = screen.getByTestId("weitere-vorgaenge");
+    expect(more.querySelector("svg")?.outerHTML).toBe(layers);
+
+    const upload = screen.getByRole("region", { name: "Unterlagen hinzufügen" });
+    expect(upload.querySelector("svg")?.outerHTML).toBe(folder);
+  });
+});
+
+describe("invalid API answer", () => {
+  const HTML = "<!doctype html><html><head><title>Case Flow</title></head><body><div id=\"root\"></div></body></html>";
+
+  it.each([
+    ["an HTML page", HTML],
+    ["an object without items", { today: "2026-11-18", timezone: "Europe/Berlin", total_open_cases: 3 }],
+    ["an object without a count", { today: "2026-11-18", timezone: "Europe/Berlin", items: [] }],
+    ["an empty answer", ""],
+  ])("shows the German error state for %s, never 'undefined'", async (_, data) => {
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ data })
+      .mockResolvedValueOnce({ data: response(simulation) });
+    open();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Heute wichtig konnte nicht geladen werden.");
+    expect(document.body.textContent).not.toContain("undefined");
+    expect(document.body.textContent).not.toContain("NaN");
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Erneut versuchen" }));
+    expect(rowTitles(await rows())[0]).toBe("Nordwerk · Kaufpreisforderung");
+  });
+
+  it("accepts a valid answer and rejects items without a known classification", () => {
+    expect(isDashboardTodayData(response(simulation))).toBe(true);
+    expect(isDashboardTodayData(response([], 0))).toBe(true);
+    expect(isDashboardTodayData(HTML)).toBe(false);
+    expect(isDashboardTodayData(null)).toBe(false);
+    expect(isDashboardTodayData({ ...response(simulation), today: "morgen" })).toBe(false);
+    expect(
+      isDashboardTodayData(response([{ ...simulation[0], classification: "Dringend" as RankingClass }])),
+    ).toBe(false);
   });
 });
 

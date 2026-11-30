@@ -448,6 +448,16 @@ class DocumentResponse(BaseModel):
     )
 
 
+class CaseDocumentResponse(DocumentResponse):
+    """A document in GET /cases/:id/documents (Dokumente tab).
+
+    is_new_incoming: uploaded on the last NEW_DOCUMENT_DAYS Berlin calendar
+    days (server date), the same window as the ranking reason "Neuer Eingang".
+    """
+
+    is_new_incoming: bool = False
+
+
 class DocumentDownloadResponse(BaseModel):
     download_url: str
     file_name: str

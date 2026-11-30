@@ -10,6 +10,7 @@ import {
   LoadError,
   caseTitle,
 } from "../components/ranking/rankingDisplay";
+import { FolderIcon, LayersIcon } from "../components/shell/ShellIcons";
 import { formatCaseNumber } from "../types";
 import type { DashboardTodayData, RankedCaseItem } from "../types/dashboard";
 import { daysBetween, formatApiDate } from "../utils/apiDate";
@@ -26,6 +27,39 @@ const MIN_ROWS = 3;
 export function selectTodayRows(items: RankedCaseItem[]): RankedCaseItem[] {
   return items.filter(
     (item, index) => index < MIN_ROWS || item.classification === "Hoch",
+  );
+}
+
+const CLASSES = new Set(["Hoch", "Mittel", "Im Blick", "Geplant"]);
+const API_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isRankedCaseItem(value: unknown): value is RankedCaseItem {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.case_id === "number" &&
+    typeof item.title === "string" &&
+    typeof item.classification === "string" &&
+    CLASSES.has(item.classification) &&
+    Array.isArray(item.classification_reasons)
+  );
+}
+
+/**
+ * True only for a usable GET /dashboard/today answer. A misrouted request can
+ * return an HTML page with status 200; that must show the error state, not
+ * "undefined offene Fälle".
+ */
+export function isDashboardTodayData(value: unknown): value is DashboardTodayData {
+  if (typeof value !== "object" || value === null) return false;
+  const data = value as Record<string, unknown>;
+  return (
+    typeof data.today === "string" &&
+    API_DATE.test(data.today) &&
+    typeof data.total_open_cases === "number" &&
+    Number.isFinite(data.total_open_cases) &&
+    Array.isArray(data.items) &&
+    data.items.every(isRankedCaseItem)
   );
 }
 
@@ -76,10 +110,17 @@ export default function TodayPage() {
     setFailed(false);
     setData(null);
     api
-      .get<DashboardTodayData>("/dashboard/today", {
+      .get<unknown>("/dashboard/today", {
         params: { limit: TODAY_REQUEST_LIMIT },
       })
-      .then((response) => setData(response.data))
+      .then((response) => {
+        if (isDashboardTodayData(response.data)) {
+          setData(response.data);
+        } else {
+          console.error("Ungültige Antwort von /dashboard/today:", response.data);
+          setFailed(true);
+        }
+      })
       .catch((requestError) => {
         console.error(requestError);
         setFailed(true);
@@ -110,6 +151,9 @@ export default function TodayPage() {
   return (
     <div className="mx-auto max-w-[1260px] p-8 text-ink-soft">
       <header>
+        <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
+          Heute wichtig / Stand: {formatApiDate(data.today)}
+        </p>
         <h1 className="text-page-title font-bold leading-tight text-ink">
           {greetingFor(currentHour(data.timezone))}
         </h1>
@@ -118,6 +162,11 @@ export default function TodayPage() {
             ? "Keine offenen Fälle."
             : `${total} ${total === 1 ? "offener Fall" : "offene Fälle"}. Case Flow zeigt zuerst, wo Handlungsbedarf besteht.`}
         </p>
+        {total > 0 && (
+          <p className="mt-1 text-muted">
+            Wählen Sie einen Vorgang aus oder öffnen Sie die Liste aller Fälle.
+          </p>
+        )}
       </header>
 
       <section aria-labelledby="heute-wichtig" className="mt-8">
@@ -157,16 +206,22 @@ export default function TodayPage() {
         )}
 
         {remaining > 0 && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-card bg-brand-soft px-5 py-3">
-            <div>
-              <p className="font-semibold text-ink">
-                {remaining === 1
-                  ? "1 weiterer Vorgang vorhanden"
-                  : `${remaining} weitere Vorgänge vorhanden`}
-              </p>
-              <p className="text-sm text-ink-soft">
-                Alle {total} Vorgänge und ihre Priorisierung ansehen
-              </p>
+          <div
+            data-testid="weitere-vorgaenge"
+            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-card bg-brand-soft px-5 py-3"
+          >
+            <div className="flex items-center gap-4">
+              <LayersIcon className="text-brand" />
+              <div>
+                <p className="font-semibold text-ink">
+                  {remaining === 1
+                    ? "1 weiterer Vorgang vorhanden"
+                    : `${remaining} weitere Vorgänge vorhanden`}
+                </p>
+                <p className="text-sm text-ink-soft">
+                  Alle {total} Vorgänge und ihre Priorisierung ansehen
+                </p>
+              </div>
             </div>
             <Link to="/cases" className="font-semibold text-brand hover:underline">
               Alle {total} anzeigen <span aria-hidden="true">›</span>
@@ -180,11 +235,14 @@ export default function TodayPage() {
           aria-labelledby="unterlagen-hinzufuegen"
           className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface px-6 py-4"
         >
-          <div>
-            <h2 id="unterlagen-hinzufuegen" className="text-lg font-semibold text-ink">
-              Unterlagen hinzufügen
-            </h2>
-            <p className="text-sm text-muted">E-Mails mit Anhängen · PDF · Word · Excel</p>
+          <div className="flex items-center gap-4">
+            <FolderIcon className="text-brand" />
+            <div>
+              <h2 id="unterlagen-hinzufuegen" className="text-lg font-semibold text-ink">
+                Unterlagen hinzufügen
+              </h2>
+              <p className="text-sm text-muted">E-Mails mit Anhängen · PDF · Word · Excel</p>
+            </div>
           </div>
           <Link
             to="/documents?upload=1"
@@ -203,27 +261,36 @@ type TodayRowProps = { item: RankedCaseItem; today: string; primary: boolean };
 function TodayRow({ item, today, primary }: TodayRowProps) {
   const titleId = useId();
   const urgent = item.classification === "Hoch" || item.classification === "Mittel";
+  const title = caseTitle(item);
+  const step = item.next_step || "Nächste Maßnahme festlegen";
+  const reasons = `${item.classification}: ${item.classification_reasons.join(" · ")}`;
 
+  // Real next steps run to ten lines and more; the card shows two lines of
+  // title and step and one line of reasons. The full text stays in the DOM
+  // and in the title attribute.
   return (
     <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto]`}>
       <ClassificationDot classification={item.classification} className="h-3 w-3" />
 
       <div className="min-w-0">
         <p className="text-xs text-muted tabular-nums">{formatCaseNumber(item.case_id)}</p>
-        <h3 id={titleId} className="text-lg font-semibold text-ink">
+        <h3 id={titleId} title={title} className="line-clamp-2 break-words text-lg font-semibold text-ink">
           <span className="sr-only">Einstufung {item.classification}: </span>
-          {caseTitle(item)}
+          {title}
         </h3>
-        <p className={urgent ? "mt-1 text-brand" : "mt-1 text-muted"}>
-          {item.next_step || "Nächste Maßnahme festlegen"}
+        <p
+          title={step}
+          className={`mt-1 line-clamp-2 break-words ${urgent ? "text-brand" : "text-muted"}`}
+        >
+          {step}
         </p>
       </div>
 
-      <div className="col-start-2 md:col-start-auto">
+      <div className="col-start-2 min-w-0 md:col-start-auto">
         <p>{nextDateLabel(item, today)}</p>
         {item.classification_reasons.length > 0 && (
-          <p className="mt-1 text-sm text-muted">
-            {item.classification}: {item.classification_reasons.join(" · ")}
+          <p title={reasons} className="mt-1 truncate text-sm text-muted">
+            {reasons}
           </p>
         )}
       </div>

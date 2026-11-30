@@ -379,10 +379,7 @@ export default function CaseList() {
   const activeFilter =
     getActiveFilterLabels(searchParams).join(" · ");
 
-  const detailFilterCount =
-    (searchParams.get("status") ? 1 : 0) +
-    (searchParams.get("risk") ? 1 : 0) +
-    (searchParams.get("sort") ? 1 : 0);
+  const activeFilterCount = countActiveFilters(searchParams);
 
   const groupButton = (selected: boolean) =>
     `rounded-nav px-4 py-2 text-sm font-semibold ${
@@ -399,11 +396,13 @@ export default function CaseList() {
       <header className="mb-6 flex flex-wrap items-start justify-between gap-6">
         <div>
           <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
-            Meine Fälle
+            Meine Fälle / Gesamtübersicht
           </p>
 
           <h1 className="text-page-title font-bold leading-tight text-ink">
-            Alle Vorgänge
+            {!loading && !error
+              ? `Alle ${sortedCases.length} Vorgänge`
+              : "Alle Vorgänge"}
           </h1>
 
           {!loading && !error && (
@@ -440,183 +439,190 @@ export default function CaseList() {
         </p>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="inline-flex rounded-control border border-line bg-surface p-1">
-          <button
-            type="button"
-            onClick={() => setCaseGroup("")}
-            className={groupButton(
-              !searchParams.get("status_group"),
-            )}
-          >
-            Alle
-          </button>
-          <button
-            type="button"
-            onClick={() => setCaseGroup("open")}
-            className={groupButton(
-              searchParams.get("status_group") === "open",
-            )}
-          >
-            Offen
-          </button>
-          <button
-            type="button"
-            onClick={() => setCaseGroup("completed")}
-            className={groupButton(
-              searchParams.get("status_group") ===
-                "completed",
-            )}
-          >
-            Abgeschlossen
-          </button>
-        </div>
-
-        <div
-          role="group"
-          aria-label="Schnellfilter"
-          className="flex flex-wrap gap-2"
+      {/* The default view is the list only (simulation p. 3). Group, quick
+          filters, search, status, risk and sort sit behind "Filter"; the
+          handlers and URL parameters are the same as before. */}
+      <div className="mb-4 flex justify-end">
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls={filterPanelId}
+          onClick={() => setFiltersOpen((open) => !open)}
+          className="rounded-control border border-line bg-brand-soft px-5 py-2.5 text-sm font-semibold text-brand"
         >
-          {QUICK_FILTERS.map((chip) => {
-            const pressed =
-              searchParams.get(chip.param) === chip.value;
-
-            return (
-              <button
-                key={chip.param}
-                type="button"
-                aria-pressed={pressed}
-                onClick={() =>
-                  toggleQuickFilter(chip.param, chip.value)
-                }
-                className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
-                  pressed
-                    ? "border-brand bg-brand text-white"
-                    : "border-line bg-surface text-ink-soft hover:bg-brand-soft"
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
-        </div>
+          {activeFilterCount > 0
+            ? `Filter (${activeFilterCount})`
+            : "Filter"}
+        </button>
       </div>
 
-      <form onSubmit={handleSearch} className="mb-4">
-        <div className="flex flex-wrap gap-3">
-          <input
-            value={search}
-            onChange={(event) =>
-              setSearch(event.target.value)
-            }
-            aria-label="Vorgänge durchsuchen"
-            placeholder="Fallnummer, Titel, Unternehmen, Kontakt oder Verantwortliche Person"
-            className={`min-w-0 flex-1 basis-72 ${controlClass}`}
-          />
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="rounded-control bg-brand px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
-          >
-            {loading ? "Lädt..." : "Suchen"}
-          </button>
-
-          <button
-            type="button"
-            aria-expanded={filtersOpen}
-            aria-controls={filterPanelId}
-            onClick={() => setFiltersOpen((open) => !open)}
-            className="rounded-control border border-line bg-brand-soft px-5 py-2.5 text-sm font-semibold text-brand"
-          >
-            {detailFilterCount > 0
-              ? `Filter (${detailFilterCount})`
-              : "Filter"}
-          </button>
-        </div>
-
-        <div
-          id={filterPanelId}
-          hidden={!filtersOpen}
-          className="mt-3 flex flex-wrap gap-3 rounded-card border border-line bg-surface p-4"
-        >
-          <select
-            value={status}
-            onChange={(event) =>
-              setStatus(event.target.value)
-            }
-            aria-label="Status"
-            className={controlClass}
-          >
-            <option value="">Alle Status</option>
-            <option value="New">Neu</option>
-            <option value="Under Review">
-              In Prüfung
-            </option>
-            <option value="In Progress">
-              In Bearbeitung
-            </option>
-            <option value="Waiting">
-              Wartend
-            </option>
-            <option value="Completed">
+      <div
+        id={filterPanelId}
+        hidden={!filtersOpen}
+        className="mb-4 space-y-3 rounded-card border border-line bg-surface p-4"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex rounded-control border border-line bg-surface p-1">
+            <button
+              type="button"
+              onClick={() => setCaseGroup("")}
+              className={groupButton(
+                !searchParams.get("status_group"),
+              )}
+            >
+              Alle
+            </button>
+            <button
+              type="button"
+              onClick={() => setCaseGroup("open")}
+              className={groupButton(
+                searchParams.get("status_group") === "open",
+              )}
+            >
+              Offen
+            </button>
+            <button
+              type="button"
+              onClick={() => setCaseGroup("completed")}
+              className={groupButton(
+                searchParams.get("status_group") ===
+                  "completed",
+              )}
+            >
               Abgeschlossen
-            </option>
-            <option value="Critical">
-              Kritisch
-            </option>
-          </select>
+            </button>
+          </div>
 
-          <select
-            value={risk}
-            onChange={(event) =>
-              setRisk(event.target.value)
-            }
-            aria-label="Risiko"
-            className={controlClass}
+          <div
+            role="group"
+            aria-label="Schnellfilter"
+            className="flex flex-wrap gap-2"
           >
-            <option value="">Alle Risiken</option>
-            <option value="Low">Niedrig</option>
-            <option value="Medium">Mittel</option>
-            <option value="High">Hoch</option>
-          </select>
+            {QUICK_FILTERS.map((chip) => {
+              const pressed =
+                searchParams.get(chip.param) === chip.value;
 
-          <select
-            value={sortBy}
-            onChange={handleSortChange}
-            className={controlClass}
-            aria-label="Sortierung"
-          >
-            <option value="priority">
-              Priorität
-            </option>
-
-            <option value="caseAsc">
-              Fallnummer aufsteigend
-            </option>
-
-            <option value="caseDesc">
-              Fallnummer absteigend
-            </option>
-
-            <option value="newest">
-              Neueste zuerst
-            </option>
-
-            <option value="oldest">
-              Älteste zuerst
-            </option>
-          </select>
-
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="rounded-control border border-line px-5 py-2.5 text-sm font-semibold text-ink-soft hover:bg-brand-soft"
-          >
-            Zurücksetzen
-          </button>
+              return (
+                <button
+                  key={chip.param}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() =>
+                    toggleQuickFilter(chip.param, chip.value)
+                  }
+                  className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
+                    pressed
+                      ? "border-brand bg-brand text-white"
+                      : "border-line bg-surface text-ink-soft hover:bg-brand-soft"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </form>
+
+        <form onSubmit={handleSearch} className="space-y-3">
+          <div className="flex flex-wrap gap-3">
+            <input
+              value={search}
+              onChange={(event) =>
+                setSearch(event.target.value)
+              }
+              aria-label="Vorgänge durchsuchen"
+              placeholder="Fallnummer, Titel, Unternehmen, Kontakt oder Verantwortliche Person"
+              className={`min-w-0 flex-1 basis-72 ${controlClass}`}
+            />
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="rounded-control bg-brand px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {loading ? "Lädt..." : "Suchen"}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <select
+              value={status}
+              onChange={(event) =>
+                setStatus(event.target.value)
+              }
+              aria-label="Status"
+              className={controlClass}
+            >
+              <option value="">Alle Status</option>
+              <option value="New">Neu</option>
+              <option value="Under Review">
+                In Prüfung
+              </option>
+              <option value="In Progress">
+                In Bearbeitung
+              </option>
+              <option value="Waiting">
+                Wartend
+              </option>
+              <option value="Completed">
+                Abgeschlossen
+              </option>
+              <option value="Critical">
+                Kritisch
+              </option>
+            </select>
+
+            <select
+              value={risk}
+              onChange={(event) =>
+                setRisk(event.target.value)
+              }
+              aria-label="Risiko"
+              className={controlClass}
+            >
+              <option value="">Alle Risiken</option>
+              <option value="Low">Niedrig</option>
+              <option value="Medium">Mittel</option>
+              <option value="High">Hoch</option>
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={handleSortChange}
+              className={controlClass}
+              aria-label="Sortierung"
+            >
+              <option value="priority">
+                Priorität
+              </option>
+
+              <option value="caseAsc">
+                Fallnummer aufsteigend
+              </option>
+
+              <option value="caseDesc">
+                Fallnummer absteigend
+              </option>
+
+              <option value="newest">
+                Neueste zuerst
+              </option>
+
+              <option value="oldest">
+                Älteste zuerst
+              </option>
+            </select>
+
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="rounded-control border border-line px-5 py-2.5 text-sm font-semibold text-ink-soft hover:bg-brand-soft"
+            >
+              Zurücksetzen
+            </button>
+          </div>
+        </form>
+      </div>
 
       {activeFilter && (
         <div className="mb-4 flex items-center justify-between gap-4 rounded-control border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand">
@@ -655,7 +661,7 @@ export default function CaseList() {
           </p>
         </div>
       ) : (
-        <table className="w-full table-fixed border-separate border-spacing-y-2">
+        <table className="w-full table-fixed border-separate border-spacing-y-1.5">
           <thead className="text-left text-xs font-semibold uppercase tracking-wider text-muted">
             <tr>
               <th scope="col" className="w-16 px-4 py-2">
@@ -702,7 +708,9 @@ function CaseRow({
   const overdue = isOverdue(caseItem, today);
   const relative = relativeDate(caseItem, today);
   const href = `/cases/${caseItem.id}`;
-  const cell = "border-y border-line bg-surface px-4 py-3 align-middle";
+  const title = caseTitle(caseItem);
+  const step = caseItem.next_step || "Nächste Maßnahme festlegen";
+  const cell = "border-y border-line bg-surface px-4 py-2 align-middle";
 
   return (
     <tr className="text-sm">
@@ -718,35 +726,44 @@ function CaseRow({
         {ranked ? formatRank(caseItem.rank as number) : "–"}
       </td>
 
-      <td className={`${cell} break-words`}>
+      {/* One line per piece of text, cut with an ellipsis; the full title
+          and next step are in the title attribute. */}
+      <td className={cell}>
         <p className="text-xs text-muted tabular-nums">
           {formatCaseNumber(caseItem.id)}
         </p>
         <Link
           to={href}
-          className="font-semibold text-ink hover:underline"
+          title={title}
+          className="block truncate font-semibold text-ink hover:underline"
         >
-          {caseTitle(caseItem)}
+          {title}
         </Link>
-        <p className="mt-0.5 text-xs text-muted">
+        <p className="mt-0.5 truncate text-xs text-muted">
           {dateLine(caseItem, ranked)}
         </p>
       </td>
 
-      <td className={`${cell} break-words text-ink-soft`}>
+      <td className={`${cell} text-ink-soft`}>
         {ranked ? (
-          <>
-            {caseItem.next_step || "Nächste Maßnahme festlegen"}
-            {relative && ` · ${relative}`}
-            {overdue && (
-              <>
-                {" · "}
-                <span className="font-semibold text-danger">
-                  überfällig
-                </span>
-              </>
+          <div className="flex min-w-0 items-baseline">
+            <span title={step} className="min-w-0 truncate">
+              {step}
+            </span>
+            {(relative || overdue) && (
+              <span className="shrink-0 whitespace-pre">
+                {relative && ` · ${relative}`}
+                {overdue && (
+                  <>
+                    {" · "}
+                    <span className="font-semibold text-danger">
+                      überfällig
+                    </span>
+                  </>
+                )}
+              </span>
             )}
-          </>
+          </div>
         ) : caseItem.status === "Completed" ? (
           "Keine – Fall abgeschlossen"
         ) : (
@@ -867,7 +884,31 @@ function getActiveFilterLabels(
     labels.push("Niedriges Risiko");
   }
 
+  // The search box is behind "Filter"; the banner shows the term instead.
+  const search = params.get("search");
+  if (search) {
+    labels.push(`Suche: „${search}“`);
+  }
+
   return labels;
+}
+
+// Every parameter that narrows or reorders the list counts once ("risk" is
+// set by both the chip and the select, but is one filter).
+const FILTER_PARAMS = [
+  "search",
+  "status",
+  "status_group",
+  "risk",
+  "overdue",
+  "upcoming",
+  "missing_owner",
+  "missing_next_action",
+  "sort",
+] as const;
+
+function countActiveFilters(params: URLSearchParams): number {
+  return FILTER_PARAMS.filter((param) => Boolean(params.get(param))).length;
 }
 
 // Overdue against the server's Berlin date (API date strings compare

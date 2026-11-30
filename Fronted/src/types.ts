@@ -118,6 +118,8 @@ export type DocumentItem = {
   processed_at: string | null;
   company?: string | null;
   department?: string | null;
+  /** Only from GET /cases/:id/documents: uploaded in the ranking's "Neuer Eingang" window. */
+  is_new_incoming?: boolean;
 };
 
 export type UserRole = "Manager" | "Shareholder" | "User" | "Viewer";

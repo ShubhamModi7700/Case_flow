@@ -1,10 +1,18 @@
-
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../../api";
 import type { DocumentItem } from "../../types";
 import ProcessingWarnings from "../documents/ProcessingWarnings";
+
+// Dokumente der Fallakte (UX simulation V5.2, p. 8).
+//
+// One row per document: file name, tag, "Hochgeladen am … · description".
+// Only the tag "Neuer Eingang" has data (is_new_incoming, computed by the
+// backend with the ranking's window and the Berlin server date); Kernbeleg,
+// Prüfpunkt and Second Review are not shown. No document date is stored, so
+// the upload date is shown and labelled as such. Mapping in docs/plan.md,
+// section "Dokumente tab".
 
 type DocumentsTabProps = {
   caseId: number;
@@ -12,8 +20,20 @@ type DocumentsTabProps = {
   reload: () => Promise<void>;
   canEdit: boolean;
   isManager: boolean;
-  onOpenAI: () => void;
 };
+
+const BERLIN_DATE = new Intl.DateTimeFormat("de-DE", {
+  timeZone: "Europe/Berlin",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+/** Calendar date of a timestamp in Europe/Berlin; the clock is not read. */
+export function formatBerlinDate(value: string): string | null {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : BERLIN_DATE.format(date);
+}
 
 function formatFileSize(size: number): string {
   if (size <= 0) {
@@ -31,15 +51,42 @@ function formatFileSize(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatDate(value: string): string {
-  const date = new Date(value);
+const IN_PROGRESS_STATUSES = ["Extracting", "Chunking", "Embedding"];
 
-  if (Number.isNaN(date.getTime())) {
-    return value;
+/** Status chip for documents that are not Ready; null for Ready. */
+export function processingChip(
+  status: string,
+): { label: string; className: string } | null {
+  if (status === "Ready") return null;
+  if (status === "Partial") {
+    return { label: "Teilweise verarbeitet", className: "bg-warning-soft text-warning" };
   }
-
-  return date.toLocaleString("de-DE");
+  if (status === "Failed") {
+    return { label: "Verarbeitung fehlgeschlagen", className: "bg-danger-soft text-danger" };
+  }
+  if (status === "Uploaded") {
+    return { label: "Wartet auf Verarbeitung", className: "bg-surface-muted text-ink-soft" };
+  }
+  if (IN_PROGRESS_STATUSES.includes(status)) {
+    return { label: "In Verarbeitung", className: "bg-brand-soft text-brand" };
+  }
+  return { label: status, className: "bg-surface-muted text-ink-soft" };
 }
+
+function Chip({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${className}`}>
+      {children}
+    </span>
+  );
+}
+
+function countLabel(count: number): string {
+  return count === 1 ? "1 Dokument" : `${count} Dokumente`;
+}
+
+const SECONDARY_ACTION =
+  "rounded-control border border-line bg-surface px-3 py-1.5 text-sm font-semibold text-ink-soft hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-60";
 
 export default function DocumentsTab({
   caseId,
@@ -47,13 +94,11 @@ export default function DocumentsTab({
   reload,
   canEdit,
   isManager,
-  onOpenAI,
 }: DocumentsTabProps) {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [openingId, setOpeningId] = useState<number | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [error, setError] = useState("");
-  void onOpenAI;
 
   async function openDocument(
     document: DocumentItem,
@@ -185,100 +230,108 @@ export default function DocumentsTab({
     }
   }
 
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-950">
-            Dokumente
-          </h2>
+  const uploadLink = canEdit && (
+    <Link
+      to={`/documents?case_id=${caseId}&upload=1`}
+      className="rounded-control bg-brand px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+    >
+      + Dokumente hinzufügen
+    </Link>
+  );
 
-          <p className="mt-1 text-sm text-slate-500">
-            Dokumente dieses Falls ansehen und verwalten.
-          </p>
+  const manageLink = (
+    <Link
+      to={`/documents?case_id=${caseId}`}
+      className="text-sm font-semibold text-brand hover:underline"
+    >
+      In der Dokumentverwaltung öffnen
+    </Link>
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-ink">Dokumente der Fallakte</h2>
+          {documents.length > 0 && (
+            <p className="mt-1 text-sm text-ink-soft">{countLabel(documents.length)}</p>
+          )}
         </div>
 
-        <Link
-          to={`/documents?case_id=${caseId}`}
-          className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          Dokumente öffnen
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          {documents.length > 0 && manageLink}
+          {uploadLink}
+        </div>
       </div>
 
-      {canEdit && (
-        <p className="mt-4 text-sm text-slate-600">
-          Neue Dokumente laden Sie zentral unter <Link to={`/documents?case_id=${caseId}`} className="font-semibold text-blue-700 hover:underline">Dokumente hochladen</Link> hoch. Der aktuelle Fall wird vorausgewählt.
-        </p>
-      )}
-
       {error && (
-        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="rounded-control border border-danger bg-danger-soft p-3 text-sm text-danger">
           {error}
         </div>
       )}
 
       {documents.length === 0 ? (
-        <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center">
-          <p className="text-sm text-slate-500">
-            Diesem Fall sind noch keine Dokumente
-            zugeordnet.
+        <div className="rounded-card border border-dashed border-line bg-surface p-8 text-center">
+          <p className="text-sm text-ink-soft">
+            Diesem Fall sind noch keine Dokumente zugeordnet.
           </p>
-
-          <Link
-            to="/documents"
-            className="mt-4 inline-block text-sm font-semibold text-slate-700 hover:text-slate-950"
-          >
-            Zu den Dokumenten
-          </Link>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-4">
+            {manageLink}
+          </div>
         </div>
       ) : (
-        <div className="mt-6 divide-y divide-slate-200">
+        <div className="divide-y divide-line rounded-card border border-line bg-surface">
           {documents.map((document) => {
             const isDeleting = deletingId === document.id;
             const isOpening = openingId === document.id;
-            const isDownloading =
-              downloadingId === document.id;
+            const isDownloading = downloadingId === document.id;
+            const chip = processingChip(document.processing_status);
+            const uploadedOn = formatBerlinDate(document.uploaded_at);
+            const note = document.description?.trim();
+            const subline = [
+              uploadedOn ? `Hochgeladen am ${uploadedOn}` : null,
+              note || null,
+            ].filter(Boolean).join(" · ");
+            const showEmbedding =
+              (document.processing_status === "Ready" ||
+                document.processing_status === "Partial") &&
+              document.embedding_status !== "Ready";
+            const details = [
+              formatFileSize(document.file_size),
+              document.uploaded_by ? `Hochgeladen von ${document.uploaded_by}` : null,
+              document.chunk_count > 0 ? `${document.chunk_count} Textabschnitte` : null,
+              showEmbedding ? `Embedding: ${document.embedding_status}` : null,
+            ].filter(Boolean).join(" · ");
 
             return (
               <article
                 key={document.id}
-                className="flex flex-wrap items-center justify-between gap-4 py-5 first:pt-0 last:pb-0"
+                aria-label={document.file_name}
+                className="flex flex-wrap items-start justify-between gap-4 p-5"
               >
                 <div className="min-w-0 flex-1">
-                  <h3 className="truncate font-semibold text-slate-950">
-                    {document.file_name}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="min-w-0 break-all font-semibold text-ink">
+                      {document.file_name}
+                    </h3>
+                    {document.is_new_incoming && (
+                      <Chip className="bg-brand-soft text-brand">Neuer Eingang</Chip>
+                    )}
+                    {chip && <Chip className={chip.className}>{chip.label}</Chip>}
+                  </div>
 
-                  <p className="mt-1 text-sm text-slate-500">
-                    {document.description ||
-                      "Keine Beschreibung"}
-                  </p>
+                  {subline && (
+                    <p className="mt-1 text-sm text-ink-soft">{subline}</p>
+                  )}
 
-                  <p className="mt-1 text-xs text-slate-400">
-                    {formatFileSize(document.file_size)}
-
-                    {document.uploaded_by
-                      ? ` · Hochgeladen von ${document.uploaded_by}`
-                      : ""}
-
-                    {document.uploaded_at
-                      ? ` · ${formatDate(document.uploaded_at)}`
-                      : ""}
-                  </p>
-
-                  <p className="mt-2 text-xs font-medium text-slate-500">
-                    Verarbeitung: {document.processing_status}
-                    {" · "}
-                    Embedding: {document.embedding_status}
-
-                    {document.chunk_count > 0
-                      ? ` · ${document.chunk_count} Textabschnitte`
-                      : ""}
-                  </p>
+                  <p className="mt-1 text-xs text-muted">{details}</p>
 
                   {document.processing_error && (
-                    <p className="mt-1 text-xs text-red-600">
+                    <p
+                      className={`mt-1 text-xs ${
+                        document.processing_status === "Partial" ? "text-warning" : "text-danger"
+                      }`}
+                    >
                       {document.processing_error}
                     </p>
                   )}
@@ -294,38 +347,28 @@ export default function DocumentsTab({
                     type="button"
                     disabled={isOpening}
                     onClick={() => void openDocument(document)}
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    className={SECONDARY_ACTION}
                   >
-                    {isOpening
-                      ? "Wird geöffnet..."
-                      : "Öffnen"}
+                    {isOpening ? "Wird geöffnet..." : "Öffnen"}
                   </button>
 
                   <button
                     type="button"
                     disabled={isDownloading}
-                    onClick={() =>
-                      void downloadDocument(document)
-                    }
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => void downloadDocument(document)}
+                    className={SECONDARY_ACTION}
                   >
-                    {isDownloading
-                      ? "Wird heruntergeladen..."
-                      : "Herunterladen"}
+                    {isDownloading ? "Wird heruntergeladen..." : "Herunterladen"}
                   </button>
 
                   {isManager && (
                     <button
                       type="button"
                       disabled={isDeleting}
-                      onClick={() =>
-                        void deleteDocument(document.id)
-                      }
-                      className="rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                      onClick={() => void deleteDocument(document.id)}
+                      className="rounded-control border border-danger/30 bg-surface px-3 py-1.5 text-sm font-medium text-danger hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {isDeleting
-                        ? "Wird gelöscht..."
-                        : "Löschen"}
+                      {isDeleting ? "Wird gelöscht..." : "Löschen"}
                     </button>
                   )}
                 </div>
@@ -334,6 +377,6 @@ export default function DocumentsTab({
           })}
         </div>
       )}
-    </section>
+    </div>
   );
 }
