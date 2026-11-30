@@ -19,6 +19,7 @@ from app.services.document_extraction import (
 from app.services.embeddings import create_embeddings
 from app.services.openai_client import embedding_model
 from app.services.processing_failures import classify_processing_failure
+from app.services.processing_log import collect_ocr, timed_phase
 from app.storage import download_object
 
 
@@ -474,16 +475,31 @@ def visible_warning_text(warnings: list[str], limit: int = PROCESSING_ERROR_LIMI
 
 
 def index_document(*, document: models.Document, db: Session) -> None:
+    """Index one document and log each phase plus a "total" line (audit "Monitoring")."""
+    document_id = document.id
+    with timed_phase(document_id, "total") as total:
+        partial = _index_document(document=document, db=db, document_id=document_id)
+        total.outcome = "warning" if partial else "ok"
+
+
+def _index_document(*, document: models.Document, db: Session, document_id: int) -> bool:
+    """Returns True if the document was stored as Partial."""
     document.processing_status = "Extracting"
     document.embedding_status = "Processing"
     document.processing_error = None
     db.commit()
     try:
-        payload = download_object(document.storage_path)
-        prepared, warnings = prepare_document_chunks(
-            file_name=document.file_name,
-            content=payload,
-        )
+        with timed_phase(document_id, "download") as download:
+            payload = download_object(document.storage_path)
+            download.fields["bytes"] = len(payload)
+        with timed_phase(document_id, "extraction") as extraction, collect_ocr(document_id):
+            prepared, warnings = prepare_document_chunks(
+                file_name=document.file_name,
+                content=payload,
+            )
+            extraction.fields.update(chunks=len(prepared), warnings=len(warnings))
+            if warnings:
+                extraction.outcome = "warning"
         document.processing_status = "Chunking"
         db.commit()
 
@@ -492,7 +508,8 @@ def index_document(*, document: models.Document, db: Session) -> None:
 
         document.processing_status = "Embedding"
         db.commit()
-        vectors = create_embeddings([item["content"] for item in prepared])
+        with timed_phase(document_id, "embedding", chunks=len(prepared)):
+            vectors = create_embeddings([item["content"] for item in prepared])
 
         db.query(models.DocumentChunk).filter(
             models.DocumentChunk.document_id == document.id
@@ -540,6 +557,7 @@ def index_document(*, document: models.Document, db: Session) -> None:
                 document.id, " | ".join(notes[:20]),
             )
         db.commit()
+        return bool(warnings)
     except Exception as exc:
         db.rollback()
         document.processing_status = "Failed"

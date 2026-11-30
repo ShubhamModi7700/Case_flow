@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import asynccontextmanager
 
@@ -7,11 +8,30 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import models 
-from app.routes import ai, assistant, auth, cases, dashboard, documents, history, tasks, users
+from app.routes import ai, assistant, auth, cases, dashboard, documents, history, monitoring, tasks, users
 from app.routes.timeline import router as timeline_router
 from app.routes.cron_processing import router as cron_processing_router
 
 load_dotenv()
+
+
+def _configure_processing_log() -> None:
+    """Show the document phase lines (audit "Monitoring") in the API log.
+
+    The API process has no root log handler, so INFO lines would be dropped.
+    Only this logger gets a handler; propagate=False avoids duplicate lines
+    if the platform adds a root handler. The worker logs via basicConfig.
+    """
+    processing_logger = logging.getLogger("caseflow.processing")
+    if not processing_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        processing_logger.addHandler(handler)
+    processing_logger.setLevel(logging.INFO)
+    processing_logger.propagate = False
+
+
+_configure_processing_log()
 
 
 def _allowed_origins() -> list[str]:
@@ -81,6 +101,7 @@ app.include_router(history.router)
 app.include_router(timeline_router)
 app.include_router(documents.router)
 app.include_router(users.router)
+app.include_router(monitoring.router)
 app.include_router(ai.router)
 app.include_router(assistant.router)
 app.include_router(cron_processing_router)

@@ -13,6 +13,7 @@ from app.services.document_indexing import index_document
 from app.services.document_jobs import claim, finish, needs_indexing, renew_lease
 from app.services.case_access import require_case_edit
 from app.services.processing_failures import classify_processing_failure
+from app.services.processing_log import clock, failure_category, log_phase, processing_trigger
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("caseflow.worker")
@@ -81,6 +82,11 @@ def _auto_assignment_candidate(suggestion, candidates, document_text=None):
 
 
 def run_once() -> bool:
+    with processing_trigger("worker"):
+        return _run_once()
+
+
+def _run_once() -> bool:
     with SessionLocal() as db:
         claimed = claim(db)
     if claimed is None:
@@ -101,6 +107,7 @@ def run_once() -> bool:
         # Context for the non-fatal failure log below (audit finding 4.7).
         stage = "load"
         suggested_case_id = None
+        routing_started = None
         try:
             with SessionLocal() as db:
                 document = db.get(models.Document, document_id)
@@ -117,9 +124,12 @@ def run_once() -> bool:
                         owner = db.get(models.User, batch.owner_id) if batch else None
                         if owner is None or not owner.is_active:
                             log.info("Skipping case suggestion without an active upload owner: document=%s", document_id)
+                            log_phase(document_id, "routing", outcome="skipped")
                         else:
                             from app.services.document_case_routing import suggest_for_indexed_document
                             stage = "suggest"
+                            routing_started = clock()
+                            auto_assigned = False
                             suggestion, candidates = suggest_for_indexed_document(document=document, db=db, user=owner)
                             suggested_case_id = suggestion.suggested_case_id
                             stage = "record_suggestion"
@@ -162,12 +172,22 @@ def run_once() -> bool:
                                             details=json.dumps({"generated_by": "document_worker", "similarity": next((c.similarity for c in candidates if c.case_id == case_id), None)}),
                                         ))
                                         db.commit()
+                                        auto_assigned = True
                                         log.info("Automatically assigned document=%s case=%s", document_id, case_id)
                                 except Exception:
                                     db.rollback()
                                     log.exception("Automatic assignment skipped: document=%s case=%s", document_id, case_id)
                             log.info("Case suggestion prepared: document=%s decision=%s", document_id, suggestion.decision)
-        except Exception:
+                            log_phase(
+                                document_id, "routing", outcome="ok", started=routing_started,
+                                decision=suggestion.decision, auto_assigned=auto_assigned,
+                            )
+        except Exception as exc:
+            if routing_started is not None:
+                log_phase(
+                    document_id, "routing", outcome="failed", started=routing_started,
+                    error=failure_category(exc),
+                )
             log.exception(
                 "Non-fatal case suggestion failed: document=%s job=%s attempt=%s stage=%s suggested_case=%s",
                 document_id, job_id, attempt, stage, suggested_case_id,

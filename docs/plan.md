@@ -28,6 +28,10 @@ Three P2 findings on document extraction followed, also on `fix/audit-p2`:
 - 1.5 (d316ed6): XLSX keeps the formula text when no value is stored, reads comments and applies number and date formats.
 - 1.7 (d316ed6): the tiktoken fallback is logged as a warning.
 
+One further P2 finding followed on `fix/audit-p2`:
+
+- 1.8a (04249d9): the document analysis records which chunks it used (fixed chunks, extra chunks from the vector search, pages), and the KI-Prüfung card shows this coverage, with a warning when not the whole document was analysed. 1.8b (map-reduce over all chunks, P3) stays open.
+
 Every fix has a regression test that fails on the old code. Backend tests went from 194 to 355, frontend tests from 20 to 26.
 
 Four things were done that the audit did not list:
@@ -306,6 +310,60 @@ The first functional result, covering p. 1–4 of the simulation in the existing
 
 The old screens are replaced route by route, not behind a second application. After phase 1 the old dashboard and the old tab bar are gone, and nothing from phase 2 onward is hidden: the existing tab contents remain usable in their current layout until their turn comes.
 
+## Monitoring of document processing
+
+The audit's last proposal (Monitoring: run time per phase, Partial and Failed rates, stuck jobs) is in code on `fix/audit-p2` for the backend. The interface is not built. Processing itself and the database schema are unchanged.
+
+**Phase log lines.** Every processing run writes one line per phase on the logger `caseflow.processing` (`services/processing_log.py`). This holds for the worker, the cron runner and the synchronous path (`/process`, `/suggest-case`). Example:
+
+```
+document_phase document_id=12 phase=extraction outcome=warning duration_ms=1834 trigger=worker chunks=30 warnings=2
+```
+
+| Phase | What is measured | Extra fields |
+| --- | --- | --- |
+| download | Loading the original from storage | `bytes` |
+| extraction | Text extraction and chunking, including the OCR time | `chunks`, `warnings` (count); `warning` if the document becomes Partial |
+| ocr | All OCR calls of the document, summed, also inside attachments; only if OCR ran | `calls`, `failed_calls`; `failed` if any call failed |
+| embedding | The embedding call | `chunks` |
+| routing | The automatic case suggestion: in the worker, suggestion plus automatic assignment; in `/suggest-case`, the search and the AI call | `decision`; `auto_assigned` (worker); `skipped` without an active upload owner |
+| total | The whole indexing run | Final outcome: `ok` (Ready), `warning` (Partial), `failed` |
+
+- Outcome is one of `ok`, `warning`, `failed` or `skipped`. A failed phase also carries `error=<category>`, a fixed word from `processing_failures` such as `network`, `storage` or `invalid_content`. Failed lines are logged at WARNING, all others at INFO.
+- The lines contain only ids, fixed words and counts. They never contain a file name, storage path, warning text, exception message or document text; a test checks this with markers.
+- The API process has its own handler for this logger (`main.py`), so the lines also appear in the API log. The worker logs them through its existing log setup.
+- Tests: `tests/test_processing_phase_logs.py` (9).
+
+**Report for managers.** `GET /monitoring/document-processing` (managers only; read-only; about six queries whatever the number of documents). The parameter `waiting_minutes` (default 30) sets when a waiting job counts as stuck. Tests: `tests/test_processing_monitoring_api.py` (11).
+
+| Number | Source | From existing columns? |
+| --- | --- | --- |
+| Documents per status | `documents.processing_status` | Yes |
+| Jobs per status | `document_processing_jobs.status` | Yes |
+| Partial and Failed rate, last 7 and 30 days | Documents uploaded in the window; rate = Partial (or Failed) / finished (Ready + Partial + Failed); empty if nothing finished | Yes, but it uses the **current** status: a document that failed and was retried successfully counts as Ready |
+| Stuck: lease expired | Job `Running` whose lease has run out | Yes |
+| Stuck: waited too long | Job `Pending` that became due more than `waiting_minutes` ago (backoff time does not count) | Yes |
+| Turnaround, last 30 days | `processed_at − uploaded_at` of Ready and Partial documents: count, median, 90th percentile | Yes, with limits: it includes the queue wait; after a retry or re-processing it runs from the original upload; Failed documents have no `processed_at` |
+| Run time of one processing run | — | No: the job's start time is not stored, and `updated_at` moves with every lease renewal |
+| Run time per phase | Only in the log lines | No |
+| Job running unusually long while its lease is still valid | — | No: needs the start time |
+
+Stuck jobs are listed with job id, document id, case id, attempts and minutes, at most 100 plus the total. A job with an expired lease stays visible until a worker or the cron runner claims it again. A long list therefore usually means that no worker is running.
+
+**Smallest option for the missing numbers (not built):** add two nullable columns to `document_processing_jobs`: `started_at`, set when a run takes the job (`claim`, `acquire_lease`), and `finished_at`, set in `finish`. That gives the run time of each document's last run, median and 90th percentile across documents, and "running longer than X". It needs no new table. Only if per-phase statistics or rates per run are wanted in the interface would a table with one row per run be needed (document, trigger, start, end, outcome, phase durations). Until then, per-phase times come from the log lines.
+
+**Proposal for the interface (not built).** "Einstellungen" (today `/users`, managers only) becomes a page with two sections:
+
+- **Benutzer:** the existing user administration, unchanged. `/users` keeps working.
+- **Dokumentverarbeitung:** a new route, `/einstellungen/verarbeitung`, containing:
+  - Status tiles: Wartend, In Verarbeitung, Teilweise, Fehlgeschlagen.
+  - "Quoten" for 7 and 30 days, with the note "aktueller Status, nicht je Verarbeitungslauf".
+  - "Hängende Aufträge": each entry links to its document and offers the existing "Verarbeitung wiederholen".
+  - "Durchlaufzeit ab Upload (inkl. Wartezeit)": median and 90th percentile.
+  - An "Aktualisieren" button, without automatic polling.
+
+Backend tests after this step: 548 passing (528 before). Frontend unchanged: 152 passing, type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -325,9 +383,14 @@ Three further checks for the P2 fixes 5.5 and 5.6:
 - [ ] A full embedding batch of 250,000 tokens returns within the 60-second embedding timeout.
 - [ ] Record the server's CPU architecture. The Linux wheels of psycopg-binary, tiktoken, pydantic-core, lxml, sqlalchemy and argon2-cffi-bindings were only confirmed for x86_64; on ARM they must be checked before deployment, or the install may fail.
 
+Two checks for the monitoring step:
+
+- [ ] The `document_phase` lines appear in the worker log and in the API log (Vercel), one per phase, without file names. For the 300-page scan above, read the durations from the `ocr` and `total` lines.
+- [ ] `GET /monitoring/document-processing` on the real PostgreSQL database: the counts match the documents list, and a job whose lease has expired is listed as stuck.
+
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1 and deliberately left for later. None loses content silently; each is small.
+Twelve gaps were noticed while fixing P1, and one more during the monitoring step; all were deliberately left for later. None loses content silently; each is small.
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -343,6 +406,7 @@ Twelve gaps were noticed while fixing P1 and deliberately left for later. None l
 | HTML and plain text worded differently (links, bullets) | The paragraph is stored twice. Check on real emails first. |
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
+| Older log lines with names in them (noticed during the monitoring step) | `document_indexing.py` logs the full warning texts, which contain attachment names; `pdf_vision.py` and `image_vision.py` pass the file name as log data. The new phase lines contain neither. |
 
 ## Decisions and support needed
 

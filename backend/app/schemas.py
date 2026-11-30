@@ -1129,3 +1129,55 @@ class DocumentCaseRouteConfirmationResponse(BaseModel):
     # True when the case was saved but its search index (case embedding)
     # could not be refreshed (audit finding 4.7).
     case_search_index_update_failed: bool = False
+
+
+# --- Monitoring of document processing (audit "Monitoring") -----------------
+
+
+class ProcessingRateWindow(BaseModel):
+    """Documents uploaded in the last ``days`` days, by their current status."""
+
+    days: int
+    uploaded: int
+    finished: int  # Ready + Partial + Failed
+    in_progress: int  # Uploaded, Extracting, Chunking, Embedding
+    partial: int
+    failed: int
+    partial_rate: float | None  # partial / finished; None if nothing finished
+    failed_rate: float | None
+
+
+class StuckProcessingJob(BaseModel):
+    job_id: int
+    document_id: int
+    case_id: int | None = None
+    reason: Literal["lease_expired", "waiting"]
+    status: str
+    attempts: int
+    since: datetime  # lease expiry, or the time the job became due
+    minutes: int
+
+
+class StuckProcessingJobs(BaseModel):
+    waiting_threshold_minutes: int
+    lease_minutes: int
+    total: int
+    items: list[StuckProcessingJob]
+
+
+class ProcessingTurnaround(BaseModel):
+    """Upload to processed_at of Ready/Partial documents, including queue wait."""
+
+    days: int
+    count: int
+    median_seconds: int | None
+    p90_seconds: int | None
+
+
+class DocumentProcessingMonitoring(BaseModel):
+    generated_at: datetime
+    documents_by_status: dict[str, int]
+    jobs_by_status: dict[str, int]
+    rates: list[ProcessingRateWindow]
+    stuck_jobs: StuckProcessingJobs
+    turnaround: ProcessingTurnaround

@@ -57,6 +57,7 @@ from app.services.document_case_routing import (
     suggest_document_case_route,
 )
 from app.services.embeddings import create_query_embedding
+from app.services.processing_log import processing_trigger, timed_phase
 from app.services.retrieval import match_cases
 from app.services.risk import refresh_risk_suggestion
 
@@ -769,7 +770,8 @@ def _index_with_lease(db: Session, document: models.Document) -> None:
     job_id, attempt = lease
     error = None
     try:
-        index_document(document=document, db=db)
+        with processing_trigger("sync"):
+            index_document(document=document, db=db)
     except Exception as exc:
         error = str(exc) or type(exc).__name__
         db.rollback()
@@ -879,37 +881,40 @@ def suggest_case_for_document(
             detail="Für dieses Dokument wurden keine Textabschnitte erstellt.",
         )
 
-    document_text = "\n\n".join(chunk.content for chunk in chunks)
-    query_vector = create_query_embedding(document_text[:24000])
-    vector_candidates = match_cases(
-        db=db,
-        user=current_user,
-        query_embedding=query_vector,
-        limit=5,
-    )
+    # One "routing" phase line (audit "Monitoring"); the logic inside is unchanged.
+    with processing_trigger("sync"), timed_phase(document.id, "routing") as routing:
+        document_text = "\n\n".join(chunk.content for chunk in chunks)
+        query_vector = create_query_embedding(document_text[:24000])
+        vector_candidates = match_cases(
+            db=db,
+            user=current_user,
+            query_embedding=query_vector,
+            limit=5,
+        )
 
-    candidates: list[CaseCandidate] = []
-    for item in vector_candidates:
-        case = _get_case_or_404(int(item["case_id"]), db)
-        candidates.append(
-            CaseCandidate(
-                case_id=case.id,
-                title=case.title,
-                company=case.company,
-                category=case.category,
-                description=case.description,
-                management_summary=case.management_summary,
-                similarity=float(item["similarity"]),
+        candidates: list[CaseCandidate] = []
+        for item in vector_candidates:
+            case = _get_case_or_404(int(item["case_id"]), db)
+            candidates.append(
+                CaseCandidate(
+                    case_id=case.id,
+                    title=case.title,
+                    company=case.company,
+                    category=case.category,
+                    description=case.description,
+                    management_summary=case.management_summary,
+                    similarity=float(item["similarity"]),
+                )
             )
-        )
 
-    try:
-        suggestion = suggest_document_case_route(
-            document_context=document_text[:50000],
-            candidates=candidates,
-        )
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        try:
+            suggestion = suggest_document_case_route(
+                document_context=document_text[:50000],
+                candidates=candidates,
+            )
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        routing.fields["decision"] = suggestion.decision
 
     _record_case_route_event(
         db, document_id=document.id, actor_id=current_user.id,

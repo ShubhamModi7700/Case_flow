@@ -197,6 +197,8 @@
 
 ## 1.8
 
+**Status: 1.8a fixed in code** (commit 04249d9); 1.8b open
+
 - **Priorität:** 1.8a (P2) · 1.8b (P3)
 - **Datei:** `routes/ai.py`; `services/retrieval.py`
 - **Funktion:** `analyze_document`; `retrieve_chunks`

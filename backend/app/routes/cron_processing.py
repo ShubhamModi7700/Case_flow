@@ -7,12 +7,18 @@ from app.database import SessionLocal
 from app.services.document_jobs import claim, finish, needs_indexing
 from app.services.document_indexing import index_document
 from app.services.processing_failures import classify_processing_failure
+from app.services.processing_log import processing_trigger
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 logger = logging.getLogger(__name__)
 
 
 def _process_one():
+    with processing_trigger("cron"):
+        return _process_next_job()
+
+
+def _process_next_job():
     with SessionLocal() as db:
         claimed = claim(db)
     if claimed is None:

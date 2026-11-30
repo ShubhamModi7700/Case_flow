@@ -31,6 +31,7 @@ from pypdf.generic import IndirectObject
 from app.services import pdf_vision
 from app.services.pdf_vision import extract_scanned_pdf_with_openai
 from app.services.image_vision import extract_image_with_openai
+from app.services.processing_log import ocr_call
 
 logger = logging.getLogger(__name__)
 
@@ -258,11 +259,12 @@ def extract_pdf(
         call_count += 1
         batch_label = _pages_label(batch)
         try:
-            result = extract_scanned_pdf_with_openai(
-                batch_content,
-                file_name=file_name,
-                page_count=len(batch),
-            )
+            with ocr_call():
+                result = extract_scanned_pdf_with_openai(
+                    batch_content,
+                    file_name=file_name,
+                    page_count=len(batch),
+                )
         except Exception as exc:
             first_error = first_error or exc
             warnings.append(
@@ -1689,7 +1691,8 @@ def extract_msg_document(content: bytes) -> ExtractedDocument:
 
 def extract_image(content: bytes, *, file_name: str) -> ExtractedDocument:
     """OCR a case-relevant standalone/attached image via OpenAI vision."""
-    text = extract_image_with_openai(content, file_name=file_name)
+    with ocr_call():
+        text = extract_image_with_openai(content, file_name=file_name)
     metadata = {
         "ocr": True,
         "vision_extraction": True,
