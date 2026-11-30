@@ -40,6 +40,28 @@ def _case_inputs(db: Session, *, case_id: int) -> tuple[list[models.Task], list[
     return tasks, documents
 
 
+def latest_case_intelligence(
+    *,
+    db: Session,
+    user: models.User,
+    case: models.Case,
+) -> schemas.AssistantCaseIntelligenceResponse | None:
+    """The latest stored snapshot with its freshness, or None.
+
+    Read-only: never starts an AI analysis, never writes (Sachverhalt tab).
+    """
+    require_case_view(db, user, case.id)
+    snapshot = latest_snapshot(db, case_id=case.id)
+    if snapshot is None:
+        return None
+    tasks, documents = _case_inputs(db, case_id=case.id)
+    return response_from_snapshot(
+        snapshot,
+        current_fingerprint=build_input_fingerprint(case=case, tasks=tasks, documents=documents),
+        current_work_status=build_case_work_status(case=case, tasks=tasks),
+    )
+
+
 def build_case_intelligence(
     *,
     db: Session,

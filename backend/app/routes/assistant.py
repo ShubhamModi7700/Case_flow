@@ -15,7 +15,7 @@ from app.services.ai_audit import (
 )
 from app.services.openai_client import analysis_model
 from app.services.case_work_status import build_case_work_status
-from app.services.case_intelligence import build_case_intelligence
+from app.services.case_intelligence import build_case_intelligence, latest_case_intelligence
 from app.services.chunk_references import mark_assistant_sources, mark_chat_responses
 from app.services.case_qa import (
     CASE_ASSISTANT_PROMPT_VERSION,
@@ -53,6 +53,28 @@ def get_case_work_status(
         .all()
     )
     return build_case_work_status(case=case, tasks=tasks)
+
+
+@router.get(
+    "/cases/{case_id}/assistant/intelligence/latest",
+    response_model=schemas.AssistantCaseIntelligenceResponse | None,
+)
+def get_latest_case_intelligence(
+    case_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Latest stored snapshot or null. Never starts an AI analysis."""
+    require_case_view(db, current_user, case_id)
+    case = db.query(models.Case).filter(models.Case.id == case_id).first()
+    if case is None:
+        raise HTTPException(status_code=404, detail="Fall nicht gefunden")
+    response = latest_case_intelligence(db=db, user=current_user, case=case)
+    if response is None:
+        return None
+    # A stored snapshot can cite chunks of a document re-processed since (audit 3.9).
+    response.sources = mark_assistant_sources(db, response.sources)
+    return response
 
 
 @router.post(

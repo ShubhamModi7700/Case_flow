@@ -19,6 +19,7 @@ import { cleanAIText } from "../../utils/aiText";
 import { formatApiDate } from "../../utils/apiDate";
 import { RiskBadge, StatusBadge } from "./Badges";
 import { caseTabUrl } from "./caseTabs";
+import { type DateKind, nextDateEntry } from "./nextDate";
 import { UnavailableSourceNote } from "../sources/UnavailableSource";
 
 // Fallübersicht (UX simulation V5.2, p. 4).
@@ -44,12 +45,6 @@ interface Development {
   date: string | null;
   headline: string;
   detail: string;
-}
-type DateKind = "deadline" | "follow_up" | "task";
-interface DateEntry {
-  date: string;
-  kind: DateKind;
-  label: string;
 }
 function cleanApprovedDisplayText(
   value: string | null | undefined,
@@ -203,42 +198,6 @@ function riskDisplay(
     headline: compact(firstSentence, 110) || firstSentence,
     explanation,
   };
-}
-/** Earliest of main deadline, follow-up date and open task due dates. */
-function nextDateEntry(
-  caseItem: CaseItem,
-  openTasks: TaskItem[],
-): DateEntry | null {
-  const entries: DateEntry[] = [];
-  if (caseItem.primary_deadline) {
-    entries.push({
-      date: caseItem.primary_deadline,
-      kind: "deadline",
-      label: "Frist",
-    });
-  }
-  if (caseItem.follow_up_date) {
-    entries.push({
-      date: caseItem.follow_up_date,
-      kind: "follow_up",
-      label: "Wiedervorlage",
-    });
-  }
-  for (const task of openTasks) {
-    if (task.due_date) {
-      entries.push({
-        date: task.due_date,
-        kind: "task",
-        label: task.title,
-      });
-    }
-  }
-  // API dates are YYYY-MM-DD, so string order is date order. Stable sort
-  // keeps the main deadline first on equal dates.
-  return (
-    [...entries].sort((a, b) => a.date.localeCompare(b.date))[0] ??
-    null
-  );
 }
 const OVERDUE_TEXT: Record<DateKind, string> = {
   deadline: "Frist ist überfällig.",

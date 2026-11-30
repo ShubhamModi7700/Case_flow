@@ -13,6 +13,7 @@ export const DEFAULT_CASE_TAB: TabName = "overview";
 
 export const CASE_TAB_URL_NAMES: Record<TabName, string> = {
   overview: "falluebersicht",
+  facts: "sachverhalt",
   todo: "was-ist-zu-tun",
   documents: "dokumente",
   assistant: "ki-assistent",
@@ -22,12 +23,13 @@ export const CASE_TAB_URL_NAMES: Record<TabName, string> = {
 
 /**
  * Tab bar, in the order of the UX simulation (p. 4). Only tabs with content
- * are listed. Sachverhalt and Risiken & Widersprüche follow in phase 2,
- * Schriftsatz prüfen and Entwurf erstellen in phase 3; KI-Assistent stays
- * until then. "review" and "activity" are opened from the case header.
+ * are listed. Risiken & Widersprüche follows in phase 2, Schriftsatz prüfen
+ * and Entwurf erstellen in phase 3; KI-Assistent stays until then. "review"
+ * and "activity" are opened from the case header.
  */
 export const CASE_TAB_BAR: ReadonlyArray<{ tab: TabName; label: string }> = [
   { tab: "overview", label: "Fallübersicht" },
+  { tab: "facts", label: "Sachverhalt" },
   { tab: "todo", label: "Was ist zu tun?" },
   { tab: "documents", label: "Dokumente" },
   { tab: "assistant", label: "KI-Assistent" },

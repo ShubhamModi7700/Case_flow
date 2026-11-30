@@ -21,11 +21,16 @@ describe("case tab URL names", () => {
       expect(resolveCaseTab(segment)).toEqual({ tab, canonical: true });
     }
     expect(caseTabUrl(12, "overview")).toBe("/cases/12/falluebersicht");
+    expect(caseTabUrl(12, "facts")).toBe("/cases/12/sachverhalt");
     expect(caseTabUrl(12, "todo")).toBe("/cases/12/was-ist-zu-tun");
     expect(caseTabUrl(12, "documents")).toBe("/cases/12/dokumente");
     expect(caseTabUrl(12, "assistant")).toBe("/cases/12/ki-assistent");
     expect(caseTabUrl(12, "review")).toBe("/cases/12/ki-pruefung");
     expect(caseTabUrl(12, "activity")).toBe("/cases/12/aktivitaeten");
+  });
+
+  it("resolve sachverhalt to the Sachverhalt tab without redirect", () => {
+    expect(resolveCaseTab("sachverhalt")).toEqual({ tab: "facts", canonical: true });
   });
 
   it("treat a missing tab as the overview without redirect", () => {
@@ -65,12 +70,14 @@ describe("case tab bar", () => {
   it("lists the simulation tabs that have content, in simulation order", () => {
     expect(CASE_TAB_BAR.map((entry) => entry.tab)).toEqual([
       "overview",
+      "facts",
       "todo",
       "documents",
       "assistant",
     ]);
     expect(CASE_TAB_BAR.map((entry) => entry.label)).toEqual([
       "Fallübersicht",
+      "Sachverhalt",
       "Was ist zu tun?",
       "Dokumente",
       "KI-Assistent",

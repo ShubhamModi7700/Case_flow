@@ -17,6 +17,7 @@ import EditCaseModal from "../components/case-detail/EditCaseModal";
 import KITab from "../components/case-detail/KITab";
 import OverviewTab from "../components/case-detail/OverviewTab";
 import RecommendedActionTab from "../components/case-detail/RecommendedActionTab";
+import SachverhaltTab from "../components/case-detail/SachverhaltTab";
 import TabButton from "../components/case-detail/TabButton";
 import TasksTab from "../components/case-detail/TasksTab";
 import TimelineTab from "../components/case-detail/TimelineTab";
@@ -471,6 +472,14 @@ export default function CaseDetail() {
               setCaseItem(updatedCase);
               void loadTimeline();
             }}
+          />
+        )}
+
+        {activeTab === "facts" && (
+          <SachverhaltTab
+            caseItem={caseItem}
+            tasks={tasks}
+            canEdit={canEdit}
           />
         )}
 

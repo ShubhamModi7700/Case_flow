@@ -423,6 +423,14 @@ export async function getCaseAssistantIntelligence(caseId: number, refresh = fal
   return data;
 }
 
+/** Latest stored snapshot, or null. Read-only: never starts an AI analysis. */
+export async function getLatestCaseIntelligence(caseId: number): Promise<AssistantCaseIntelligenceResponse | null> {
+  const { data } = await api.get<AssistantCaseIntelligenceResponse | null>(
+    `/cases/${caseId}/assistant/intelligence/latest`,
+  );
+  return data ?? null;
+}
+
 export async function getCaseAssistantWorkStatus(caseId: number): Promise<AssistantCaseWorkStatus> {
   const { data } = await api.get<AssistantCaseWorkStatus>(`/cases/${caseId}/assistant/work-status`);
   return data;

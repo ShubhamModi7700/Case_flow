@@ -29,6 +29,9 @@ vi.mock("../src/AuthContext", () => ({
 vi.mock("../src/components/case-detail/OverviewTab", () => ({
   default: () => <div>Übersicht-Inhalt</div>,
 }));
+vi.mock("../src/components/case-detail/SachverhaltTab", () => ({
+  default: () => <div>Sachverhalt-Inhalt</div>,
+}));
 vi.mock("../src/components/case-detail/RecommendedActionTab", () => ({
   default: ({ onOpenAI }: { onOpenAI: () => void }) => (
     <div>
@@ -101,6 +104,22 @@ describe("case tab in the URL", () => {
     expect(path()).toBe("/cases/1/dokumente");
   });
 
+  it("opens the Sachverhalt tab from /cases/1/sachverhalt", async () => {
+    open("/cases/1/sachverhalt");
+    expect(await screen.findByText("Sachverhalt-Inhalt")).toBeTruthy();
+    expect(screen.queryByText("Übersicht-Inhalt")).toBeNull();
+    expect(path()).toBe("/cases/1/sachverhalt");
+    expect(tabBar().getByRole("button", { name: "Sachverhalt" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("opens Sachverhalt from the tab bar", async () => {
+    open("/cases/1");
+    await screen.findByText("Übersicht-Inhalt");
+    await userEvent.click(tabBar().getByRole("button", { name: "Sachverhalt" }));
+    expect(path()).toBe("/cases/1/sachverhalt");
+    expect(await screen.findByText("Sachverhalt-Inhalt")).toBeTruthy();
+  });
+
   it("changes the URL when a tab is clicked, without reloading the case", async () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
@@ -168,7 +187,7 @@ describe("tab bar", () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
     const labels = tabBar().getAllByRole("button").map((button) => button.textContent);
-    expect(labels).toEqual(["Fallübersicht", "Was ist zu tun?", "Dokumente", "KI-Assistent"]);
+    expect(labels).toEqual(["Fallübersicht", "Sachverhalt", "Was ist zu tun?", "Dokumente", "KI-Assistent"]);
     expect(tabBar().getByRole("button", { name: "Fallübersicht" }).getAttribute("aria-current")).toBe("page");
   });
 
