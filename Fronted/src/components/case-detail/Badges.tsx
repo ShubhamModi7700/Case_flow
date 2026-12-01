@@ -18,13 +18,25 @@ const riskLabels: Record<RiskLevel, string> = {
   High: "Hoch",
 };
 
+// Shape and colours as on p. 4 of the UX simulation: 28 px high, 14 px
+// semibold. The status is blue there ("In Bearbeitung"); a colour per status
+// is an open decision (docs/plan.md).
+const badgeClass =
+  "inline-block shrink-0 rounded-nav px-4 py-1 text-sm font-semibold";
+
+const riskColours: Record<RiskLevel, string> = {
+  High: "bg-danger-soft text-danger",
+  Medium: "bg-warning-soft text-warning",
+  Low: "bg-surface-muted text-ink-soft",
+};
+
 export function StatusBadge({
   value,
 }: {
   value: CaseStatus;
 }) {
   return (
-    <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-700">
+    <span className={`${badgeClass} bg-brand-soft text-brand`}>
       {statusLabels[value]}
     </span>
   );
@@ -36,7 +48,7 @@ export function RiskBadge({
   value: RiskLevel;
 }) {
   return (
-    <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-700">
+    <span className={`${badgeClass} ${riskColours[value]}`}>
       {riskLabels[value]}
     </span>
   );

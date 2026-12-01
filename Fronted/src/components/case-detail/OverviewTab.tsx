@@ -213,7 +213,7 @@ function GlanceCell({
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 border-line py-3 md:px-5 md:first:pl-0 md:[&:not(:first-child)]:border-l">
+    <div className="min-w-0 border-line py-1 md:px-4 md:first:pl-0 md:[&:not(:first-child)]:border-l">
       <p className="text-sm text-muted">{label}</p>
       <div className="mt-2 break-words text-sm text-ink">
         {children}
@@ -325,13 +325,15 @@ export default function OverviewTab({
   const missingOwner =
     !completed && !caseItem.responsible_person?.trim();
   const missingAction = !completed && !nextAction;
-  const isCritical =
-    caseItem.risk === "High" ||
-    caseItem.status === "Critical" ||
-    deadlineOverdue ||
-    overdueTasks.length > 0;
 
   const todoUrl = caseTabUrl(caseItem.id, "todo");
+  const nextDateText = nextDate
+    ? `${formatApiDate(nextDate.date)} · ${nextDate.label}`
+    : "";
+  // Full text of the latest development for the title attribute.
+  const developmentFullText = latestDevelopment
+    ? `${latestDevelopment.date ? `${latestDevelopment.date} · ` : ""}${latestDevelopment.detail}`
+    : "";
 
   function toggleDetail(detail: Exclude<ExpandedDetail, null>) {
     setExpandedDetail((current) =>
@@ -340,28 +342,31 @@ export default function OverviewTab({
   }
   return (
     <div className="space-y-5">
-      <h2 className="text-2xl font-bold text-ink">Fallübersicht</h2>
+      <h2 className="text-page-title font-bold text-ink">Fallübersicht</h2>
 
+      {/* p. 4 keeps the grey border even for a Hoch case; overdue items are
+          flagged in "Offener Handlungsbedarf" and in red text. */}
       <section
         aria-label="Fall auf einen Blick"
-        className={`rounded-card border bg-surface p-6 ${
-          isCritical ? "border-danger" : "border-line"
-        }`}
+        className="rounded-card border border-line bg-surface px-6 pb-6 pt-4"
       >
-        <h3 className="text-lg font-semibold text-ink">
+        <h3 className="text-xl font-semibold text-ink">
           Fall auf einen Blick
         </h3>
-        <div className="mt-3 grid gap-y-2 md:grid-cols-[1fr_1.5fr_1fr_1.5fr]">
+        <div className="mt-4 grid gap-y-2 md:grid-cols-[1.35fr_1.8fr_1fr_1.8fr]">
           <GlanceCell label="Status">
             <StatusBadge value={caseItem.status} />
           </GlanceCell>
           <GlanceCell label="Nächster Termin">
             {completed ? (
-              <p className="font-semibold">Keine offene Frist</p>
+              <p className="text-[15px] font-semibold">Keine offene Frist</p>
             ) : nextDate ? (
               <>
-                <p className="font-semibold">
-                  {formatApiDate(nextDate.date)} · {nextDate.label}
+                <p
+                  title={nextDateText}
+                  className="line-clamp-2 text-[15px] font-semibold"
+                >
+                  {nextDateText}
                 </p>
                 {nextDateOverdue && (
                   <p className="mt-1 text-danger">
@@ -383,13 +388,16 @@ export default function OverviewTab({
                   )}
               </>
             ) : (
-              <p className="font-semibold">Keine klare Frist</p>
+              <p className="text-[15px] font-semibold">Keine klare Frist</p>
             )}
           </GlanceCell>
           <GlanceCell label="Risiko">
             <RiskBadge value={caseItem.risk} />
             {riskInfo.explanation && (
-              <p className="mt-2 text-ink-soft">
+              <p
+                title={riskInfo.explanation}
+                className="mt-2 line-clamp-2 text-ink-soft"
+              >
                 {riskInfo.headline}
               </p>
             )}
@@ -406,7 +414,10 @@ export default function OverviewTab({
           <GlanceCell label="Letzte Entwicklung">
             {latestDevelopment ? (
               <>
-                <p className="font-semibold">
+                <p
+                  title={developmentFullText}
+                  className="line-clamp-2 text-[15px] font-semibold"
+                >
                   {latestDevelopment.date && (
                     <span className="mr-1 text-muted">
                       {latestDevelopment.date} ·
@@ -416,7 +427,10 @@ export default function OverviewTab({
                 </p>
                 {latestDevelopment.detail !==
                   latestDevelopment.headline && (
-                  <p className="mt-1 line-clamp-3 text-ink-soft">
+                  <p
+                    title={latestDevelopment.detail}
+                    className="mt-1 line-clamp-2 text-ink-soft"
+                  >
                     {latestDevelopment.detail}
                   </p>
                 )}
@@ -500,7 +514,7 @@ export default function OverviewTab({
         </section>
       )}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[2fr_1fr]">
+      <div className="grid gap-5 lg:grid-cols-[5fr_3fr]">
         <section
           aria-label="Empfehlung"
           className="min-w-0 rounded-card border border-line bg-surface p-6"
@@ -519,11 +533,11 @@ export default function OverviewTab({
                   ? "Case-Flow-Empfehlung · freigegeben"
                   : "Nächste Maßnahme (im Fall hinterlegt)"}
               </p>
-              <p className="mt-3 break-words text-2xl font-semibold text-ink">
+              <p className="mt-4 break-words text-[30px] font-bold leading-tight text-ink">
                 {nextAction}
               </p>
               {actionReason && (
-                <p className="mt-2 text-base text-ink-soft">
+                <p className="mt-2 text-[17px] text-ink-soft">
                   {compact(actionReason, 200)}
                 </p>
               )}
@@ -567,7 +581,7 @@ export default function OverviewTab({
           {!completed && (
             <Link
               to={todoUrl}
-              className="mt-5 inline-block rounded-control bg-brand-soft px-5 py-2.5 text-sm font-semibold text-brand hover:bg-brand hover:text-white"
+              className="mt-5 inline-block rounded-control bg-brand-soft px-10 py-[7px] text-base font-semibold text-brand hover:bg-brand hover:text-white"
             >
               Zu den nächsten Schritten
             </Link>
@@ -622,7 +636,7 @@ export default function OverviewTab({
           aria-label="Nächste Schritte"
           className="min-w-0 rounded-card border border-line bg-surface p-6"
         >
-          <h3 className="text-lg font-semibold text-ink">
+          <h3 className="text-xl font-semibold text-ink">
             Nächste Schritte
           </h3>
           {nextSteps.length === 0 ? (
@@ -638,7 +652,7 @@ export default function OverviewTab({
                 <li key={task.id}>
                   <Link
                     to={todoUrl}
-                    className="flex items-center justify-between gap-3 py-2.5 text-sm text-ink hover:text-brand"
+                    className="flex items-center justify-between gap-3 py-2.5 text-[15px] text-ink hover:text-brand"
                   >
                     <span className="min-w-0">
                       <span className="block break-words">
@@ -676,9 +690,14 @@ export default function OverviewTab({
 
       <nav
         aria-label="Fallbereiche im Überblick"
-        className="grid gap-4 md:grid-cols-3"
+        className="grid gap-4 md:grid-cols-4"
       >
         {[
+          {
+            title: "Sachverhalt",
+            detail: "Chronologie und Belege",
+            to: caseTabUrl(caseItem.id, "facts"),
+          },
           {
             title: "Was ist zu tun?",
             detail: plural(
@@ -690,7 +709,7 @@ export default function OverviewTab({
           },
           {
             title: "Dokumente",
-            detail: plural(documents.length, "Dokument", "Dokumente"),
+            detail: plural(documents.length, "Aktenstück", "Aktenstücke"),
             to: caseTabUrl(caseItem.id, "documents"),
           },
           {
@@ -705,7 +724,7 @@ export default function OverviewTab({
             state={{ from: "overview" }}
             className="rounded-card border border-line bg-surface p-4 hover:border-brand"
           >
-            <span className="block text-base font-semibold text-ink">
+            <span className="block text-[17px] font-semibold text-ink">
               {tile.title}
             </span>
             <span className="mt-1 block text-sm text-muted">

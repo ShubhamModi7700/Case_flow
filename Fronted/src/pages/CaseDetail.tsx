@@ -337,12 +337,19 @@ export default function CaseDetail() {
     );
   }
 
+  const caseHeading = caseItem.company
+    ? `${caseItem.company} · ${caseItem.title}`
+    : caseItem.title;
+
   return (
-    <div className="p-8 xl:px-page-gutter">
+    <div className="p-8 xl:px-page-gutter xl:pt-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        {/* Grows, but wraps the buttons below before the title gets narrower
+            than 28rem. Long real titles are cut to two lines (full text in
+            the title attribute). */}
+        <div className="min-w-0 grow basis-[28rem]">
           <nav aria-label="Brotkrumenpfad">
-            <ol className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
+            <ol className="flex flex-wrap items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.08em] text-muted">
               <li>
                 <Link to="/cases" className="hover:text-brand">
                   Meine Fälle
@@ -355,11 +362,12 @@ export default function CaseDetail() {
             </ol>
           </nav>
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-            <h1 className="text-page-title font-bold text-ink">
-              {caseItem.company
-                ? `${caseItem.company} · ${caseItem.title}`
-                : caseItem.title}
+          <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-2">
+            <h1
+              title={caseHeading}
+              className="line-clamp-2 min-w-0 break-words text-page-title font-bold text-ink"
+            >
+              {caseHeading}
             </h1>
 
             <StatusBadge value={caseItem.status} />
@@ -427,8 +435,11 @@ export default function CaseDetail() {
         </div>
       </header>
 
-      <div className="mt-8 border-b border-line pb-3">
-        <nav aria-label="Fallbereiche" className="flex flex-wrap gap-2">
+      <div className="mt-8 border-b border-line pb-1.5">
+        <nav
+          aria-label="Fallbereiche"
+          className="flex flex-wrap gap-2 xl:justify-between"
+        >
           {CASE_TAB_BAR.map(({ tab, label }) => (
             <TabButton
               key={tab}

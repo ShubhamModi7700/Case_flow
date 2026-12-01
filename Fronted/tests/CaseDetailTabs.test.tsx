@@ -319,6 +319,33 @@ describe("case header", () => {
     expect(screen.getByText("In Bearbeitung")).toBeTruthy();
   });
 
+  it("cuts a long case title to two lines with the full title in its title attribute", async () => {
+    const longTitle =
+      "Kaufpreisforderung aus Liefervertrag über Druckmaschinen samt Wartung, Abbau, Ablöserechnung und behaupteter Teilzahlung";
+    responses["/cases/1"] = { ...CASE, title: longTitle };
+    open("/cases/1");
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading.textContent).toBe(`Muster GmbH · ${longTitle}`);
+    expect(heading.className).toContain("line-clamp-2");
+    expect(heading.getAttribute("title")).toBe(`Muster GmbH · ${longTitle}`);
+    // The title block may shrink, so the clamp works next to the buttons.
+    expect((heading.closest("header")?.firstElementChild as HTMLElement).className).toContain("min-w-0");
+  });
+
+  it("spreads the tabs over the width and sets the active one in semibold", async () => {
+    open("/cases/1/dokumente");
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("navigation", { name: "Fallbereiche" }).className).toContain("xl:justify-between");
+    for (const tab of tabBar().getAllByRole("button")) {
+      if (tab.getAttribute("aria-current") === "page") {
+        expect(tab.textContent).toBe("Dokumente");
+        expect(tab.className).toContain("font-semibold");
+      } else {
+        expect(tab.className).not.toContain("font-semibold");
+      }
+    }
+  });
+
   it("shows the number of pending AI items and opens the review", async () => {
     responses["/cases/1/ai-suggestions"] = [
       { id: 1, status: "Pending" },

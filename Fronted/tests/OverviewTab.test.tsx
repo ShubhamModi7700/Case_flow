@@ -361,7 +361,7 @@ describe("empty data and existing functions", () => {
     expect(screen.getByText("Verantwortung offen")).toBeTruthy();
     expect(screen.getByText("Nächste Maßnahme offen")).toBeTruthy();
     expect(screen.getByText("0 offene Aufgaben")).toBeTruthy();
-    expect(screen.getByText("0 Dokumente")).toBeTruthy();
+    expect(screen.getByText("0 Aktenstücke")).toBeTruthy();
     expect(screen.getByText("0 Einträge")).toBeTruthy();
   });
 
@@ -376,16 +376,27 @@ describe("empty data and existing functions", () => {
     expect(recommendation().getByText("Keine freigegebene Empfehlung")).toBeTruthy();
   });
 
-  it("links the tiles to their tabs with counts", async () => {
+  it("links the four tiles to their tabs, in the order of p. 4, with counts", async () => {
     renderOverview({ tasks: [task(1, "Stellungnahme", null)], documents: [DOCUMENT], timeline: [EVENT, EVENT] });
     await settled();
+    const nav = screen.getByRole("navigation", { name: "Fallbereiche im Überblick" });
+    const tiles = within(nav);
+    expect(nav.className).toContain("md:grid-cols-4");
+    expect(tiles.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      caseTabUrl(1, "facts"), caseTabUrl(1, "todo"), caseTabUrl(1, "documents"), caseTabUrl(1, "activity"),
+    ]);
+    expect(tiles.getByRole("link", { name: /Sachverhalt\s*Chronologie und Belege/ })).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Was ist zu tun\?\s*1 offene Aufgabe/ })).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Dokumente\s*1 Aktenstück$/ })).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Verlauf\s*2 Einträge/ })).toBeTruthy();
+  });
+
+  it("counts documents as Aktenstücke", async () => {
+    renderOverview({ documents: [DOCUMENT, { ...DOCUMENT, id: 6 }] });
+    await settled();
     const tiles = within(screen.getByRole("navigation", { name: "Fallbereiche im Überblick" }));
-    expect(tiles.getByRole("link", { name: /Was ist zu tun\?\s*1 offene Aufgabe/ }).getAttribute("href"))
-      .toBe(caseTabUrl(1, "todo"));
-    expect(tiles.getByRole("link", { name: /Dokumente\s*1 Dokument/ }).getAttribute("href"))
-      .toBe(caseTabUrl(1, "documents"));
-    expect(tiles.getByRole("link", { name: /Verlauf\s*2 Einträge/ }).getAttribute("href"))
-      .toBe(caseTabUrl(1, "activity"));
+    expect(tiles.getByText("2 Aktenstücke")).toBeTruthy();
+    expect(tiles.queryByText(/Dokumente?$/, { selector: "span.text-sm" })).toBeNull();
   });
 
   it("shows the approved management summary as Kurzkontext", async () => {
@@ -394,10 +405,99 @@ describe("empty data and existing functions", () => {
     expect(screen.getByText("Streit um den Kaufpreis.")).toBeTruthy();
   });
 
+  it("shows the heading 'Fallübersicht' at page-title size (p. 4)", async () => {
+    renderOverview();
+    await settled();
+    expect(screen.getByRole("heading", { name: "Fallübersicht" }).className).toContain("text-page-title");
+  });
+
   it("has no 'Fall bearbeiten' button of its own; the case header has it", async () => {
     renderOverview({ canEdit: true });
     await settled();
     expect(screen.getByRole("heading", { name: "Fallübersicht" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Fall bearbeiten" })).toBeNull();
+  });
+});
+
+// Real data is long: each long text in "Fall auf einen Blick" is cut to two
+// lines (ellipsis via line-clamp-2), with the full text in a title attribute.
+describe("long texts in Fall auf einen Blick", () => {
+  const LONG_TASK =
+    "Stellungnahme zur behaupteten Teilzahlung vorbereiten, Bankbelege des Mandanten anfordern und mit dem Kaufvertrag sowie der Korrespondenz abgleichen";
+  const LONG_REASON =
+    "Die Gegenseite behauptet eine Teilzahlung, für die in der Akte kein Bankbeleg vorliegt. Zudem ist offen, ob die Geräte bereits abgebaut wurden, und die Frist zur Stellungnahme läuft in Kürze ab, sodass ein Anerkenntnis droht.";
+  const LONG_DETAIL =
+    "Schreiben der Gegenseite eingegangen. Darin wird eine Teilzahlung über 12.000 EUR behauptet, die Restforderung bestritten und eine Frist zur Stellungnahme bis zum 19.11.2026 gesetzt; ein Vergleichsangebot wird in Aussicht gestellt.";
+
+  it("cuts the next date line to two lines with the full text in its title", async () => {
+    renderOverview({ tasks: [task(1, LONG_TASK, "2026-11-25")] });
+    await settled();
+    const line = glance().getByText(`25.11.2026 · ${LONG_TASK}`);
+    expect(line.className).toContain("line-clamp-2");
+    expect(line.getAttribute("title")).toBe(`25.11.2026 · ${LONG_TASK}`);
+  });
+
+  it("cuts the risk headline to two lines with the full confirmed reason in its title", async () => {
+    renderOverview({ caseItem: caseItem({ risk: "High", risk_reason: LONG_REASON }) });
+    await settled();
+    const headline = glance().getByText(
+      "Die Gegenseite behauptet eine Teilzahlung, für die in der Akte kein Bankbeleg vorliegt.",
+    );
+    expect(headline.className).toContain("line-clamp-2");
+    expect(headline.getAttribute("title")).toBe(LONG_REASON);
+  });
+
+  it("cuts the latest development to two lines each, with the full text in the title", async () => {
+    responses["/cases/1/management-summaries/latest-approved"] = summary({
+      latest_development: `16.11.2026: ${LONG_DETAIL}`,
+    });
+    renderOverview();
+    const detail = await glance().findByText(LONG_DETAIL);
+    expect(detail.className).toContain("line-clamp-2");
+    expect(detail.className).not.toContain("line-clamp-3");
+    expect(detail.getAttribute("title")).toBe(LONG_DETAIL);
+
+    const headline = glance().getByText("16.11.2026 ·").parentElement as HTMLElement;
+    expect(headline.textContent).toContain("Schreiben der Gegenseite eingegangen.");
+    expect(headline.className).toContain("line-clamp-2");
+    expect(headline.getAttribute("title")).toBe(`16.11.2026 · ${LONG_DETAIL}`);
+  });
+});
+
+describe("states and colours as on p. 4", () => {
+  it("keeps the grey card border for a Hoch case with an overdue deadline", async () => {
+    renderOverview({ caseItem: caseItem({ risk: "High", status: "Critical", primary_deadline: "2026-11-19" }) });
+    expect(await screen.findByText("Hauptfrist überfällig")).toBeTruthy();
+    const card = screen.getByRole("region", { name: "Fall auf einen Blick" });
+    expect(card.className).toContain("border-line");
+    expect(card.className).not.toContain("border-danger");
+  });
+
+  it.each([
+    ["High", "Hoch", "text-danger", "bg-danger-soft"],
+    ["Medium", "Mittel", "text-warning", "bg-warning-soft"],
+    ["Low", "Niedrig", "text-ink-soft", "bg-surface-muted"],
+  ] as const)("colours the risk %s as %s", async (risk, label, text, background) => {
+    renderOverview({ caseItem: caseItem({ risk }) });
+    await settled();
+    const badge = glance().getByText(label);
+    expect(badge.className).toContain(text);
+    expect(badge.className).toContain(background);
+  });
+
+  it("shows the status as a blue badge", async () => {
+    renderOverview();
+    await settled();
+    const badge = glance().getByText("In Bearbeitung");
+    expect(badge.className).toContain("bg-brand-soft");
+    expect(badge.className).toContain("text-brand");
+  });
+
+  it("gives recommendation and next steps the same height", async () => {
+    renderOverview();
+    await settled();
+    const row = screen.getByRole("region", { name: "Empfehlung" }).parentElement as HTMLElement;
+    expect(row.className).toContain("lg:grid-cols-[5fr_3fr]");
+    expect(row.className).not.toContain("items-start");
   });
 });
