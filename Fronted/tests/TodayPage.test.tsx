@@ -338,7 +338,7 @@ describe("long texts from real data", () => {
   ).join("\n");
   const LONG_COMPANY = "Nordwerk Maschinen- und Anlagenbau Gesellschaft mit beschränkter Haftung & Co. KG";
 
-  it("cuts title and next step to one line and keeps the full text in a title attribute", async () => {
+  it("cuts the title to one line; the next step is only in its title attribute and hidden text", async () => {
     mockToday(response([
       item(1, LONG_COMPANY, "Kaufpreisforderung aus Liefervertrag", "Hoch", "2026-11-19", "deadline", {
         next_step: LONG_STEP,
@@ -350,22 +350,39 @@ describe("long texts from real data", () => {
     const fullTitle = `${LONG_COMPANY} · Kaufpreisforderung aus Liefervertrag`;
     const heading = within(row).getByRole("heading", { level: 3 });
     expect(heading.textContent).toBe(`Einstufung Hoch: ${fullTitle}`);
-    expect(heading.getAttribute("title")).toBe(fullTitle);
+    expect(heading.getAttribute("title")).toBe(`${fullTitle} – Nächster Schritt: ${LONG_STEP}`);
     expect(heading.className).toContain("truncate");
     expect(heading.className).not.toContain("line-clamp");
 
-    const step = within(row).getByText((_, element) => element?.textContent === LONG_STEP && element.tagName === "P");
-    expect(step.getAttribute("title")).toBe(LONG_STEP);
-    expect(step.className).toContain("truncate");
-    expect(step.className).not.toContain("line-clamp");
+    // No visible step line: the only element with the step is screen-reader text.
+    const withStep = Array.from(row.querySelectorAll("*")).filter(
+      (element) => element.children.length === 0 && element.textContent?.includes("Zeile 1:"),
+    );
+    expect(withStep).toHaveLength(1);
+    expect(withStep[0].className).toBe("sr-only");
+    expect(withStep[0].textContent).toBe(`Nächster Schritt: ${LONG_STEP}`);
   });
 
-  it("shows the placeholder step in full in its title attribute when no step is set", async () => {
+  it("shows only 'Firma · Titel' in the title attribute when no step is set", async () => {
     mockToday(response([item(1, "Nordwerk", "A", "Hoch", null, null, { next_step: null })]));
     open();
 
-    const step = within((await rows())[0]).getByText("Nächste Maßnahme festlegen");
-    expect(step.getAttribute("title")).toBe("Nächste Maßnahme festlegen");
+    const [row] = await rows();
+    expect(within(row).getByRole("heading", { level: 3 }).getAttribute("title")).toBe("Nordwerk · A");
+    expect(row.textContent).not.toContain("Nächste Maßnahme festlegen");
+    expect(row.textContent).not.toContain("Nächster Schritt");
+  });
+
+  it("shows no visible next-step line on any card", async () => {
+    mockToday(response(simulation));
+    open();
+
+    const cards = await rows();
+    for (const [index, step] of ["Antwort vorbereiten", "Neuen Eingang prüfen", "Im Blick behalten"].entries()) {
+      const hidden = within(cards[index]).getByText(`Nächster Schritt: ${step}`);
+      expect(hidden.className).toBe("sr-only");
+      expect(within(cards[index]).queryByText(step)).toBeNull();
+    }
   });
 
   it("cuts the date line to one line and keeps all reasons in its title attribute", async () => {
@@ -378,6 +395,49 @@ describe("long texts from real data", () => {
     const line = within((await rows())[0]).getByText("Frist morgen · 19.11.2026");
     expect(line.getAttribute("title")).toBe(`Hoch: ${reasons.join(" · ")}`);
     expect(line.className).toContain("truncate");
+  });
+});
+
+describe("+ Fall anlegen", () => {
+  it.each<[UserRole, boolean]>([
+    ["Manager", true],
+    ["User", true],
+    ["Viewer", false],
+    ["Shareholder", false],
+  ])("for the role %s: shown = %s", async (role, shown) => {
+    mockToday(response(simulation));
+    open(role);
+    await rows();
+
+    const link = screen.queryByRole("link", { name: "+ Fall anlegen" });
+    expect(link !== null).toBe(shown);
+    if (link) expect(link.getAttribute("href")).toBe("/cases/new");
+  });
+
+  it("sits at the top right in one row with the greeting, in the Alle Vorgänge style", async () => {
+    mockToday(response(simulation));
+    open("Manager");
+    await rows();
+
+    const link = screen.getByRole("link", { name: "+ Fall anlegen" });
+    const greeting = screen.getByRole("heading", { level: 1 });
+    const row = link.parentElement;
+    expect(greeting.parentElement).toBe(row);
+    expect(row?.lastElementChild).toBe(link);
+    expect(row?.className).toContain("justify-between");
+    expect(row?.className).toContain("items-center");
+    expect(row?.closest("header")).not.toBeNull();
+    expect(link.className).toBe(
+      "shrink-0 rounded-control bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand/90",
+    );
+  });
+
+  it("is shown when there are no open cases", async () => {
+    mockToday(response([], 0));
+    open("User");
+
+    expect((await screen.findAllByText("Keine offenen Fälle.")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "+ Fall anlegen" }).getAttribute("href")).toBe("/cases/new");
   });
 });
 

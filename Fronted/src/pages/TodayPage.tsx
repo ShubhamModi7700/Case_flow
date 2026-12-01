@@ -93,7 +93,8 @@ function nextDateLabel(item: RankedCaseItem, today: string): string {
 
 export default function TodayPage() {
   const { user } = useAuth();
-  const canUpload = user?.role === "Manager" || user?.role === "User";
+  // Manager and User: "+ Fall anlegen" and "Unterlagen hinzufügen".
+  const canEdit = user?.role === "Manager" || user?.role === "User";
 
   const [data, setData] = useState<DashboardTodayData | null>(null);
   const [failed, setFailed] = useState(false);
@@ -146,9 +147,20 @@ export default function TodayPage() {
         <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
           Heute wichtig / Stand: {formatApiDate(data.today)}
         </p>
-        <h1 className="text-[40px] font-bold leading-tight text-ink">
-          {greetingFor(currentHour(data.timezone))}
-        </h1>
+        {/* "+ Fall anlegen" as on Alle Vorgänge, level with the greeting. */}
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <h1 className="text-[40px] font-bold leading-tight text-ink">
+            {greetingFor(currentHour(data.timezone))}
+          </h1>
+          {canEdit && (
+            <Link
+              to="/cases/new"
+              className="shrink-0 rounded-control bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand/90"
+            >
+              + Fall anlegen
+            </Link>
+          )}
+        </div>
         <p className="mt-2 text-lg text-muted">
           {total === 0
             ? "Keine offenen Fälle."
@@ -222,7 +234,7 @@ export default function TodayPage() {
         )}
       </section>
 
-      {canUpload && (
+      {canEdit && (
         <section
           aria-labelledby="unterlagen-hinzufuegen"
           className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface px-6 py-4"
@@ -252,31 +264,33 @@ type TodayRowProps = { item: RankedCaseItem; today: string; primary: boolean };
 
 function TodayRow({ item, today, primary }: TodayRowProps) {
   const titleId = useId();
-  const urgent = item.classification === "Hoch" || item.classification === "Mittel";
   const title = caseTitle(item);
-  const step = item.next_step || "Nächste Maßnahme festlegen";
+  const step = item.next_step || null;
   const dateLabel = nextDateLabel(item, today);
   const reasons =
     item.classification_reasons.length > 0
       ? `${item.classification}: ${item.classification_reasons.join(" · ")}`
       : null;
 
-  // As on p. 1: title, next step and the date line are one line each, cut
-  // with an ellipsis. The full texts stay in the DOM and in title attributes;
-  // the reasons are only the date line's title (and hidden text for screen
-  // readers), not shown on the card.
+  // Title and date line are one line each, cut with an ellipsis; the full
+  // texts are in title attributes. Unlike p. 1 there is no visible next-step
+  // line: real next steps are long AI paragraphs. The step is only in the
+  // heading's title attribute and in hidden text for screen readers, like the
+  // reasons on the date line (docs/plan.md, row "Heute wichtig").
   return (
     <li className={`grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 ${CARD_CLASS} px-6 py-5 md:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_auto]`}>
       <ClassificationDot classification={item.classification} className="h-3 w-3" />
 
       <div className="min-w-0">
-        <h3 id={titleId} title={title} className="truncate text-xl font-semibold text-ink">
+        <h3
+          id={titleId}
+          title={step ? `${title} – Nächster Schritt: ${step}` : title}
+          className="truncate text-xl font-semibold text-ink"
+        >
           <span className="sr-only">Einstufung {item.classification}: </span>
           {title}
         </h3>
-        <p title={step} className={`mt-1 truncate ${urgent ? "text-brand" : "text-muted"}`}>
-          {step}
-        </p>
+        {step && <p className="sr-only">Nächster Schritt: {step}</p>}
       </div>
 
       <div className="col-start-2 min-w-0 md:col-start-auto">
