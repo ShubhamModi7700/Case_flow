@@ -459,7 +459,7 @@ export default function OverviewTab({
             onClose={() => setExpandedDetail(null)}
           >
             {riskInfo.explanation ? (
-              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
+              <p className="max-w-reading whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
                 {riskInfo.explanation}
               </p>
             ) : (
@@ -472,7 +472,7 @@ export default function OverviewTab({
                     <RiskBadge value={caseItem.suggested_risk} />
                   </div>
                 )}
-                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
+                <p className="mt-2 max-w-reading whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
                   {unconfirmedRiskReason}
                 </p>
               </div>
@@ -595,7 +595,7 @@ export default function OverviewTab({
               title="Begründung der Maßnahme"
               onClose={() => setExpandedDetail(null)}
             >
-              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
+              <p className="max-w-reading whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
                 {actionReason}
               </p>
             </DetailPanel>
@@ -740,7 +740,7 @@ export default function OverviewTab({
 
       <section className="rounded-card border border-line bg-surface p-5">
         <Kicker>Kurzkontext</Kicker>
-        <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-ink-soft">
+        <p className="mt-3 max-w-reading whitespace-pre-wrap text-sm leading-6 text-ink-soft">
           {compact(
             caseItem.management_summary || caseItem.description,
             700,

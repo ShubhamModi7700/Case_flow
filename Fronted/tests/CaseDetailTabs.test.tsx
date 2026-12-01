@@ -440,20 +440,23 @@ describe("case header", () => {
 
 describe("case page alignment", () => {
   // p. 4: the case page starts 29 px after the sidebar like every other page
-  // and runs to 29 px before the right edge. Nothing between main and the
-  // page may limit or centre it.
+  // and runs to 29 px before the right edge, up to the shared maximum page
+  // width (--spacing-page-max). The only element between main and the page is
+  // the left-aligned max-width wrapper; nothing else limits or centres it.
   it.each(["/cases/1", "/cases/1/dokumente", "/cases/1/ki-assistent"])(
-    "%s fills the width next to the sidebar, not centred",
+    "%s sits left next to the sidebar, capped only by the shared page width",
     async (url) => {
       open(url);
       const heading = await screen.findByRole("heading", { level: 1 });
       const root = heading.closest("header")?.parentElement;
       const main = screen.getByRole("main");
-      expect(root?.parentElement).toBe(main);
+      const wrapper = root?.parentElement;
+      expect(wrapper?.parentElement).toBe(main);
+      expect(wrapper?.className).toBe("max-w-page-max");
       expect(root?.className).not.toMatch(/\bmax-w-/);
       expect(root?.className).toContain("xl:px-page-gutter");
       expect(root?.className).not.toContain("xl:pl-page-gutter");
-      for (let element = heading as HTMLElement | null; element && element !== main; element = element.parentElement) {
+      for (let element = heading as HTMLElement | null; element && element !== wrapper; element = element.parentElement) {
         expect(element.className).not.toMatch(/\bmx-auto\b|\bmax-w-/);
       }
     },

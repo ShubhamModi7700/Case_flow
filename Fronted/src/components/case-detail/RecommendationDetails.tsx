@@ -143,13 +143,13 @@ export default function RecommendationDetails({
       </Block>
 
       <Block title="Einordnung">
-        <p className="whitespace-pre-wrap break-words leading-6 text-ink-soft">
+        <p className="max-w-reading whitespace-pre-wrap break-words leading-6 text-ink-soft">
           {cleanAIText(summary.interpretation) || "Keine zusätzliche Einordnung hinterlegt."}
         </p>
       </Block>
 
       <Block title="Begründung aus der Evidenz">
-        <p className="whitespace-pre-wrap break-words leading-6 text-ink-soft">
+        <p className="max-w-reading whitespace-pre-wrap break-words leading-6 text-ink-soft">
           {cleanAIText(summary.action_justification) || "Keine gesonderte Begründung hinterlegt."}
         </p>
       </Block>

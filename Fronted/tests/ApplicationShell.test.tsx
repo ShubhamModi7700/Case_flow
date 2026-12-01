@@ -60,6 +60,20 @@ vi.mock("../src/pages/Login", () => ({
   default: () => <div>Login-Seite</div>,
 }));
 
+// The monitoring page is not stubbed: its manager check is under test here.
+const MONITORING = {
+  generated_at: "2026-12-01T09:00:00+00:00",
+  documents_by_status: { Ready: 1 },
+  jobs_by_status: { Ready: 1 },
+  rates: [],
+  stuck_jobs: { waiting_threshold_minutes: 30, lease_minutes: 30, total: 0, items: [] },
+  turnaround: { days: 30, count: 0, median_seconds: null, p90_seconds: null },
+};
+
+function monitoringCalls() {
+  return vi.mocked(api.get).mock.calls.filter(([url]) => url === "/monitoring/document-processing");
+}
+
 function open(path: string, role: UserRole = "Manager") {
   auth.user = { ...auth.user, role };
   window.history.replaceState(null, "", path);
@@ -93,6 +107,7 @@ beforeEach(() => {
     if (url === "/dashboard/summary") {
       return { data: { pending_ai_suggestions: 0, pending_management_summaries: 0 } };
     }
+    if (url === "/monitoring/document-processing") return { data: MONITORING };
     if (url !== "/cases/") throw new Error(`unexpected GET ${url}`);
     return { data: [] };
   });
@@ -130,6 +145,30 @@ describe("sidebar", () => {
     expect(await screen.findByText("Benutzer-Inhalt")).toBeTruthy();
     expect(currentLinks()).toEqual(["Einstellungen"]);
   });
+
+  it("keeps Einstellungen current on the Dokumentverarbeitung section", async () => {
+    open("/einstellungen/verarbeitung");
+    expect(await screen.findByRole("heading", { name: "Dokumentverarbeitung" })).toBeTruthy();
+    expect(currentLinks()).toEqual(["Einstellungen"]);
+  });
+
+  it("sends /einstellungen to the Benutzer section", async () => {
+    open("/einstellungen");
+    expect(await screen.findByText("Benutzer-Inhalt")).toBeTruthy();
+    expect(window.location.pathname).toBe("/users");
+    expect(currentLinks()).toEqual(["Einstellungen"]);
+  });
+
+  it.each<UserRole>(["User", "Viewer", "Shareholder"])(
+    "shows the role %s the manager-access state on /einstellungen/verarbeitung, without loading",
+    async (role) => {
+      open("/einstellungen/verarbeitung", role);
+      expect(await screen.findByText("Managerzugriff ist erforderlich.")).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Dokumentverarbeitung" })).toBeNull();
+      expect(within(sidebar()).queryByRole("link", { name: "Einstellungen" })).toBeNull();
+      expect(monitoringCalls()).toHaveLength(0);
+    },
+  );
 
   it("draws the sidebar icons and the search icon at the size of the simulation", () => {
     open("/");
@@ -241,6 +280,39 @@ describe("page layout next to the sidebar", () => {
 
   it("defines the 29 px gap of p. 1 between sidebar and page as a token", () => {
     expect(read("index.css")).toMatch(/--spacing-page-gutter:\s*29px;/);
+  });
+
+  it("defines the maximum page width and the reading width as tokens", () => {
+    expect(read("index.css")).toMatch(/--spacing-page-max:\s*1440px;/);
+    expect(read("index.css")).toMatch(/--spacing-reading:\s*80ch;/);
+  });
+
+  // On wide screens every page is capped at --spacing-page-max and stays left
+  // next to the sidebar: one wrapper in main, without auto margins, so the
+  // extra space is on the right. Its own gutter (xl:px-page-gutter) stays
+  // inside the cap, on both sides.
+  it.each([
+    ["/", "Heute-Inhalt"],
+    ["/woche", "Woche-Inhalt"],
+    ["/cases", null],
+    ["/cases/new", "Fall-anlegen-Inhalt"],
+    ["/cases/1", "Fall-Inhalt"],
+    ["/documents", "Dokumente-Inhalt"],
+    ["/users", "Benutzer-Inhalt"],
+    ["/einstellungen/verarbeitung", null],
+  ])("%s is capped at the shared page width, left-aligned", async (path, stubText) => {
+    open(path);
+    const page = stubText
+      ? await screen.findByText(stubText)
+      : await screen.findByRole("heading", { level: 1 });
+    const main = screen.getByRole("main");
+    expect(main.children).toHaveLength(1);
+    const wrapper = main.firstElementChild as HTMLElement;
+    expect(wrapper.className).toBe("max-w-page-max");
+    expect(wrapper.contains(page)).toBe(true);
+    for (let element: HTMLElement | null = page; element && element !== main; element = element.parentElement) {
+      expect(element.className).not.toMatch(/\bmx-auto\b|\bm[lx]-auto\b|\bjustify-center\b/);
+    }
   });
 
   it.each(SHELL_PAGES)("%s sits to the left next to the sidebar, not centred", (file) => {

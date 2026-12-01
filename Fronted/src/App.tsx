@@ -1,5 +1,6 @@
 import {
   BrowserRouter,
+  Navigate,
   Route,
   Routes,
   useNavigate,
@@ -19,6 +20,7 @@ import CaseList from "./pages/CaseList";
 import CreateCase from "./pages/CreateCase";
 import DocumentsPage from "./pages/DocumentsPage";
 import Login from "./pages/Login";
+import ProcessingMonitoringPage from "./pages/ProcessingMonitoringPage";
 import TodayPage from "./pages/TodayPage";
 import Users from "./pages/Users";
 import WeekPage from "./pages/WeekPage";
@@ -61,50 +63,67 @@ function ApplicationLayout() {
           <Sidebar isManager={user?.role === "Manager"} />
         </aside>
 
-        {/* No padding here: every page brings its own p-8. */}
+        {/* No padding here: every page brings its own p-8. The wrapper caps
+            every page at --spacing-page-max, left-aligned (no mx-auto). */}
         <main
           id="inhalt"
           tabIndex={-1}
           className="min-w-0 flex-1 focus:outline-none"
         >
-          <Routes>
-            <Route
-              path="/"
-              element={<TodayPage />}
-            />
-
-            <Route
-              path="/woche"
-              element={<WeekPage />}
-            />
-
-            <Route
-              path="/cases"
-              element={<CaseList />}
-            />
-
-            <Route
-              path="/cases/new"
-              element={<CreateCase />}
-            />
-
-            <Route
-              path={CASE_DETAIL_ROUTE}
-              element={<CaseDetail />}
-            />
-
-            <Route
-              path="/documents"
-              element={<DocumentsPage />}
-            />
-
-            {user?.role === "Manager" && (
+          <div className="max-w-page-max">
+            <Routes>
               <Route
-                path="/users"
-                element={<Users />}
+                path="/"
+                element={<TodayPage />}
               />
-            )}
-          </Routes>
+
+              <Route
+                path="/woche"
+                element={<WeekPage />}
+              />
+
+              <Route
+                path="/cases"
+                element={<CaseList />}
+              />
+
+              <Route
+                path="/cases/new"
+                element={<CreateCase />}
+              />
+
+              <Route
+                path={CASE_DETAIL_ROUTE}
+                element={<CaseDetail />}
+              />
+
+              <Route
+                path="/documents"
+                element={<DocumentsPage />}
+              />
+
+              {user?.role === "Manager" && (
+                <Route
+                  path="/users"
+                  element={<Users />}
+                />
+              )}
+
+              {user?.role === "Manager" && (
+                <Route
+                  path="/einstellungen"
+                  element={<Navigate to="/users" replace />}
+                />
+              )}
+
+              {/* For every role: the page itself shows "Managerzugriff ist
+                  erforderlich" to non-managers. */}
+              <Route
+                path="/einstellungen/verarbeitung"
+                element={<ProcessingMonitoringPage />}
+              />
+            </Routes>
+          </div>
         </main>
       </div>
     </div>

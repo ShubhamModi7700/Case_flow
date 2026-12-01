@@ -655,7 +655,7 @@ export default function KITab({
                     short_case_summary: event.target.value,
                   }))
                 }
-                className="mt-2 w-full rounded-xl border border-slate-300 p-3 text-sm disabled:bg-slate-50"
+                className="mt-2 block w-full max-w-reading rounded-xl border border-slate-300 p-3 text-sm disabled:bg-slate-50"
               />
             </label>
             <label>
@@ -954,7 +954,7 @@ export default function KITab({
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             <div className="lg:col-span-2 rounded-xl border border-emerald-100 bg-white p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Dokumentzusammenfassung</p>
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{cleanAIText(approvedSuggestion.suggested_summary) || "Keine Zusammenfassung gespeichert."}</p>
+              <p className="mt-2 max-w-reading whitespace-pre-wrap text-sm leading-6 text-slate-700">{cleanAIText(approvedSuggestion.suggested_summary) || "Keine Zusammenfassung gespeichert."}</p>
             </div>
             <div className="rounded-xl border border-emerald-100 bg-white p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Letzte Entwicklung</p>

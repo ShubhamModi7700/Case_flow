@@ -405,6 +405,15 @@ describe("empty data and existing functions", () => {
     expect(screen.getByText("Streit um den Kaufpreis.")).toBeTruthy();
   });
 
+  it("keeps the Kurzkontext at a readable line length inside its full-width card", async () => {
+    renderOverview({ caseItem: caseItem({ management_summary: "Streit um den Kaufpreis." }) });
+    await settled();
+    const text = screen.getByText("Streit um den Kaufpreis.");
+    expect(text.className).toContain("max-w-reading");
+    // The card keeps its width; only the running text is limited.
+    expect(text.closest("section")?.className).not.toMatch(/\bmax-w-/);
+  });
+
   it("shows the heading 'Fallübersicht' at page-title size (p. 4)", async () => {
     renderOverview();
     await settled();

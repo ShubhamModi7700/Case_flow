@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface is open. Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
 
 | Audit package | Findings | Status |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Entwurf erstellen (p. 10) | `brief_evidence`, `brief_outline`, `brief_draft` modes and their form in `CaseAssistant.tsx` | Adapt | Own tab. Dokumentart, Adressat, Ziel and Hinweise already exist as fields; "Ton" is missing. |
 | Unterlagen hinzufügen, Mehrfach-Upload (p. 1) | `DocumentsPage.tsx`, upload batches, AI case routing, `.eml` / `.msg` / PDF / Word / Excel | Reuse | Link from the home page. This already works, although the simulation lists it as concept only. |
 | Search "In diesem Fall suchen" | `retrieval.py`, case Q&A | New | Backend exists; the results view is new. |
-| Einstellungen | `Users.tsx` (managers only) | New | Content is not defined in the simulation. |
+| Einstellungen | `Users.tsx` (managers only) | New | Content is not defined in the simulation. **Done in code (frontend), 1 December:** two sections with a section bar (`components/settings/SettingsNav.tsx`): Benutzer (`/users`, the existing user administration, unchanged) and Dokumentverarbeitung (`/einstellungen/verarbeitung`, section "Monitoring of document processing"). Managers only. |
 
 Total: 1 reuse, 11 adapt, 3 new (Dokumente moved from reuse to adapt with the p. 8 layout). The Fallvorschau pages (p. 11–19) and the Demo-Menü, Hinweise and Feedback pages (p. 20–22) are demo scaffolding and are not built; every real case opens the full case view.
 
@@ -551,7 +551,7 @@ The tab (`/cases/:id/dokumente`, URL unchanged) shows the case's documents as on
 The application frame from p. 1–4 is in place (`App.tsx`, `components/shell/`). Page contents are unchanged. The frame has three parts:
 
 - **Top bar:** logo and name, the search field, and the initials with a menu holding name, role and Abmelden.
-- **Sidebar card:** Heute wichtig `/`, Diese Woche `/woche`, Meine Fälle `/cases`, Dokumente `/documents`, Einstellungen `/users`.
+- **Sidebar card:** Heute wichtig `/`, Diese Woche `/woche`, Meine Fälle `/cases`, Dokumente `/documents`, Einstellungen `/users` (also marked current on `/einstellungen/...`).
 - **Accessibility:** the sidebar is a `nav` landmark named "Hauptnavigation", and the active entry carries `aria-current="page"`. There is a skip link "Zum Inhalt springen". The user menu works by keyboard (Escape closes it and returns focus).
 
 Interim choices in this step:
@@ -567,7 +567,8 @@ Interim choices in this step:
 - Below 1280 px the sidebar narrows to 224 px with 16 px gutters. At 1024 px the content area is about 780 px wide, more than the former 768 px.
 - The pages keep their own padding.
 - Since 30 November every page sits to the left next to the sidebar instead of centred (`mx-auto` removed).
-- Later on 30 November, every page under the sidebar fills the width up to the right edge, with no maximum width any more. This covers Heute wichtig, Diese Woche, Alle Vorgänge, the case page, Fall anlegen, Dokumente and Einstellungen. From 1280 px the gutter is 29 px on both sides, as on p. 1 and p. 4 (`xl:px-page-gutter`), also for loading and error states (`LoadError` included). Below 1280 px the padding is unchanged. Small controls and the modals keep their own limits.
+- **Maximum width (1 December).** On wide screens (1900 px) the full-width pages stretched: text lines of about 1,700 px, tabs and header buttons far apart. Every page under the sidebar is now at most 1440 px wide, gutters included (`--spacing-page-max`, utility `max-w-page-max`). This is one wrapper in `main` (`App.tsx`), not a class on each page, so loading and error states (`LoadError`) and new pages are covered too. The page stays left next to the sidebar with the 29 px gutter on both sides: the wrapper has no auto margin, so extra space on wide screens stays empty on the right, never between sidebar and page. The cap only takes effect from a viewport of about 1,720 px (23 + 252 + 1440); below that nothing changes. Long running text (Kurzkontext and the risk and action reasons in Fallübersicht, KI-Zusammenfassung in Sachverhalt, Einordnung and Begründung in the recommendation details, the short case summary and the approved document summary in KI-Prüfung) is limited to `--spacing-reading` (80ch, about 85–95 characters in Lato) inside its card; the cards keep their width. Not checked in a browser; the tests check the token, the wrapper on every route and the classes. Tests: `tests/ApplicationShell.test.tsx` (tokens, every route inside the wrapper, no auto margin), `tests/CaseDetailTabs.test.tsx` (case page alignment adapted to the wrapper), and one test each in `OverviewTab.test.tsx`, `SachverhaltTab.test.tsx` and `KITabGenerateSummary.test.tsx`.
+- Later on 30 November (now capped by the maximum width above), every page under the sidebar filled the width up to the right edge. This covers Heute wichtig, Diese Woche, Alle Vorgänge, the case page, Fall anlegen, Dokumente and Einstellungen. From 1280 px the gutter is 29 px on both sides, as on p. 1 and p. 4 (`xl:px-page-gutter`), also for loading and error states (`LoadError` included). Below 1280 px the padding is unchanged. Small controls and the modals keep their own limits.
 - Case page (`/cases/:id`): a search of `CaseDetail.tsx` and every component inside it (all tabs, KI-Prüfung, Verlauf, KI-Assistent) found nothing that centres it: no `mx-auto`, no auto margin, no centring wrapper, no inline margin, no global CSS on `#root`. The only centred element is the empty-chat note inside the KI-Assistent box. The page root had the same padding as the other pages plus `max-w-7xl`, which is removed. The code now places it where p. 4 has it. If a gap of about 160 px still shows, it does not come from this code (an old build or the deployed version are the likely causes).
 - Tests: `tests/ApplicationShell.test.tsx` (33) checks every page and `LoadError`; `tests/CaseDetailTabs.test.tsx` (33) checks that the rendered case page sits directly in `main`, with nothing limiting or centring it.
 
@@ -606,6 +607,8 @@ Interim choices in this step:
 | `--spacing-sidebar-narrow` | 224 px | Sidebar width below 1280 px |
 | `--spacing-search` | 376 px (282 pt) | Maximum width of the search field |
 | `--spacing-page-gutter` | 29 px (22 pt) | Gap between sidebar card and page from 1280 px |
+| `--spacing-page-max` | 1440 px | Maximum page width, gutters included (wrapper in `main`; not from the PDF) |
+| `--spacing-reading` | 80ch | Readable line length of long running text (not from the PDF) |
 
 Tests: `tests/ApplicationShell.test.tsx` (15 tests). 13 of them fail on the previous frame. The other two check that Manager and User still see "Fall anlegen", which was already true.
 
@@ -841,7 +844,7 @@ The old screens are replaced route by route, not behind a second application. Af
 
 ## Monitoring of document processing
 
-The audit's last proposal (Monitoring: run time per phase, Partial and Failed rates, stuck jobs) is in code on `fix/audit-p2` for the backend. The interface is not built. Processing itself and the database schema are unchanged.
+The audit's last proposal (Monitoring: run time per phase, Partial and Failed rates, stuck jobs) is in code on `fix/audit-p2` for the backend. The interface followed on 1 December, frontend only (see "Interface" below). Processing itself and the database schema are unchanged.
 
 **Phase log lines.** Every processing run writes one line per phase on the logger `caseflow.processing` (`services/processing_log.py`). This holds for the worker, the cron runner and the synchronous path (`/process`, `/suggest-case`). Example:
 
@@ -881,7 +884,22 @@ Stuck jobs are listed with job id, document id, case id, attempts and minutes, a
 
 **Smallest option for the missing numbers (not built):** add two nullable columns to `document_processing_jobs`: `started_at`, set when a run takes the job (`claim`, `acquire_lease`), and `finished_at`, set in `finish`. That gives the run time of each document's last run, median and 90th percentile across documents, and "running longer than X". It needs no new table. Only if per-phase statistics or rates per run are wanted in the interface would a table with one row per run be needed (document, trigger, start, end, outcome, phase durations). Until then, per-phase times come from the log lines.
 
-**Proposal for the interface (not built).** "Einstellungen" (today `/users`, managers only) becomes a page with two sections:
+**Interface: done in code (frontend), 1 December.** Built on the proposal below, on `GET /monitoring/document-processing` with the default waiting time (30 minutes). No backend change.
+
+- **Einstellungen** has a section bar (`components/settings/SettingsNav.tsx`, styled like the case tab bar): Benutzer (`/users`, the user administration, otherwise unchanged) and Dokumentverarbeitung (`/einstellungen/verarbeitung`, `pages/ProcessingMonitoringPage.tsx`). `/einstellungen` leads to `/users`. The sidebar entry "Einstellungen" still points at `/users` and is marked current on both sections.
+- **Managers only.** Other roles never see the entry. On `/einstellungen/verarbeitung` they get the existing "Managerzugriff ist erforderlich." state (now `components/settings/ManagerAccessRequired.tsx`, also used by `Users.tsx`), and the page sends no request. `/users` stays registered for managers only, as before.
+- **Content:**
+  - Heading "Dokumentverarbeitung" with "Stand: dd.mm.yyyy, HH:MM" (`generated_at`, Europe/Berlin).
+  - Tiles "Dokumente nach Status" (Wartet auf Verarbeitung, Text wird gelesen, Wird aufgeteilt, Wird indexiert, Verarbeitet, Teilweise verarbeitet, Fehlgeschlagen) and "Aufträge nach Status" (Wartend, In Verarbeitung, Erledigt, Fehlgeschlagen). Unknown statuses are shown under their own name. Partial and Failed tiles are amber and red when above 0.
+  - "Quoten" for the last 7 and 30 days: Partial and Failed rate as a percentage, plus counts. A rate without finished documents shows "–". The note says that the rates use the current status, not each processing run.
+  - "Hängende Aufträge (N)": the reason (Sperre abgelaufen / Wartet zu lange), job and document id, attempts and minutes, and the thresholds. A job whose document belongs to a case links to that case's Dokumente tab ("Zur Fallakte"). A job without a case links to the Dokumente page ("Zu den Dokumenten"); there is no page for a single document. More than the 100 listed: "N weitere nicht angezeigt."
+  - "Durchlaufzeit ab Upload (letzte 30 Tage)": median and 90th percentile ("4 Min. 12 Sek."; "–" without documents), with the note that it includes the waiting time in the queue.
+  - "Aktualisieren" reloads; there is no automatic polling. An API error or an answer that is not a report (`isProcessingMonitoringData`) shows "Die Dokumentverarbeitung konnte nicht geladen werden." with "Erneut versuchen".
+- **Differences from the proposal:** no "Verarbeitung wiederholen" or other action in this step. Document links go to the case's Dokumente tab or the Dokumente page.
+- Layout not checked in a browser.
+- Tests: `tests/ProcessingMonitoringPage.test.tsx` (20: numbers from a fixed response, "–" without finished documents, link targets, no polling, error and invalid answer, non-managers, `/users` still working); `tests/ApplicationShell.test.tsx` (sidebar current on the new route, redirect, non-managers on the route). All fail on the old code.
+
+**Proposal for the interface (as written before it was built).** "Einstellungen" (today `/users`, managers only) becomes a page with two sections:
 
 - **Benutzer:** the existing user administration, unchanged. `/users` keeps working.
 - **Dokumentverarbeitung:** a new route, `/einstellungen/verarbeitung`, containing:

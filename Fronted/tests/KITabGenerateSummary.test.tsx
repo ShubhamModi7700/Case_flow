@@ -130,4 +130,13 @@ describe("KI-Tab: points to the tab „Was ist zu tun?“", () => {
     expect(approveManagementSummary).toHaveBeenCalledOnce();
     expect(document.body.textContent).not.toContain("Tab „Handlungsempfehlung“");
   });
+
+  it("keeps the full-width short case summary at a readable line length", async () => {
+    vi.mocked(getManagementSummaries).mockResolvedValue([PENDING_SUMMARY]);
+    render(
+      <KITab caseItem={CASE} documents={[]} canEdit isManager onCaseChanged={vi.fn().mockResolvedValue(undefined)} />,
+    );
+    const field = await screen.findByDisplayValue("Lieferstreit offen.");
+    expect(field.className).toContain("max-w-reading");
+  });
 });

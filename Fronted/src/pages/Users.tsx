@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
+import ManagerAccessRequired from "../components/settings/ManagerAccessRequired";
+import SettingsNav from "../components/settings/SettingsNav";
 import type {
   UserCreatePayload,
   UserItem,
@@ -92,17 +94,12 @@ export default function Users() {
   }
 
   if (currentUser?.role !== "Manager") {
-    return (
-      <div className="p-8 xl:px-page-gutter">
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700">
-          Managerzugriff ist erforderlich.
-        </div>
-      </div>
-    );
+    return <ManagerAccessRequired />;
   }
 
   return (
     <div className="p-8 xl:px-page-gutter">
+      <SettingsNav />
       <div className="space-y-8">
         <div>
           <h1 className="text-3xl font-bold text-slate-950">Benutzer</h1>

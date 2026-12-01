@@ -76,6 +76,11 @@
   --spacing-search: 376px;
   /* Gap between sidebar card and page content from 1280 px (p. 1: 22 pt). */
   --spacing-page-gutter: 29px;
+  /* Maximum width of a page (gutters included); wider screens stay empty
+     on the right, never between sidebar and page. */
+  --spacing-page-max: 1440px;
+  /* Readable line length for long running text inside its card. */
+  --spacing-reading: 80ch;
 }
 
 :root {

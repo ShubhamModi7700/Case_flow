@@ -168,6 +168,14 @@ describe("Sachverhalt: chronology from the stored snapshot", () => {
     ).toBeTruthy();
   });
 
+  it("keeps the KI-Zusammenfassung at a readable line length", async () => {
+    renderTab();
+    const summary = within(await screen.findByRole("region", { name: "KI-Zusammenfassung" }));
+    expect(
+      summary.getByText("Nordwerk verlangt den Restkaufpreis. Die Mängelrüge ist streitig.").className,
+    ).toContain("max-w-reading");
+  });
+
   it("only reads the stored snapshot when opened", async () => {
     renderTab();
     await screen.findByText("Kaufvertrag geschlossen");

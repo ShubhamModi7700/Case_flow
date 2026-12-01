@@ -183,7 +183,7 @@ export default function SachverhaltTab({ caseItem, tasks, canEdit }: Sachverhalt
           {summary && (
             <Card title="KI-Zusammenfassung">
               {/* Three lines as on p. 5; the full summary is in the title. */}
-              <p title={summary} className="line-clamp-3 text-base leading-6 text-ink-soft">
+              <p title={summary} className="line-clamp-3 max-w-reading text-base leading-6 text-ink-soft">
                 {summary}
               </p>
             </Card>
