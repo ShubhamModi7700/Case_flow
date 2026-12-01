@@ -47,11 +47,12 @@ function formatFileSize(size: number): string {
     return `${size} B`;
   }
 
+  // German decimal comma: "71,3 KB".
   if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(1)} KB`;
+    return `${(size / 1024).toFixed(1).replace(".", ",")} KB`;
   }
 
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(size / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
 }
 
 const IN_PROGRESS_STATUSES = ["Extracting", "Chunking", "Embedding"];
@@ -88,8 +89,13 @@ function countLabel(count: number): string {
   return count === 1 ? "1 Dokument" : `${count} Dokumente`;
 }
 
+// Same colours as the secondary "Fall bearbeiten" and "Fall löschen" in the
+// case header; the former pale border and soft text looked disabled (CF-0007).
 const SECONDARY_ACTION =
-  "rounded-control border border-line bg-surface px-3 py-1.5 text-sm font-semibold text-ink-soft hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-60";
+  "whitespace-nowrap rounded-control border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60";
+
+const DELETE_ACTION =
+  "whitespace-nowrap rounded-control border border-red-300 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60";
 
 export default function DocumentsTab({
   caseId,
@@ -359,7 +365,9 @@ export default function DocumentsTab({
                   />
                 </div>
 
-                <div className="flex shrink-0 flex-col items-stretch gap-2 xl:w-[276px]">
+                {/* At least the tag width; wider when the three actions need
+                    it, so they never wrap onto a second row. */}
+                <div className="flex shrink-0 flex-col items-stretch gap-2 xl:min-w-[276px]">
                   {/* Tag box about 317 x 47 image px at the right of the row. */}
                   {document.is_new_incoming && (
                     <span
@@ -370,7 +378,7 @@ export default function DocumentsTab({
                     </span>
                   )}
 
-                  <div className="flex flex-wrap justify-end gap-2">
+                  <div className="flex flex-nowrap justify-end gap-2">
                     <button
                       type="button"
                       disabled={isOpening}
@@ -394,7 +402,7 @@ export default function DocumentsTab({
                         type="button"
                         disabled={isDeleting}
                         onClick={() => void deleteDocument(document.id)}
-                        className="rounded-control border border-danger/30 bg-surface px-3 py-1.5 text-sm font-medium text-danger hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-60"
+                        className={DELETE_ACTION}
                       >
                         {isDeleting ? "Wird gelöscht..." : "Löschen"}
                       </button>

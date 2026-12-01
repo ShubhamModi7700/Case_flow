@@ -257,7 +257,7 @@ describe("Risiken: layout as on p. 7", () => {
     expect(heading.parentElement!.className).toContain("justify-between");
   });
 
-  it("cuts a long title and a long description to one line each, with the full text in title", async () => {
+  it("cuts a long title to two lines and a long description to one line, with the full text in title", async () => {
     latest = snapshot(intelligence({
       evidence_map: [{ claim: LONG, relevance: null, source_ids: ["S1"], evidence_status: "insufficient",
         evidence_reason: LONG_REASON, missing_proof: ["Kontoauszug"] }],
@@ -266,7 +266,9 @@ describe("Risiken: layout as on p. 7", () => {
     await screen.findByRole("list", { name: "Risiken und Widersprüche" });
     const card = within(articleOf(LONG));
     const heading = card.getByRole("heading", { level: 3 });
-    expect(heading.className).toContain("line-clamp-1");
+    // Real titles (CF-0007) need two lines; one line cut them too early.
+    expect(heading.className).toContain("line-clamp-2");
+    expect(heading.className).not.toContain("line-clamp-1");
     expect(heading.className).toContain("text-lg");
     expect(heading.getAttribute("title")).toBe(LONG);
     const description = card.getByText(`${LONG_REASON} Fehlt: Kontoauszug`);

@@ -556,6 +556,31 @@ describe("Was ist zu tun? compared with p. 6", () => {
     expect(sources[1].className).toContain("[&+li]:before:content-['·']");
   });
 
+  // CF-0007: several chunks of one document page were listed several times.
+  it("shows each document and page once, on one line, with the full list in title", async () => {
+    const repeated = summary({
+      document_fact_sources: [
+        { ...SOURCE_B, chunk_id: 31 },
+        SOURCE_B,
+        { ...SOURCE_B, chunk_id: 32, fact_index: 0 },
+        { ...SOURCE_B, chunk_id: 33, page_number: 4 },
+        SOURCE_A,
+        { ...SOURCE_A, chunk_id: 11 },
+        { ...SOURCE_B, chunk_id: 34, page_number: null },
+      ],
+    });
+    responses["/cases/1/management-summaries/latest-approved"] = repeated;
+    responses["/cases/1/management-summaries"] = [repeated];
+    renderTab();
+    const card = await item("Stellungnahme vorbereiten");
+    const list = card.getByRole("list", { name: "Quellen" });
+    const expected = ["rechnung.pdf, S. 3", "rechnung.pdf, S. 4", NOTE_A, "rechnung.pdf"];
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(expected);
+    expect(list.getAttribute("title")).toBe(expected.join(" · "));
+    expect(list.className).toContain("line-clamp-1");
+    expect(list.className).not.toContain("flex-wrap");
+  });
+
   it("uses the tighter spacing and padding of p. 6", async () => {
     renderTab();
     const card = await item("Stellungnahme vorbereiten");

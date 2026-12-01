@@ -37,8 +37,10 @@ function formatAmount(value: number): string {
 }
 
 // One event on the timeline. Title and explanation are one line each, as on
-// p. 5; the full text is in their title attribute. The rail and the dot are
-// decoration only.
+// p. 5; the full text is in their title attribute. An ISO date ("2026-07-30")
+// is shown as dd.mm.yyyy; other date texts as stored. The sources are one
+// plain line (the Risiken variant), all of them in the title attribute. The
+// rail and the dot are decoration only.
 function EventRow({
   event,
   sourcesById,
@@ -54,7 +56,7 @@ function EventRow({
         className="absolute -left-[30px] top-[22px] h-2.5 w-2.5 rounded-full bg-brand [li:first-child>&]:top-1.5"
       />
       <p className="text-sm font-semibold text-brand">
-        {event.date || "Datum nicht eindeutig belegt"}
+        {event.date?.trim() ? formatApiDate(event.date.trim()) : "Datum nicht eindeutig belegt"}
       </p>
       <div className="min-w-0">
         <p title={event.event} className="line-clamp-1 break-words font-semibold text-ink">
@@ -68,7 +70,7 @@ function EventRow({
             {event.significance}
           </p>
         )}
-        <SourceList sources={resolveSources(event.source_ids, sourcesById)} />
+        <SourceList sources={resolveSources(event.source_ids, sourcesById)} variant="plain" />
       </div>
     </li>
   );

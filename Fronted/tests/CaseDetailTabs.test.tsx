@@ -328,8 +328,37 @@ describe("case header", () => {
     expect(heading.textContent).toBe(`Muster GmbH · ${longTitle}`);
     expect(heading.className).toContain("line-clamp-2");
     expect(heading.getAttribute("title")).toBe(`Muster GmbH · ${longTitle}`);
-    // The title block may shrink, so the clamp works next to the buttons.
-    expect((heading.closest("header")?.firstElementChild as HTMLElement).className).toContain("min-w-0");
+    // The title block may shrink, so the clamp works.
+    expect((heading.parentElement as HTMLElement).className).toContain("min-w-0");
+  });
+
+  // CF-0007: the actions shared the row with the title and squeezed it to
+  // half the width. They sit on the breadcrumb line now.
+  it("puts the actions on the breadcrumb line, so the title has the full width", async () => {
+    auth.role = "Manager";
+    open("/cases/1");
+    const heading = await screen.findByRole("heading", { level: 1 });
+    const breadcrumb = screen.getByRole("navigation", { name: "Brotkrumenpfad" });
+    const breadcrumbRow = breadcrumb.parentElement as HTMLElement;
+    expect(breadcrumbRow.className).toContain("justify-between");
+
+    const actions = [
+      screen.getByRole("link", { name: /^KI-Vorschläge prüfen/ }),
+      screen.getByRole("link", { name: "Verlauf anzeigen" }),
+      screen.getByRole("button", { name: "Fall bearbeiten" }),
+      screen.getByRole("button", { name: "Fall löschen" }),
+    ];
+    for (const action of actions) {
+      expect(breadcrumbRow.contains(action)).toBe(true);
+      expect(breadcrumb.contains(action)).toBe(false);
+    }
+    // Nothing else shares the title row except the status badge.
+    expect(breadcrumbRow.contains(heading)).toBe(false);
+    const titleRow = heading.parentElement as HTMLElement;
+    expect(within(titleRow).queryAllByRole("button")).toHaveLength(0);
+    expect(within(titleRow).queryAllByRole("link")).toHaveLength(0);
+    expect(heading.closest("header")!.querySelector("[class*='basis-[28rem]']")).toBeNull();
+    expect(heading.className).toContain("line-clamp-2");
   });
 
   it("spreads the tabs over the width and sets the active one in semibold", async () => {

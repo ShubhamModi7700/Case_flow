@@ -71,7 +71,19 @@ describe("Dokumente der Fallakte: layout", () => {
     expect(within(first).getByRole("heading", { level: 3 }).textContent).toBe("zahlungsbeleg.pdf");
     expect(within(first).getByText("Neuer Eingang")).toBeTruthy();
     expect(within(first).getByText("Hochgeladen am 16.11.2026 · Behauptete Teilzahlung")).toBeTruthy();
-    expect(within(first).getByText("2.0 KB · Hochgeladen von Erika Muster · 3 Textabschnitte")).toBeTruthy();
+    expect(within(first).getByText("2,0 KB · Hochgeladen von Erika Muster · 3 Textabschnitte")).toBeTruthy();
+  });
+
+  it("shows file sizes with a German decimal comma", () => {
+    renderTab([
+      doc(1, { file_size: 73_011 }),
+      doc(2, { file_size: 1_258_291 }),
+      doc(3, { file_size: 512 }),
+    ]);
+    expect(within(row("dokument-1.pdf")).getByText(/^71,3 KB · /)).toBeTruthy();
+    expect(within(row("dokument-2.pdf")).getByText(/^1,2 MB · /)).toBeTruthy();
+    expect(within(row("dokument-3.pdf")).getByText(/^512 B · /)).toBeTruthy();
+    expect(screen.queryByText(/\d\.\d (KB|MB)/)).toBeNull();
   });
 
   it("shows only the date when there is no description, and invents no note", () => {
@@ -154,7 +166,7 @@ describe("Dokumente der Fallakte: layout as on p. 8", () => {
     expect(subline.className).toContain("line-clamp-1");
     expect(subline.className).toContain("text-muted");
     expect(subline.getAttribute("title")).toBe(line);
-    const details = "2.0 KB · Hochgeladen von Dr. Maximiliane Musterfrau-Beispielhausen · 3 Textabschnitte";
+    const details = "2,0 KB · Hochgeladen von Dr. Maximiliane Musterfrau-Beispielhausen · 3 Textabschnitte";
     const detailLine = within(row("dokument-1.pdf")).getByText(details);
     expect(detailLine.className).toContain("line-clamp-1");
     expect(detailLine.getAttribute("title")).toBe(details);
@@ -166,7 +178,7 @@ describe("Dokumente der Fallakte: layout as on p. 8", () => {
     const tag = within(article).getByText("Neuer Eingang");
     expect(tag.hasAttribute("data-document-tag")).toBe(true);
     expect(tag.className).toContain("h-[41px]");
-    expect(tag.parentElement!.className).toContain("xl:w-[276px]");
+    expect(tag.parentElement!.className).toContain("xl:min-w-[276px]");
     const titleRow = within(article).getByRole("heading", { level: 3 }).parentElement!;
     expect(titleRow.contains(tag)).toBe(false);
     // The processing chip stays beside the title.
@@ -174,6 +186,36 @@ describe("Dokumente der Fallakte: layout as on p. 8", () => {
     const open = within(article).getByRole("button", { name: "Öffnen" });
     expect(tag.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tag.parentElement!.contains(open)).toBe(true);
+  });
+
+  // CF-0007: the actions looked disabled (pale border, soft text) and
+  // wrapped onto two rows next to the tag box.
+  it("keeps Öffnen, Herunterladen and Löschen in one row with normal contrast", () => {
+    renderTab([doc(1, { is_new_incoming: true })], { isManager: true });
+    const article = row("dokument-1.pdf");
+    const buttons = ["Öffnen", "Herunterladen", "Löschen"].map((name) =>
+      within(article).getByRole("button", { name }),
+    );
+    const actionRow = buttons[0].parentElement!;
+    expect(buttons.every((button) => button.parentElement === actionRow)).toBe(true);
+    expect(actionRow.className).toContain("flex-nowrap");
+    expect(actionRow.className).not.toContain("flex-wrap");
+    expect(actionRow.parentElement!.className).not.toContain("xl:w-[276px]");
+    for (const button of buttons) {
+      expect(button.className).toContain("whitespace-nowrap");
+      expect(button.className).toContain("font-semibold");
+      expect(button.className).not.toContain("text-ink-soft");
+      expect(button.className).not.toContain("border-line");
+      expect(button.className).not.toContain("/30");
+    }
+    // Same style as the secondary button "Fall bearbeiten" in the case header.
+    for (const button of buttons.slice(0, 2)) {
+      expect(button.className).toContain("border-slate-300");
+      expect(button.className).toContain("text-slate-700");
+    }
+    // Löschen as "Fall löschen".
+    expect(buttons[2].className).toContain("border-red-300");
+    expect(buttons[2].className).toContain("text-red-700");
   });
 
   it("shows no tag box for a document that is not new", () => {

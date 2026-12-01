@@ -462,6 +462,18 @@ describe("long texts in Fall auf einen Blick", () => {
     expect(headline.className).toContain("line-clamp-2");
     expect(headline.getAttribute("title")).toBe(`16.11.2026 · ${LONG_DETAIL}`);
   });
+
+  // CF-0007: the 30 px recommendation had no limit and ran to eight lines.
+  it("cuts the recommended action to two lines with the full text in its title", async () => {
+    responses["/cases/1/management-summaries/latest-approved"] = summary({
+      next_required_action: LONG_TASK,
+    });
+    renderOverview();
+    const action = await recommendation().findByText(LONG_TASK);
+    expect(action.className).toContain("text-[30px]");
+    expect(action.className).toContain("line-clamp-2");
+    expect(action.getAttribute("title")).toBe(LONG_TASK);
+  });
 });
 
 describe("states and colours as on p. 4", () => {

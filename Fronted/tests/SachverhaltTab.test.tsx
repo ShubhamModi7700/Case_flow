@@ -121,6 +121,45 @@ describe("Sachverhalt: chronology from the stored snapshot", () => {
     expect(screen.queryByText(/ruege\.pdf, S\./)).toBeNull();
   });
 
+  // CF-0007: dates stored as ISO were shown as "2026-07-30".
+  it("shows ISO event dates as dd.mm.yyyy and leaves other date texts unchanged", async () => {
+    latest = snapshot();
+    latest.intelligence.key_events = [
+      { date: "2026-07-30", event: "Lieferung erfolgt", significance: null, source_ids: [] },
+      { date: "Anfang Juli 2026", event: "Gespräch geführt", significance: null, source_ids: [] },
+      { date: "03.11.2026", event: "Kaufvertrag geschlossen", significance: null, source_ids: [] },
+      { date: "2026-02-30", event: "Ungültiges Datum", significance: null, source_ids: [] },
+    ];
+    renderTab();
+    const chronology = card("Chronologie");
+    await chronology.findByText("Lieferung erfolgt");
+    expect(chronology.getByText("30.07.2026")).toBeTruthy();
+    expect(chronology.queryByText("2026-07-30")).toBeNull();
+    expect(chronology.getByText("Anfang Juli 2026")).toBeTruthy();
+    expect(chronology.getByText("03.11.2026")).toBeTruthy();
+    expect(chronology.getByText("2026-02-30")).toBeTruthy();
+  });
+
+  it("shows the sources of an event as one plain line with the full list in title", async () => {
+    renderTab();
+    await screen.findByText("Kaufvertrag geschlossen");
+    const lists = card("Chronologie").getAllByRole("list", { name: "Quellen" });
+    const first = lists[0];
+    expect(first.className).toContain("line-clamp-1");
+    expect(first.getAttribute("title")).toBe("kaufvertrag.pdf, S. 2 · anlage.docx");
+    const items = within(first).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual(["kaufvertrag.pdf, S. 2", "anlage.docx"]);
+    items.forEach((item) => {
+      expect(item.className).not.toContain("bg-surface-muted");
+      expect(item.className).not.toContain("rounded-nav");
+    });
+    expect(items[1].className).toContain("[&+li]:before:content-['·']");
+    // The 3.9 note stays, in the title too.
+    expect(lists[1].getAttribute("title")).toBe(
+      "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet (ruege.pdf)",
+    );
+  });
+
   it("shows the KI-Zusammenfassung as one paragraph", async () => {
     renderTab();
     const summary = within(await screen.findByRole("region", { name: "KI-Zusammenfassung" }));

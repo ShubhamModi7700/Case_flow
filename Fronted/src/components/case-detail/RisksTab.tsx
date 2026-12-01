@@ -149,7 +149,8 @@ export function riskCountLine(items: RiskItem[]): string {
     .join(" · ");
 }
 
-// Card as on p. 7: icon at the left, title (one line) with the type label at
+// Card as on p. 7: icon at the left, title (two lines; real titles need more
+// than the one line of p. 7) with the type label at
 // the top right, one line of description, the sources as one plain line. The
 // full texts are in title attributes. The explaining line of each type label
 // is in the "Einordnung" card. The icon is decorative and follows the kind
@@ -178,7 +179,7 @@ function RiskCard({ item }: { item: RiskItem }) {
             <h3
               id={titleId}
               title={item.title}
-              className="line-clamp-1 min-w-0 break-words text-lg font-semibold text-ink"
+              className="line-clamp-2 min-w-0 break-words text-lg font-semibold text-ink"
             >
               {item.title}
             </h3>

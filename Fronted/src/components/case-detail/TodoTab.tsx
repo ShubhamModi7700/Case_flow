@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import type { DocumentItem, TaskItem } from "../../types";
+import type { DocumentItem, ManagementFactSource, TaskItem } from "../../types";
 import TaskForm from "../TaskForm";
-import { UnavailableSourceNote } from "../sources/UnavailableSource";
+import { UnavailableSourceNote, unavailableSourceText } from "../sources/UnavailableSource";
 import {
   type ApprovedRecommendation,
   pickApprovedRecommendation,
@@ -34,6 +34,38 @@ interface TodoTabProps {
   onOpenAI: () => void;
 }
 
+/** Document and page of a source; unavailable ones by file and reason. */
+function sourceKey(source: ManagementFactSource): string {
+  return source.source_unavailable
+    ? `unavailable|${source.file_name ?? ""}|${source.unavailable_reason ?? ""}`
+    : `${source.file_name ?? ""}|${source.page_number ?? ""}`;
+}
+
+function sourceText(source: ManagementFactSource): string {
+  if (source.source_unavailable) {
+    return unavailableSourceText(source.file_name, source.unavailable_reason);
+  }
+  return source.page_number != null
+    ? `${source.file_name}, S. ${source.page_number}`
+    : source.file_name ?? "";
+}
+
+/**
+ * The sources are one per chunk; several chunks of one page would repeat the
+ * same "Datei, S. n" (CF-0007). Each document and page is shown once, in the
+ * order of first citation.
+ */
+function distinctSources(
+  sources: ManagementFactSource[],
+): { key: string; source: ManagementFactSource }[] {
+  const seen = new Map<string, ManagementFactSource>();
+  for (const source of sources) {
+    const key = sourceKey(source);
+    if (!seen.has(key)) seen.set(key, source);
+  }
+  return [...seen].map(([key, source]) => ({ key, source }));
+}
+
 function RecommendationSources({
   recommendation,
   analysedDocumentName,
@@ -51,14 +83,20 @@ function RecommendationSources({
   if (recommendation.sources.length === 0) {
     return <span className="text-muted">Ohne Quellenangabe</span>;
   }
+  const sources = distinctSources(recommendation.sources);
   return (
-    // Plain text separated by " · ", as on p. 6. The separator is CSS only,
-    // so each list item still holds exactly one source.
-    <ul aria-label="Quellen" className="flex flex-wrap gap-x-1.5">
-      {recommendation.sources.map((source) => (
+    // Plain text separated by " · ", as on p. 6, on one line; the full list
+    // is in the title attribute. The separator is CSS only, so each list
+    // item still holds exactly one source.
+    <ul
+      aria-label="Quellen"
+      title={sources.map(({ source }) => sourceText(source)).join(" · ")}
+      className="line-clamp-1 min-w-0 flex-1 break-all"
+    >
+      {sources.map(({ key, source }) => (
         <li
-          key={source.chunk_id}
-          className="text-ink-soft [&+li]:before:mr-1.5 [&+li]:before:content-['·']"
+          key={key}
+          className="inline text-ink-soft [&+li]:before:mx-1.5 [&+li]:before:content-['·']"
         >
           {source.source_unavailable ? (
             <UnavailableSourceNote fileName={source.file_name} reason={source.unavailable_reason} />

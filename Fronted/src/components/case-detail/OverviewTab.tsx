@@ -533,7 +533,11 @@ export default function OverviewTab({
                   ? "Case-Flow-Empfehlung · freigegeben"
                   : "Nächste Maßnahme (im Fall hinterlegt)"}
               </p>
-              <p className="mt-4 break-words text-[30px] font-bold leading-tight text-ink">
+              {/* Two lines at most (CF-0007 ran to eight); full text in title. */}
+              <p
+                title={nextAction}
+                className="mt-4 line-clamp-2 break-words text-[30px] font-bold leading-tight text-ink"
+              >
                 {nextAction}
               </p>
               {actionReason && (

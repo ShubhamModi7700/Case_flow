@@ -225,8 +225,8 @@ function sourceText(source: AssistantSource): string {
 
 /**
  * File and page per source; audit-3.9 note for missing chunks.
- * "chips" (Sachverhalt): one grey chip per source, wrapping.
- * "plain" (Risiken, p. 7): muted text separated by " · ", one line; the
+ * "chips": one grey chip per source, wrapping (no tab uses it at present).
+ * "plain" (Risiken, p. 7; Sachverhalt): muted text separated by " · ", one line; the
  * full list is in the title attribute. The separator is CSS only, so each
  * list item still holds exactly one source.
  */
