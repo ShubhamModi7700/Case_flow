@@ -200,8 +200,8 @@ def generate_management_summary(
             "Antwort erneut. 'latest_development' darf ausschließlich bereits "
             "eingetretene, bestätigte Ereignisse beschreiben. "
             "'next_required_action' darf ausschließlich zukünftige, konkrete "
-            "Handlungsschritte beschreiben. Behalte die inhaltliche Tiefe bei "
-            "und kürze die Felder nicht künstlich."
+            "Handlungsschritte beschreiben. 'next_required_action' bleibt ein "
+            "kurzer Befehl; Gründe gehören in 'action_justification'."
         )
         result = _clean_result(_parse_management_summary(context, correction=correction))
         overlap = _semantic_overlap(

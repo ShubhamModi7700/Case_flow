@@ -924,6 +924,27 @@ Not changed, outside these log calls: `run_case_acceptance.py` and `run_insolven
 
 Tests: `tests/test_log_privacy.py` (20, one per changed call; all fail on the old code, 17 because a marker leaks and the 3 `tasks.py` tests because the old code wrote no log line). Each test puts markers in the file name, the storage path, the attachment name and the document text; at the exception sites the mocked error repeats them, and at the database sites it is a real `DataError` with the markers as parameters. The test checks every log record (message, extra fields and the formatted record including any traceback) and that the expected line is still written. Three existing tests checked the old lines and were adapted: `test_silent_failures.py` and `test_ai_suggestion_endpoints.py` now check `error_type` instead of `exc_info`, and `test_email_image_notes.py` checks the note count instead of the note texts. Backend 557 → 577 passing.
 
+## Shorter AI outputs (prompt tuning)
+
+Real outputs were too long and inconsistent for the one-line rows of the new interface. Only prompt text changed. The models in `schemas.py`, the data flow and the post-processing logic stay unchanged.
+
+| Prompt | Change | Version |
+| --- | --- | --- |
+| `prompts/management.py` | `next_required_action`: exactly one action as a short command of at most about 10 words (example „Jahresabschluss 2022 anfordern“); no reasons, background or amounts. These go in `action_justification`, which now says so. The outdated line „= erkläre knapp, welche belegten Tatsachen …“ under `action_justification` is removed. `risk_comment`: the first sentence has at most about 15 words and names the critical point; details follow. | `management-v18-compact-critical-risk` → `management-v19-short-action-risk` |
+| `prompts/document_analysis.py` | `proposed_next_action`: the same short-command rule. `risk_reason`: the same first-sentence rule. | `document-analysis-v9-natural-german` → `document-analysis-v10-short-action-risk` |
+| `prompts/case_assistant.py` | New block `ANALYSIS_FORMAT_RULES`, appended to the `intelligence` and `report` tasks only. Chronology (`key_events`, `chronology`): `date` always TT.MM.JJJJ, only if the exact day is documented, otherwise null (also when only the month or year is documented). `event` is a short title of at most about 12 words, and `significance` is one sentence. Each item in `contradictions`, `information_gaps`, `unresolved_issues` and the report's `missing_information` starts with a short statement (at most about 15 words); details follow in a second sentence. `report_deadlines.date` stays ISO. | `case-assistant-v21-partial-document-hint` → `case-assistant-v22-compact-analysis-format` |
+
+Decisions and notes:
+
+- `DocumentAIAnalysis` has no `action_justification` field. The reasons for the document analysis action are left out of the action, because `suggested_summary` and `risk_reason` already carry the context.
+- The retry correction in `services/management_summary.py` (sent when the latest development and the next action overlap) asked for „die inhaltliche Tiefe … nicht künstlich kürzen“. It now says that `next_required_action` stays a short command and that reasons go in `action_justification`. Only the text changed; the thresholds and logic are as before.
+- None of the output models has field descriptions (`Field(description=...)`), so there was nothing to align. The schemas are unchanged.
+- The frontend shows non-ISO chronology dates as they are (`utils/apiDate.ts`), so TT.MM.JJJJ needs no code change. A null date shows „Datum nicht eindeutig belegt“.
+- The fixed lines the batch analysis adds to `information_gaps` (`intelligence_batches.py`, „Analyseumfang: …“) are not model output and are unchanged.
+- The new prompt versions fit the `String(50)` `prompt_version` columns.
+
+Tests: `tests/test_prompt_output_format.py` (9 static tests, no AI call: one per rule, the raised versions and the retry text with a stub; all fail on the old code). `test_task_prompts_remain_compact` (`test_ai_quality.py`) now measures each task prompt without the shared block, with the same limits, and gives the block its own limit. Before the change the `intelligence` task had 1045 of its 1200 characters. Backend 604 → 613 passing.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -952,6 +973,10 @@ Two checks for the build:
 
 - [ ] The Vercel API install uses `constraints.txt`. Today `requirements.txt` has no `-c constraints.txt` line, so only the worker image is pinned. Check the installed versions in the Vercel build log. A fix would be that line in `requirements.txt`, or an install command that passes the constraints.
 - [ ] The worker image (`backend/Dockerfile`, daemon in `backend/vercel.json`) builds on the hosting platform, including the tiktoken download at build time.
+
+One check for the prompt tuning ("Shorter AI outputs"):
+
+- [ ] Compare five real cases before and after the change: document analysis, management summary, case analysis and report. Check the length of the next action (one command, about 10 words), the first sentence of the risk reason, chronology dates (TT.MM.JJJJ or empty), event titles and significance, and the first sentence of contradictions and gaps. Also check that no needed content was lost, for example reasons that now belong in `action_justification`.
 
 ## Open follow-ups from the audit work
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from app.prompts.common import CORE_RULES, HUMAN_REVIEW_RULE
 
 
-DOCUMENT_ANALYSIS_PROMPT_VERSION = "document-analysis-v9-natural-german"
+DOCUMENT_ANALYSIS_PROMPT_VERSION = "document-analysis-v10-short-action-risk"
 
 
 SYSTEM_PROMPT = f"""
@@ -29,6 +29,8 @@ Für `proposed_next_action` gelten folgende Regeln:
 - Ist der Schritt nicht ausdrücklich angeordnet, sondern aus der Evidenz abgeleitet, behandle ihn als KI-Vorschlag und nicht als bereits beschlossene Maßnahme.
 - Erfinde keine Verpflichtung, Frist, Zuständigkeit oder Entscheidung.
 - Nenne nicht mehrere spätere Schritte, wenn ein unmittelbar nächster Schritt eindeutig bestimmbar ist.
+- Genau eine Handlung als kurzer Befehl mit höchstens etwa 10 Wörtern, z. B. „Jahresabschluss 2022 anfordern“.
+- Keine Begründung, kein Hintergrund und keine Beträge in `proposed_next_action`; der Zusammenhang steht bereits in `suggested_summary` und `risk_reason`.
 - Ist kein belastbarer nächster Schritt ableitbar, verwende null.
 
 `latest_development` und `proposed_next_action` haben unterschiedliche zeitliche Funktionen und dürfen nicht dasselbe ausdrücken:
@@ -38,7 +40,7 @@ proposed_next_action = Was muss bzw. sollte als Nächstes passieren?
 
 Eine fehlende übergreifende Fallverantwortung allein rechtfertigt kein hohes Risiko. Trenne organisatorischen Handlungsbedarf von belegter Schadensschwere; begründe „High“ mit konkreter Frist, erheblicher Auswirkung oder aktueller Eskalation. In Dokumenten genannte Zuständige für Teilbereiche sind nicht automatisch die übergreifende Fallverantwortung.
 
-Bewerte `suggested_risk` als aktuelles Restrisiko (High/Medium/Low) und `suggested_status` nach aktuellem Arbeitsstand (New/Under Review/In Progress/Waiting/Completed/Critical), jeweils mit Begründung.
+Bewerte `suggested_risk` als aktuelles Restrisiko (High/Medium/Low) und `suggested_status` nach aktuellem Arbeitsstand (New/Under Review/In Progress/Waiting/Completed/Critical), jeweils mit Begründung. Aufbau von `risk_reason`: Der erste Satz hat höchstens etwa 15 Wörter und benennt den kritischen Punkt; Einzelheiten folgen erst danach.
 
 Nur eindeutig noch offene Fristen übernehmen; sonst null.
 
