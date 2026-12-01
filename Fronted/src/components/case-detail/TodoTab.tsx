@@ -52,15 +52,13 @@ function RecommendationSources({
     return <span className="text-muted">Ohne Quellenangabe</span>;
   }
   return (
-    <ul aria-label="Quellen" className="flex flex-wrap gap-2">
+    // Plain text separated by " · ", as on p. 6. The separator is CSS only,
+    // so each list item still holds exactly one source.
+    <ul aria-label="Quellen" className="flex flex-wrap gap-x-1.5">
       {recommendation.sources.map((source) => (
         <li
           key={source.chunk_id}
-          className={
-            source.source_unavailable
-              ? undefined
-              : "rounded-nav bg-surface-muted px-2 py-0.5 text-ink-soft"
-          }
+          className="text-ink-soft [&+li]:before:mr-1.5 [&+li]:before:content-['·']"
         >
           {source.source_unavailable ? (
             <UnavailableSourceNote fileName={source.file_name} reason={source.unavailable_reason} />
@@ -156,8 +154,8 @@ export default function TodoTab({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-2xl font-bold text-ink">Was ist zu tun?</h2>
-        <p className="mt-1 text-sm text-ink-soft">
+        <h2 className="text-page-title font-bold text-ink">Was ist zu tun?</h2>
+        <p className="mt-1 text-base text-muted">
           Priorisierte Empfehlungen · jeweils mit Begründung und Fundstelle
         </p>
       </div>
@@ -178,7 +176,7 @@ export default function TodoTab({
       )}
 
       {(hasRecommendation || openTasks.length > 0) && (
-        <ol aria-label="Empfehlungen und Aufgaben" className="space-y-4">
+        <ol aria-label="Empfehlungen und Aufgaben" className="space-y-2.5">
           {hasRecommendation && (
             <TodoItemCard
               number={itemNumber(1)}

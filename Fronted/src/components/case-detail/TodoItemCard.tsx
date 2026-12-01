@@ -1,8 +1,13 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { badgeClass } from "./Badges";
+
 // Card of one numbered item in Was ist zu tun? (UX simulation V5.2, p. 6):
-// number, title with badge, reasoning, "QUELLE" line, then extra content.
+// number, title with the badge at the right, reasoning, "QUELLE" line, then
+// extra content. Title and reasoning are one line each, as on p. 6; the full
+// text is in their title attribute (and, for the approved summary, in
+// "Details zur Empfehlung").
 
 export function TodoItemCard({
   number,
@@ -29,34 +34,40 @@ export function TodoItemCard({
     <li>
       <article
         aria-labelledby={titleId}
-        className="min-w-0 rounded-card border border-line bg-surface p-6"
+        className="min-w-0 rounded-card border border-line bg-surface px-6 py-4"
       >
         <div className="flex gap-5">
           {number && (
-            <p className="w-8 shrink-0 text-xl font-bold tabular-nums text-brand">
+            <p className="w-8 shrink-0 text-lg font-bold tabular-nums text-brand">
               {number}
             </p>
           )}
           <div className="min-w-0 flex-1">
             {kicker}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex items-start justify-between gap-4">
               <h3
                 id={titleId}
-                className={`break-words font-semibold text-ink ${
+                title={title}
+                className={`line-clamp-1 min-w-0 break-words text-lg font-semibold text-ink ${
                   muted ? "line-through opacity-60" : ""
                 }`}
               >
                 {title}
               </h3>
-              {badge}
+              <div data-badges className="flex shrink-0 flex-wrap justify-end gap-2">
+                {badge}
+              </div>
             </div>
             {reasoning && (
-              <p className="mt-1 line-clamp-2 break-words text-sm text-ink-soft">
+              <p
+                title={reasoning}
+                className="mt-1 line-clamp-1 break-words text-[15px] text-ink-soft"
+              >
                 {reasoning}
               </p>
             )}
-            <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-              <span className="font-semibold uppercase tracking-wide text-muted">
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
+              <span className="font-normal uppercase tracking-wide text-muted">
                 Quelle
               </span>
               {source}
@@ -76,11 +87,5 @@ export function Pill({
   children: ReactNode;
   className: string;
 }) {
-  return (
-    <span
-      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${className}`}
-    >
-      {children}
-    </span>
-  );
+  return <span className={`${badgeClass} ${className}`}>{children}</span>;
 }

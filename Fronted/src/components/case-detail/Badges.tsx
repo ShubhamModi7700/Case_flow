@@ -20,8 +20,9 @@ const riskLabels: Record<RiskLevel, string> = {
 
 // Shape and colours as on p. 4 of the UX simulation: 28 px high, 14 px
 // semibold. The status is blue there ("In Bearbeitung"); a colour per status
-// is an open decision (docs/plan.md).
-const badgeClass =
+// is an open decision (docs/plan.md). The badges on p. 6 (Hoch, Mittel)
+// have the same shape; TodoItemCard's Pill reuses it.
+export const badgeClass =
   "inline-block shrink-0 rounded-nav px-4 py-1 text-sm font-semibold";
 
 const riskColours: Record<RiskLevel, string> = {

@@ -468,3 +468,101 @@ describe("Was ist zu tun?: dates and states", () => {
     expect(form.queryByText("Priority")).toBeNull();
   });
 });
+
+// Visual pass against docs/simulation/p06.png: sizes, badge position and the
+// line limits of the image; the full text stays in a title attribute or in
+// "Details zur Empfehlung".
+describe("Was ist zu tun? compared with p. 6", () => {
+  const LONG_ACTION =
+    "Stellungnahme zur behaupteten Teilzahlung vorbereiten, Bankbelege anfordern und den Mandanten vor Ablauf der Antwortfrist informieren";
+  const LONG_REASON =
+    "Die Gegenseite macht eine Teilzahlung von 150.000 EUR geltend, die bisher keinem Bankbeleg zugeordnet werden konnte. Antworttermin: 19.11.2026.";
+  const LONG_DESCRIPTION =
+    "Zahlungszweck, Betrag und Buchungstag mit dem Vertrag abgleichen und Abweichungen für die Stellungnahme in einer Liste festhalten.";
+
+  it("shows the heading in the case-title size and a muted 16 px subline", () => {
+    renderTab();
+    const heading = screen.getByRole("heading", { level: 2, name: "Was ist zu tun?" });
+    expect(heading.className).toContain("text-page-title");
+    expect(heading.className).not.toContain("text-2xl");
+    const subline = screen.getByText("Priorisierte Empfehlungen · jeweils mit Begründung und Fundstelle");
+    expect(subline.className).toContain("text-base");
+    expect(subline.className).toContain("text-muted");
+  });
+
+  it("cuts the recommendation title and reasoning to one line, with the full text in title", async () => {
+    responses["/cases/1/management-summaries/latest-approved"] = summary({
+      next_required_action: LONG_ACTION,
+      action_justification: LONG_REASON,
+    });
+    renderTab();
+    const card = await item(LONG_ACTION);
+    const title = card.getByRole("heading", { level: 3 });
+    expect(title.className).toContain("line-clamp-1");
+    expect(title.getAttribute("title")).toBe(LONG_ACTION);
+    const reason = card.getByText(LONG_REASON);
+    expect(reason.className).toContain("line-clamp-1");
+    expect(reason.className).not.toContain("line-clamp-2");
+    expect(reason.getAttribute("title")).toBe(LONG_REASON);
+  });
+
+  it("still shows the full reasoning in Details zur Empfehlung", async () => {
+    responses["/cases/1/management-summaries/latest-approved"] = summary({ action_justification: LONG_REASON });
+    renderTab();
+    const card = await item("Stellungnahme vorbereiten");
+    await userEvent.click(card.getByRole("button", { name: "Details zur Empfehlung anzeigen" }));
+    const shown = card.getAllByText(LONG_REASON);
+    expect(shown.some((element) => !element.className.includes("line-clamp"))).toBe(true);
+  });
+
+  it("cuts a task title and description to one line, with the full text in title", async () => {
+    renderTab({ tasks: [task(9, LONG_ACTION, { priority: "High", description: LONG_DESCRIPTION })] });
+    const card = await item(LONG_ACTION);
+    const title = card.getByRole("heading", { level: 3 });
+    expect(title.className).toContain("line-clamp-1");
+    expect(title.getAttribute("title")).toBe(LONG_ACTION);
+    const description = card.getByText(LONG_DESCRIPTION);
+    expect(description.className).toContain("line-clamp-1");
+    expect(description.getAttribute("title")).toBe(LONG_DESCRIPTION);
+    expect(description.className).toContain("text-[15px]");
+  });
+
+  it("puts the badge at the right of the title, in the shared 28 px badge shape", async () => {
+    renderTab();
+    const card = await item("Stellungnahme entwerfen");
+    const badge = card.getByText("Hoch");
+    expect(badge.className).toContain("rounded-nav");
+    expect(badge.className).toContain("text-sm");
+    expect(badge.className).toContain("py-1");
+    expect(badge.className).not.toContain("rounded-full");
+    const title = card.getByRole("heading", { level: 3 });
+    expect(title.contains(badge)).toBe(false);
+    const badges = badge.closest("[data-badges]")!;
+    expect(badges.className).toContain("shrink-0");
+    expect(badges.parentElement!.className).toContain("justify-between");
+  });
+
+  it("shows the sources as plain text after a regular-weight QUELLE", async () => {
+    renderTab();
+    const card = await item("Stellungnahme vorbereiten");
+    const label = card.getByText("Quelle");
+    expect(label.className).toContain("font-normal");
+    expect(label.parentElement!.className).toContain("text-[13px]");
+    const sources = within(card.getByRole("list", { name: "Quellen" })).getAllByRole("listitem");
+    sources.forEach((source) => {
+      expect(source.className).not.toContain("bg-surface-muted");
+      expect(source.className).not.toContain("rounded-nav");
+    });
+    expect(sources[1].className).toContain("[&+li]:before:content-['·']");
+  });
+
+  it("uses the tighter spacing and padding of p. 6", async () => {
+    renderTab();
+    const card = await item("Stellungnahme vorbereiten");
+    expect(screen.getByRole("list", { name: "Empfehlungen und Aufgaben" }).className).toContain("space-y-2.5");
+    const article = screen.getByRole("article", { name: "Stellungnahme vorbereiten" });
+    expect(article.className).toContain("py-4");
+    expect(article.className).not.toContain("p-6");
+    expect(card.getByText("01").className).toContain("text-lg");
+  });
+});

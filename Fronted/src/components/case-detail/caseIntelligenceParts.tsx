@@ -123,7 +123,7 @@ export function IntelligenceHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 className="text-2xl font-bold text-ink">{title}</h2>
+        <h2 className="text-page-title font-bold text-ink">{title}</h2>
         {subline && <p className="mt-1 text-sm text-ink-soft">{subline}</p>}
         {data && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
@@ -262,7 +262,7 @@ export function Card({
       aria-label={title}
       className={`min-w-0 rounded-card border border-line bg-surface p-6 ${className}`.trim()}
     >
-      <h3 className="text-lg font-semibold text-ink">{title}</h3>
+      <h3 className="text-[20px] font-semibold text-ink">{title}</h3>
       {subline && <p className="mt-1 text-sm text-muted">{subline}</p>}
       <div className="mt-4">{children}</div>
     </section>

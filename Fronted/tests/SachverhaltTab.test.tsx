@@ -247,8 +247,8 @@ describe("Sachverhalt: Fallangaben from the case fields", () => {
     renderTab({}, [task("Klageerwiderung prüfen", "2026-12-04")]);
     const facts = card("Fallangaben");
     expect(facts.getByText("Beteiligte")).toBeTruthy();
-    expect(facts.getByText("Nordwerk GmbH")).toBeTruthy();
-    expect(facts.getByText("Dr. Weber (Gegenseite)")).toBeTruthy();
+    // One line, as "Nordwerk / Erwerber" on p. 5.
+    expect(facts.getByText("Nordwerk GmbH / Dr. Weber (Gegenseite)")).toBeTruthy();
     expect(facts.getByText("Forderung")).toBeTruthy();
     expect(facts.getByText(/48\.250,50\s€/)).toBeTruthy();
     expect(facts.getByText("Nächster Termin")).toBeTruthy();
@@ -280,5 +280,101 @@ describe("Sachverhalt: Fallangaben from the case fields", () => {
     expect(facts.getByText("Keine Fallangaben hinterlegt")).toBeTruthy();
     expect(facts.queryByText("Beteiligte")).toBeNull();
     await waitFor(() => expect(api.post).not.toHaveBeenCalled());
+  });
+});
+
+// Visual pass against docs/simulation/p05.png: sizes, timeline and the line
+// limits of the image; the full text stays in a title attribute.
+describe("Sachverhalt compared with p. 5", () => {
+  const LONG_EVENT =
+    "Kaufvertrag über die Lieferung von 400 Maschinen samt Wartung, Schulung und Ersatzteilversorgung für fünf Jahre geschlossen";
+  const LONG_SIGNIFICANCE =
+    "Der Vertrag legt Kaufpreis, Teilzahlungen, Zahlungsziele, Verzugszinsen und ein Rücktrittsrecht bei Lieferverzug fest und verweist auf die AGB.";
+
+  it("shows the heading in the case-title size", () => {
+    renderTab();
+    const heading = screen.getByRole("heading", { level: 2, name: "Sachverhalt & Chronologie" });
+    expect(heading.className).toContain("text-page-title");
+    expect(heading.className).not.toContain("text-2xl");
+  });
+
+  it("shows card titles at 20 px", async () => {
+    renderTab();
+    await screen.findByText("Kaufvertrag geschlossen");
+    for (const name of ["Chronologie", "KI-Zusammenfassung", "Fallangaben"]) {
+      expect(screen.getByRole("heading", { level: 3, name }).className).toContain("text-[20px]");
+    }
+  });
+
+  it("cuts event title and explanation to one line each, with the full text in title", async () => {
+    latest = snapshot();
+    latest.intelligence.key_events[0] = {
+      date: "03.11.2026", event: LONG_EVENT, significance: LONG_SIGNIFICANCE, source_ids: ["S1"],
+    };
+    renderTab();
+    const title = await screen.findByText(LONG_EVENT);
+    expect(title.className).toContain("line-clamp-1");
+    expect(title.getAttribute("title")).toBe(LONG_EVENT);
+    const explanation = screen.getByText(LONG_SIGNIFICANCE);
+    expect(explanation.className).toContain("line-clamp-1");
+    expect(explanation.getAttribute("title")).toBe(LONG_SIGNIFICANCE);
+  });
+
+  it("shows the date in brand blue on a timeline with one decorative dot per event", async () => {
+    renderTab();
+    await screen.findByText("Kaufvertrag geschlossen");
+    expect(screen.getByText("03.11.2026").className).toContain("text-brand");
+    const events = screen.getByRole("list", { name: "Ereignisse" });
+    expect(events.className).toContain("before:bg-brand");
+    const dots = events.querySelectorAll("[data-timeline-dot]");
+    expect(dots).toHaveLength(3);
+    dots.forEach((dot) => expect(dot.getAttribute("aria-hidden")).toBe("true"));
+  });
+
+  it("cuts the summary to three lines, with the full summary in title", async () => {
+    latest = snapshot();
+    latest.intelligence.executive_summary = [
+      { text: "Nordwerk macht 395.000 € aus einem Kaufvertrag geltend.", source_ids: [] },
+      { text: "Die Gegenseite beruft sich auf eine Teilzahlung von 150.000 €, die bisher keinem Bankbeleg zugeordnet ist.", source_ids: [] },
+      { text: "Die Zuordnung zum Vertrag ist offen; eine Stellungnahme ist bis 19.11.2026 fällig.", source_ids: [] },
+    ];
+    const full = latest.intelligence.executive_summary.map((s) => s.text).join(" ");
+    renderTab();
+    const summary = await screen.findByText(full);
+    expect(summary.className).toContain("line-clamp-3");
+    expect(summary.className).toContain("text-base");
+    expect(summary.getAttribute("title")).toBe(full);
+  });
+
+  it("shows Fallangaben as label left, value right, with a line under the last row", async () => {
+    renderTab();
+    await screen.findByText("Kaufvertrag geschlossen");
+    const facts = screen.getByRole("region", { name: "Fallangaben" });
+    const label = within(facts).getByText("Forderung");
+    const row = label.parentElement!;
+    expect(row.className).toContain("justify-between");
+    const value = row.querySelector("dd")!;
+    expect(value.className).toContain("text-right");
+    expect(value.className).toContain("font-semibold");
+    expect(facts.querySelector("dl")!.className).toContain("border-b");
+  });
+
+  it("shows whole amounts without cents and keeps cents when present", async () => {
+    renderTab({ financial_amount: 395000 });
+    expect(card("Fallangaben").getByText(/^395\.000\s€$/)).toBeTruthy();
+    cleanup();
+    renderTab({ financial_amount: 48250.5 });
+    expect(card("Fallangaben").getByText(/^48\.250,50\s€$/)).toBeTruthy();
+    await screen.findByText("Kaufvertrag geschlossen");
+  });
+
+  it("uses columns of about 1.57 : 1 and lets Fallangaben fill the right column", async () => {
+    renderTab();
+    await screen.findByText("Kaufvertrag geschlossen");
+    const facts = screen.getByRole("region", { name: "Fallangaben" });
+    expect(facts.className).toContain("flex-1");
+    const column = facts.parentElement!;
+    expect(column.className).toContain("flex-col");
+    expect(column.parentElement!.className).toContain("lg:grid-cols-[minmax(0,11fr)_minmax(0,7fr)]");
   });
 });

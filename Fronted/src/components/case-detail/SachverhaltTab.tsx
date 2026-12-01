@@ -25,13 +25,20 @@ interface SachverhaltTabProps {
   canEdit: boolean;
 }
 
+/** "395.000 €" as on p. 5; cents only when the amount has them. */
 function formatAmount(value: number): string {
+  const whole = Number.isInteger(value);
   return new Intl.NumberFormat("de-DE", {
     style: "currency",
     currency: "EUR",
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
   }).format(value);
 }
 
+// One event on the timeline. Title and explanation are one line each, as on
+// p. 5; the full text is in their title attribute. The rail and the dot are
+// decoration only.
 function EventRow({
   event,
   sourcesById,
@@ -40,14 +47,26 @@ function EventRow({
   sourcesById: Map<string, AssistantSource>;
 }) {
   return (
-    <li className="grid gap-x-5 gap-y-1 py-4 first:pt-0 last:pb-0 md:grid-cols-[8rem_minmax(0,1fr)]">
-      <p className="text-sm font-semibold text-ink-soft">
+    <li className="relative grid gap-x-5 gap-y-1 border-line py-4 first:pt-0 last:pb-0 [&+li]:border-t md:grid-cols-[8rem_minmax(0,1fr)]">
+      <span
+        aria-hidden="true"
+        data-timeline-dot
+        className="absolute -left-[30px] top-[22px] h-2.5 w-2.5 rounded-full bg-brand [li:first-child>&]:top-1.5"
+      />
+      <p className="text-sm font-semibold text-brand">
         {event.date || "Datum nicht eindeutig belegt"}
       </p>
       <div className="min-w-0">
-        <p className="font-semibold text-ink">{event.event}</p>
+        <p title={event.event} className="line-clamp-1 break-words font-semibold text-ink">
+          {event.event}
+        </p>
         {event.significance && (
-          <p className="mt-1 text-sm text-ink-soft">{event.significance}</p>
+          <p
+            title={event.significance}
+            className="mt-1 line-clamp-1 break-words text-sm text-ink-soft"
+          >
+            {event.significance}
+          </p>
         )}
         <SourceList sources={resolveSources(event.source_ids, sourcesById)} />
       </div>
@@ -55,11 +74,14 @@ function EventRow({
   );
 }
 
+// Label left, value right, as on p. 5.
 function FactRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="py-3 first:pt-0 last:pb-0">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="mt-1 break-words text-sm text-ink">{children}</dd>
+    <div className="flex items-baseline justify-between gap-4 py-2.5">
+      <dt className="shrink-0 text-sm text-muted">{label}</dt>
+      <dd className="min-w-0 break-words text-right text-sm font-semibold text-ink">
+        {children}
+      </dd>
     </div>
   );
 }
@@ -77,9 +99,7 @@ function CaseFacts({ caseItem, tasks }: { caseItem: CaseItem; tasks: TaskItem[] 
   if (parties.length > 0) {
     rows.push(
       <FactRow key="parties" label="Beteiligte">
-        {parties.map((party) => (
-          <p key={party}>{party}</p>
-        ))}
+        {parties.join(" / ")}
       </FactRow>,
     );
   }
@@ -97,7 +117,7 @@ function CaseFacts({ caseItem, tasks }: { caseItem: CaseItem; tasks: TaskItem[] 
           {formatApiDate(nextDate.date)} · {nextDate.label}
         </p>
         {caseItem.primary_deadline && nextDate.kind !== "deadline" && (
-          <p className="mt-1 text-ink-soft">
+          <p className="mt-1 font-normal text-ink-soft">
             Hauptfrist: {formatApiDate(caseItem.primary_deadline)}
           </p>
         )}
@@ -106,9 +126,9 @@ function CaseFacts({ caseItem, tasks }: { caseItem: CaseItem; tasks: TaskItem[] 
   }
 
   return (
-    <Card title="Fallangaben">
+    <Card title="Fallangaben" className="flex-1">
       {rows.length > 0 ? (
-        <dl className="divide-y divide-line">{rows}</dl>
+        <dl className="divide-y divide-line border-b border-line">{rows}</dl>
       ) : (
         <p className="text-sm text-muted">Keine Fallangaben hinterlegt</p>
       )}
@@ -131,7 +151,9 @@ export default function SachverhaltTab({ caseItem, tasks, canEdit }: Sachverhalt
     <div className="space-y-5">
       <IntelligenceHeader title="Sachverhalt & Chronologie" state={state} canEdit={canEdit} />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {/* Columns about 1.57 : 1 as on p. 5; the right column ends level with
+          the Chronologie card (Fallangaben fills the rest). */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,11fr)_minmax(0,7fr)]">
         <Card title="Chronologie" subline="Relevante Ereignisse mit Quellen">
           <IntelligenceLoadStates state={state} loadingText="Sachverhalt wird geladen …" />
           {loadState === "ready" && data !== null && events.length === 0 && (
@@ -140,7 +162,10 @@ export default function SachverhaltTab({ caseItem, tasks, canEdit }: Sachverhalt
             </p>
           )}
           {events.length > 0 && (
-            <ol className="divide-y divide-line">
+            <ol
+              aria-label="Ereignisse"
+              className="relative pl-10 before:absolute before:bottom-0 before:left-[14px] before:top-1.5 before:w-0.5 before:bg-brand"
+            >
               {events.map((event, index) => (
                 <EventRow
                   key={`${event.date ?? "ohne-datum"}-${index}`}
@@ -152,10 +177,13 @@ export default function SachverhaltTab({ caseItem, tasks, canEdit }: Sachverhalt
           )}
         </Card>
 
-        <div className="space-y-5">
+        <div className="flex flex-col gap-5">
           {summary && (
             <Card title="KI-Zusammenfassung">
-              <p className="text-sm leading-6 text-ink-soft">{summary}</p>
+              {/* Three lines as on p. 5; the full summary is in the title. */}
+              <p title={summary} className="line-clamp-3 text-base leading-6 text-ink-soft">
+                {summary}
+              </p>
             </Card>
           )}
           <CaseFacts caseItem={caseItem} tasks={tasks} />
