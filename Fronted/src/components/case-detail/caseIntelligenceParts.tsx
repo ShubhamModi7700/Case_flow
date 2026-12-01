@@ -124,7 +124,7 @@ export function IntelligenceHeader({
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="text-page-title font-bold text-ink">{title}</h2>
-        {subline && <p className="mt-1 text-sm text-ink-soft">{subline}</p>}
+        {subline && <p className="mt-1 text-base text-muted">{subline}</p>}
         {data && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
             <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">
@@ -223,10 +223,46 @@ function sourceText(source: AssistantSource): string {
     : source.filename;
 }
 
-/** File and page per source; audit-3.9 note for missing chunks. */
-export function SourceList({ sources }: { sources: AssistantSource[] }) {
+/**
+ * File and page per source; audit-3.9 note for missing chunks.
+ * "chips" (Sachverhalt): one grey chip per source, wrapping.
+ * "plain" (Risiken, p. 7): muted text separated by " · ", one line; the
+ * full list is in the title attribute. The separator is CSS only, so each
+ * list item still holds exactly one source.
+ */
+export function SourceList({
+  sources,
+  variant = "chips",
+}: {
+  sources: AssistantSource[];
+  variant?: "chips" | "plain";
+}) {
   if (sources.length === 0) {
-    return <p className="mt-2 text-xs text-muted">Ohne Quellenangabe</p>;
+    return (
+      <p className={variant === "plain" ? "mt-3 text-[13px] text-muted" : "mt-2 text-xs text-muted"}>
+        Ohne Quellenangabe
+      </p>
+    );
+  }
+  if (variant === "plain") {
+    return (
+      <ul
+        aria-label="Quellen"
+        title={sources.map(sourceText).join(" · ")}
+        className="mt-3 line-clamp-1 break-all text-[13px] text-muted"
+      >
+        {sources.map((source) => (
+          <li
+            key={source.source_id}
+            className={`inline [&+li]:before:mx-1.5 [&+li]:before:text-muted [&+li]:before:content-['·'] ${
+              source.source_unavailable ? "text-amber-800" : ""
+            }`}
+          >
+            {sourceText(source)}
+          </li>
+        ))}
+      </ul>
+    );
   }
   return (
     <ul aria-label="Quellen" className="mt-2 flex flex-wrap gap-2 text-xs">

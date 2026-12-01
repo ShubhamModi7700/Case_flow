@@ -26,11 +26,12 @@ const LATEST = "/cases/1/assistant/intelligence/latest";
 const RUN = "/cases/1/assistant/intelligence";
 
 const DOCUMENTED = "Belegte Tatsache";
-const DOCUMENTED_LINE = "– In konkret benannter Quelle dokumentiert.";
+const DOCUMENTED_LINE = "In konkret benannter Quelle dokumentiert.";
 const AI = "KI-Einschätzung";
-const AI_LINE = "– Aus Quellenabgleich abgeleitet.";
+const AI_LINE = "Aus Quellenabgleich abgeleitet.";
 const OPEN = "Offene Frage";
-const OPEN_LINE = "– Weitere Prüfung oder Unterlagen nötig.";
+const OPEN_LINE = "Weitere Prüfung oder Unterlagen nötig.";
+const EXPLANATIONS = new RegExp([DOCUMENTED_LINE, AI_LINE, OPEN_LINE].join("|"));
 
 function source(source_id: string, filename: string, page_number: number | null, extra: Partial<AssistantSource> = {}): AssistantSource {
   return {
@@ -127,7 +128,6 @@ describe("Risiken: items from the stored snapshot", () => {
     expect(card.getByText("kaufvertrag.pdf, S. 2")).toBeTruthy();
     expect(card.getByText("agb.docx")).toBeTruthy();
     expect(card.getByText(DOCUMENTED)).toBeTruthy();
-    expect(card.getByText(DOCUMENTED_LINE)).toBeTruthy();
   });
 
   it("shows a contradiction whose only source is gone as an AI assessment with the 3.9 note", async () => {
@@ -137,7 +137,6 @@ describe("Risiken: items from the stored snapshot", () => {
     expect(card.getByText("Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet (abnahme.pdf)")).toBeTruthy();
     expect(card.queryByText(/S\. /)).toBeNull();
     expect(card.getByText(AI)).toBeTruthy();
-    expect(card.getByText(AI_LINE)).toBeTruthy();
   });
 
   it("shows a contradicted evidence entry with its reason as an AI assessment", async () => {
@@ -147,15 +146,13 @@ describe("Risiken: items from the stored snapshot", () => {
     expect(card.getByText("Rügeschreiben datiert nach Fristablauf.")).toBeTruthy();
     expect(card.getByText("agb.docx")).toBeTruthy();
     expect(card.getByText(AI)).toBeTruthy();
-    expect(card.getByText(AI_LINE)).toBeTruthy();
   });
 
-  it("shows insufficient evidence as a missing proof with what is missing", async () => {
+  it("shows insufficient evidence as a missing proof with what is missing, in one description line", async () => {
     renderTab();
     const card = await riskCard("Kaufpreis wurde gezahlt.");
     expect(card.getByText("Fehlender Beleg")).toBeTruthy();
-    expect(card.getByText("Nur Rechnung vorhanden.")).toBeTruthy();
-    expect(card.getByText("Fehlt: Kontoauszug; Zahlungsbestätigung")).toBeTruthy();
+    expect(card.getByText("Nur Rechnung vorhanden. Fehlt: Kontoauszug; Zahlungsbestätigung")).toBeTruthy();
     expect(card.getByText("kaufvertrag.pdf, S. 2")).toBeTruthy();
     expect(card.getByText(AI)).toBeTruthy();
   });
@@ -166,16 +163,13 @@ describe("Risiken: items from the stored snapshot", () => {
     expect(card.getByText("Fehlender Beleg")).toBeTruthy();
     expect(card.getByText("Ohne Quellenangabe")).toBeTruthy();
     expect(card.getByText(AI)).toBeTruthy();
-    expect(card.getByText(AI_LINE)).toBeTruthy();
     expect(card.queryByText(OPEN)).toBeNull();
-    expect(card.queryByText(OPEN_LINE)).toBeNull();
   });
 
   it("shows an unresolved issue as an open question", async () => {
     renderTab();
     const card = await riskCard("Ist die Gewährleistungsfrist verlängert worden?");
     expect(card.getAllByText(OPEN)).toHaveLength(2); // kind and type label
-    expect(card.getByText(OPEN_LINE)).toBeTruthy();
     expect(card.getByText("Ohne Quellenangabe")).toBeTruthy();
   });
 
@@ -210,6 +204,112 @@ describe("Risiken: items from the stored snapshot", () => {
     await screen.findByRole("list", { name: "Risiken und Widersprüche" });
     expect(screen.queryByText("Hoch")).toBeNull();
     expect(screen.queryByText("Prüfen")).toBeNull();
+  });
+});
+
+describe("Risiken: layout as on p. 7", () => {
+  const LONG = `${"Sehr lange Feststellung zum abweichenden Zahlungszweck ".repeat(6)}Ende.`;
+  const LONG_REASON = `${"Begründung über mehrere Zeilen ".repeat(8)}Schluss.`;
+
+  function articleOf(title: string): HTMLElement {
+    return screen.getByRole("article", { name: title });
+  }
+
+  it("shows the count line at 16 px in muted grey", async () => {
+    renderTab();
+    const line = await screen.findByText("3 Widersprüche · 2 fehlende Belege · 1 offene Frage");
+    expect(line.className).toContain("text-base");
+    expect(line.className).toContain("text-muted");
+  });
+
+  it("explains the three type labels once, in the card Einordnung, and not on each card", async () => {
+    renderTab();
+    const legend = await screen.findByRole("region", { name: "Einordnung" });
+    const terms = within(legend).getAllByRole("term").map((term) => term.textContent);
+    const definitions = within(legend).getAllByRole("definition").map((definition) => definition.textContent);
+    expect(terms).toEqual([DOCUMENTED, AI, OPEN]);
+    expect(definitions).toEqual([DOCUMENTED_LINE, AI_LINE, OPEN_LINE]);
+    for (const article of screen.getAllByRole("article")) {
+      expect(within(article).queryByText(EXPLANATIONS)).toBeNull();
+    }
+  });
+
+  it("puts the list and Einordnung side by side, about 1.8 : 1, with the notes below the list", async () => {
+    renderTab();
+    const list = await screen.findByRole("list", { name: "Risiken und Widersprüche" });
+    const grid = list.closest("[data-risks-grid]") as HTMLElement;
+    expect(grid.className).toContain("lg:grid-cols-[minmax(0,9fr)_minmax(0,5fr)]");
+    const [left, right] = Array.from(grid.children);
+    expect(left.contains(list)).toBe(true);
+    expect(left.contains(screen.getByRole("region", { name: "Hinweise zum Analyseumfang" }))).toBe(true);
+    expect(right.contains(screen.getByRole("region", { name: "Einordnung" }))).toBe(true);
+    expect(list.className).toContain("space-y-3");
+  });
+
+  it("shows the type label as a badge at the top right of the title row", async () => {
+    renderTab();
+    const card = await riskCard("Abnahmedatum weicht ab.");
+    const badge = card.getByText(AI);
+    expect(badge.className).toContain("rounded-nav");
+    expect(badge.className).toContain("text-sm");
+    const heading = card.getByRole("heading", { level: 3 });
+    expect(badge.parentElement).toBe(heading.parentElement);
+    expect(heading.parentElement!.className).toContain("justify-between");
+  });
+
+  it("cuts a long title and a long description to one line each, with the full text in title", async () => {
+    latest = snapshot(intelligence({
+      evidence_map: [{ claim: LONG, relevance: null, source_ids: ["S1"], evidence_status: "insufficient",
+        evidence_reason: LONG_REASON, missing_proof: ["Kontoauszug"] }],
+    }));
+    renderTab();
+    await screen.findByRole("list", { name: "Risiken und Widersprüche" });
+    const card = within(articleOf(LONG));
+    const heading = card.getByRole("heading", { level: 3 });
+    expect(heading.className).toContain("line-clamp-1");
+    expect(heading.className).toContain("text-lg");
+    expect(heading.getAttribute("title")).toBe(LONG);
+    const description = card.getByText(`${LONG_REASON} Fehlt: Kontoauszug`);
+    expect(description.className).toContain("line-clamp-1");
+    expect(description.getAttribute("title")).toBe(`${LONG_REASON} Fehlt: Kontoauszug`);
+  });
+
+  it("shows the sources as one plain line separated by ·, with all of them in title", async () => {
+    renderTab();
+    const card = await riskCard("Liefertermin 14 Tage laut Vertrag, 30 Tage laut AGB.");
+    const sources = card.getByRole("list", { name: "Quellen" });
+    expect(sources.className).toContain("line-clamp-1");
+    expect(sources.className).toContain("text-muted");
+    expect(sources.getAttribute("title")).toBe("kaufvertrag.pdf, S. 2 · agb.docx");
+    const items = within(sources).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual(["kaufvertrag.pdf, S. 2", "agb.docx"]);
+    for (const item of items) {
+      expect(item.className).toContain("inline");
+      expect(item.className).not.toContain("rounded-nav");
+    }
+    expect(items[1].className).toContain("before:content-['·']");
+  });
+
+  it("keeps the 3.9 note in the plain source line", async () => {
+    renderTab();
+    const card = await riskCard("Abnahmedatum weicht ab.");
+    const sources = card.getByRole("list", { name: "Quellen" });
+    expect(sources.getAttribute("title")).toBe(
+      "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet (abnahme.pdf)",
+    );
+  });
+
+  it("draws a decorative icon by kind: triangle for contradictions and missing proof, magnifier for questions", async () => {
+    renderTab();
+    await screen.findByRole("list", { name: "Risiken und Widersprüche" });
+    for (const article of screen.getAllByRole("article")) {
+      const icon = article.querySelector("svg")!;
+      expect(icon.getAttribute("aria-hidden")).toBe("true");
+      const isQuestion = article.getAttribute("data-kind") === "open_question";
+      expect(icon.querySelector("circle") !== null).toBe(isQuestion);
+      expect(icon.getAttribute("class")).toContain(isQuestion ? "text-brand" : "text-danger");
+    }
+    expect(articleOf("Ist die Gewährleistungsfrist verlängert worden?").getAttribute("data-kind")).toBe("open_question");
   });
 });
 
@@ -275,6 +375,7 @@ describe("Risiken: empty states and loading", () => {
     )).toBeTruthy();
     expect(screen.queryByText(/Widerspruch ·|fehlender Beleg$|offene Frage$/)).toBeNull();
     expect(screen.getByRole("region", { name: "Hinweise zum Analyseumfang" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Einordnung" })).toBeNull();
   });
 
   it("shows a load error with retry", async () => {

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api";
 import type { DocumentItem } from "../../types";
 import ProcessingWarnings from "../documents/ProcessingWarnings";
+import { DocumentIcon } from "../shell/ShellIcons";
 
 // Dokumente der Fallakte (UX simulation V5.2, p. 8).
 //
@@ -12,7 +13,9 @@ import ProcessingWarnings from "../documents/ProcessingWarnings";
 // backend with the ranking's window and the Berlin server date); Kernbeleg,
 // Prüfpunkt and Second Review are not shown. No document date is stored, so
 // the upload date is shown and labelled as such. Mapping in docs/plan.md,
-// section "Dokumente tab".
+// section "Dokumente tab"; layout as on p. 8 (section "Risiken and Dokumente
+// compared with p. 7 and p. 8"): file name, date · note and detail line one
+// line each, the full text in a title attribute.
 
 type DocumentsTabProps = {
   caseId: number;
@@ -252,9 +255,9 @@ export default function DocumentsTab({
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-ink">Dokumente der Fallakte</h2>
+          <h2 className="text-page-title font-bold text-ink">Dokumente der Fallakte</h2>
           {documents.length > 0 && (
-            <p className="mt-1 text-sm text-ink-soft">{countLabel(documents.length)}</p>
+            <p className="mt-1 text-[15px] text-muted">{countLabel(documents.length)}</p>
           )}
         </div>
 
@@ -280,7 +283,8 @@ export default function DocumentsTab({
           </div>
         </div>
       ) : (
-        <div className="divide-y divide-line rounded-card border border-line bg-surface">
+        // Separate row cards about 9 px apart, as on p. 8.
+        <div data-document-list className="space-y-2">
           {documents.map((document) => {
             const isDeleting = deletingId === document.id;
             const isOpening = openingId === document.id;
@@ -307,24 +311,37 @@ export default function DocumentsTab({
               <article
                 key={document.id}
                 aria-label={document.file_name}
-                className="flex flex-wrap items-start justify-between gap-4 p-5"
+                className="flex flex-wrap items-start gap-4 rounded-card border border-line bg-surface px-5 py-4"
               >
+                {/* Icon tile about 55 image px on p. 8. */}
+                <span
+                  data-document-icon
+                  aria-hidden="true"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand"
+                >
+                  <DocumentIcon size={24} />
+                </span>
+
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="min-w-0 break-all font-semibold text-ink">
+                  <div className="flex items-center gap-2">
+                    <h3
+                      title={document.file_name}
+                      className="line-clamp-1 min-w-0 break-all text-[17px] font-normal text-ink"
+                    >
                       {document.file_name}
                     </h3>
-                    {document.is_new_incoming && (
-                      <Chip className="bg-brand-soft text-brand">Neuer Eingang</Chip>
-                    )}
                     {chip && <Chip className={chip.className}>{chip.label}</Chip>}
                   </div>
 
                   {subline && (
-                    <p className="mt-1 text-sm text-ink-soft">{subline}</p>
+                    <p title={subline} className="mt-1 line-clamp-1 break-words text-sm text-muted">
+                      {subline}
+                    </p>
                   )}
 
-                  <p className="mt-1 text-xs text-muted">{details}</p>
+                  <p title={details} className="mt-1 line-clamp-1 break-words text-xs text-muted">
+                    {details}
+                  </p>
 
                   {document.processing_error && (
                     <p
@@ -342,35 +359,47 @@ export default function DocumentsTab({
                   />
                 </div>
 
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={isOpening}
-                    onClick={() => void openDocument(document)}
-                    className={SECONDARY_ACTION}
-                  >
-                    {isOpening ? "Wird geöffnet..." : "Öffnen"}
-                  </button>
+                <div className="flex shrink-0 flex-col items-stretch gap-2 xl:w-[276px]">
+                  {/* Tag box about 317 x 47 image px at the right of the row. */}
+                  {document.is_new_incoming && (
+                    <span
+                      data-document-tag
+                      className="flex h-[41px] items-center justify-center rounded-control bg-brand-soft px-4 text-[15px] font-medium text-brand"
+                    >
+                      Neuer Eingang
+                    </span>
+                  )}
 
-                  <button
-                    type="button"
-                    disabled={isDownloading}
-                    onClick={() => void downloadDocument(document)}
-                    className={SECONDARY_ACTION}
-                  >
-                    {isDownloading ? "Wird heruntergeladen..." : "Herunterladen"}
-                  </button>
-
-                  {isManager && (
+                  <div className="flex flex-wrap justify-end gap-2">
                     <button
                       type="button"
-                      disabled={isDeleting}
-                      onClick={() => void deleteDocument(document.id)}
-                      className="rounded-control border border-danger/30 bg-surface px-3 py-1.5 text-sm font-medium text-danger hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={isOpening}
+                      onClick={() => void openDocument(document)}
+                      className={SECONDARY_ACTION}
                     >
-                      {isDeleting ? "Wird gelöscht..." : "Löschen"}
+                      {isOpening ? "Wird geöffnet..." : "Öffnen"}
                     </button>
-                  )}
+
+                    <button
+                      type="button"
+                      disabled={isDownloading}
+                      onClick={() => void downloadDocument(document)}
+                      className={SECONDARY_ACTION}
+                    >
+                      {isDownloading ? "Wird heruntergeladen..." : "Herunterladen"}
+                    </button>
+
+                    {isManager && (
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => void deleteDocument(document.id)}
+                        className="rounded-control border border-danger/30 bg-surface px-3 py-1.5 text-sm font-medium text-danger hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {isDeleting ? "Wird gelöscht..." : "Löschen"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             );

@@ -1,6 +1,8 @@
 import { useId } from "react";
 
 import type { AssistantCaseIntelligence, AssistantSource } from "../../services/ai";
+import { RISK_ICON_SIZE, SearchIcon, WarningIcon } from "../shell/ShellIcons";
+import { badgeClass } from "./Badges";
 import {
   Card,
   IntelligenceHeader,
@@ -15,9 +17,10 @@ import {
 //
 // Items come from the stored case-intelligence snapshot (read only, see
 // caseIntelligenceParts); the mapping of fields to kinds and type labels is
-// documented in docs/plan.md, section "Risiken & Widersprüche tab". The
-// simulation's priority badge (Hoch, Prüfen) has no source in the analysis
-// and is not shown.
+// documented in docs/plan.md, section "Risiken & Widersprüche tab"; the
+// layout follows p. 7 (section "Risiken and Dokumente compared with p. 7 and
+// p. 8"). The simulation's priority badge (Hoch, Prüfen) has no source in the
+// analysis and is not shown.
 
 export type RiskKind = "contradiction" | "missing_evidence" | "open_question";
 export type RiskBasis = "documented" | "ai_assessment" | "open_question";
@@ -37,6 +40,8 @@ const KIND_LABELS: Record<RiskKind, { label: string; one: string; many: string }
   missing_evidence: { label: "Fehlender Beleg", one: "fehlender Beleg", many: "fehlende Belege" },
   open_question: { label: "Offene Frage", one: "offene Frage", many: "offene Fragen" },
 };
+
+const BASIS_ORDER: RiskBasis[] = ["documented", "ai_assessment", "open_question"];
 
 const BASIS_LABELS: Record<RiskBasis, { label: string; explanation: string; className: string }> = {
   documented: {
@@ -144,35 +149,69 @@ export function riskCountLine(items: RiskItem[]): string {
     .join(" · ");
 }
 
+// Card as on p. 7: icon at the left, title (one line) with the type label at
+// the top right, one line of description, the sources as one plain line. The
+// full texts are in title attributes. The explaining line of each type label
+// is in the "Einordnung" card. The icon is decorative and follows the kind
+// (no severity exists, see the priority badge in docs/plan.md).
 function RiskCard({ item }: { item: RiskItem }) {
   const titleId = useId();
   const basis = BASIS_LABELS[item.basis];
+  const description = item.description.join(" ");
   return (
     <li>
       <article
         aria-labelledby={titleId}
-        className="min-w-0 rounded-card border border-line bg-surface p-6"
+        data-kind={item.kind}
+        className="flex min-w-0 gap-4 rounded-card border border-line bg-surface px-5 py-4"
       >
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-          {KIND_LABELS[item.kind].label}
-        </p>
-        <h3 id={titleId} className="mt-1 font-semibold text-ink">
-          {item.title}
-        </h3>
-        {item.description.map((line) => (
-          <p key={line} className="mt-1 text-sm text-ink-soft">
-            {line}
+        {item.kind === "open_question" ? (
+          <SearchIcon size={RISK_ICON_SIZE} className="mt-5 text-brand" />
+        ) : (
+          <WarningIcon size={RISK_ICON_SIZE} className="mt-5 text-danger" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+            {KIND_LABELS[item.kind].label}
           </p>
-        ))}
-        <SourceList sources={item.sources} />
-        <p className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-          <span className={`rounded-full px-2 py-1 font-semibold ${basis.className}`}>
-            {basis.label}
-          </span>
-          <span className="text-ink-soft">– {basis.explanation}</span>
-        </p>
+          <div className="flex items-start justify-between gap-4">
+            <h3
+              id={titleId}
+              title={item.title}
+              className="line-clamp-1 min-w-0 break-words text-lg font-semibold text-ink"
+            >
+              {item.title}
+            </h3>
+            <span className={`${badgeClass} ${basis.className}`}>{basis.label}</span>
+          </div>
+          {description && (
+            <p
+              title={description}
+              className="mt-1 line-clamp-1 break-words text-[15px] text-ink-soft"
+            >
+              {description}
+            </p>
+          )}
+          <SourceList sources={item.sources} variant="plain" />
+        </div>
       </article>
     </li>
+  );
+}
+
+/** "Einordnung" (p. 7): the three type labels with their explaining line. */
+function BasisLegend() {
+  return (
+    <Card title="Einordnung" className="h-full">
+      <dl className="divide-y divide-line">
+        {BASIS_ORDER.map((basis) => (
+          <div key={basis} className="py-5 first:pt-2">
+            <dt className="text-[17px] font-semibold text-ink">{BASIS_LABELS[basis].label}</dt>
+            <dd className="mt-2 text-[15px] text-muted">{BASIS_LABELS[basis].explanation}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
   );
 }
 
@@ -184,6 +223,16 @@ export default function RisksTab({ caseId, canEdit }: { caseId: number; canEdit:
   const items = intelligence ? riskItems(intelligence, sourcesByIdOf(data)) : [];
   const notes = intelligence ? analysisNotes(intelligence) : [];
   const countLine = riskCountLine(items);
+
+  const notesCard = notes.length > 0 && (
+    <Card title="Hinweise zum Analyseumfang">
+      <ul className="list-disc space-y-1 pl-5 text-sm text-ink-soft">
+        {notes.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+      </ul>
+    </Card>
+  );
 
   return (
     <div className="space-y-5">
@@ -208,22 +257,24 @@ export default function RisksTab({ caseId, canEdit }: { caseId: number; canEdit:
         </div>
       )}
 
-      {items.length > 0 && (
-        <ul aria-label="Risiken und Widersprüche" className="space-y-4">
-          {items.map((item, index) => (
-            <RiskCard key={`${item.kind}-${index}`} item={item} />
-          ))}
-        </ul>
-      )}
-
-      {notes.length > 0 && (
-        <Card title="Hinweise zum Analyseumfang">
-          <ul className="list-disc space-y-1 pl-5 text-sm text-ink-soft">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </Card>
+      {items.length > 0 ? (
+        // Columns about 870 : 483 image px on p. 7.
+        <div
+          data-risks-grid
+          className="grid gap-5 lg:grid-cols-[minmax(0,9fr)_minmax(0,5fr)]"
+        >
+          <div className="min-w-0 space-y-5">
+            <ul aria-label="Risiken und Widersprüche" className="space-y-3">
+              {items.map((item, index) => (
+                <RiskCard key={`${item.kind}-${index}`} item={item} />
+              ))}
+            </ul>
+            {notesCard}
+          </div>
+          <BasisLegend />
+        </div>
+      ) : (
+        notesCard
       )}
     </div>
   );

@@ -82,6 +82,19 @@ export function LayersIcon({ className, size }: IconProps) {
   );
 }
 
+// Risiken & Widersprüche cards (p. 7): triangle and magnifier about
+// 34 x 32 image px, so 28 CSS px.
+export const RISK_ICON_SIZE = 28;
+
+export function WarningIcon({ className, size }: IconProps) {
+  return (
+    <OutlineIcon className={className} size={size}>
+      <path d="M12 3 2 20.5h20Z" />
+      <path d="M12 9.5v5M12 17.5v.01" />
+    </OutlineIcon>
+  );
+}
+
 export function SearchIcon({ className, size = 20 }: IconProps) {
   return (
     <svg

@@ -108,6 +108,80 @@ describe("Dokumente der Fallakte: layout", () => {
   });
 });
 
+describe("Dokumente der Fallakte: layout as on p. 8", () => {
+  const LONG_NAME = `${"Schriftsatz_der_Gegenseite_mit_Anlagen_".repeat(5)}2026-11-16.pdf`;
+  const LONG_NOTE = `${"Behauptete Teilzahlung über 150.000 € mit abweichendem Zahlungszweck ".repeat(4)}Ende`;
+
+  it("shows the heading as large as the case title and the count in muted 15 px", () => {
+    renderTab([doc(1), doc(2)]);
+    expect(screen.getByRole("heading", { level: 2, name: "Dokumente der Fallakte" }).className)
+      .toContain("text-page-title");
+    const count = screen.getByText("2 Dokumente");
+    expect(count.className).toContain("text-[15px]");
+    expect(count.className).toContain("text-muted");
+  });
+
+  it("shows each document as its own card with a decorative document icon", () => {
+    renderTab([doc(1), doc(2)]);
+    const articles = screen.getAllByRole("article");
+    const list = articles[0].parentElement!;
+    expect(list.className).toContain("space-y-2");
+    expect(list.className).not.toContain("divide-y");
+    for (const article of articles) {
+      expect(article.className).toContain("rounded-card");
+      expect(article.className).toContain("border");
+      const icon = article.querySelector("[data-document-icon]")!;
+      expect(icon.getAttribute("aria-hidden")).toBe("true");
+      expect(icon.querySelector("svg")).toBeTruthy();
+    }
+  });
+
+  it("cuts a long file name to one line, with the full name in title", () => {
+    renderTab([doc(1, { file_name: LONG_NAME })]);
+    const heading = within(row(LONG_NAME)).getByRole("heading", { level: 3 });
+    expect(heading.textContent).toBe(LONG_NAME);
+    expect(heading.className).toContain("line-clamp-1");
+    expect(heading.className).toContain("text-[17px]");
+    expect(heading.className).toContain("font-normal");
+    expect(heading.className).not.toContain("font-semibold");
+    expect(heading.getAttribute("title")).toBe(LONG_NAME);
+  });
+
+  it("cuts the date · note line and the detail line to one line, with the full text in title", () => {
+    renderTab([doc(1, { description: LONG_NOTE, uploaded_by: "Dr. Maximiliane Musterfrau-Beispielhausen" })]);
+    const line = `Hochgeladen am 16.11.2026 · ${LONG_NOTE}`;
+    const subline = within(row("dokument-1.pdf")).getByText(line);
+    expect(subline.className).toContain("line-clamp-1");
+    expect(subline.className).toContain("text-muted");
+    expect(subline.getAttribute("title")).toBe(line);
+    const details = "2.0 KB · Hochgeladen von Dr. Maximiliane Musterfrau-Beispielhausen · 3 Textabschnitte";
+    const detailLine = within(row("dokument-1.pdf")).getByText(details);
+    expect(detailLine.className).toContain("line-clamp-1");
+    expect(detailLine.getAttribute("title")).toBe(details);
+  });
+
+  it("shows Neuer Eingang as a wide tag box at the right, above the actions, not beside the title", () => {
+    renderTab([doc(1, { is_new_incoming: true, processing_status: "Partial" })]);
+    const article = row("dokument-1.pdf");
+    const tag = within(article).getByText("Neuer Eingang");
+    expect(tag.hasAttribute("data-document-tag")).toBe(true);
+    expect(tag.className).toContain("h-[41px]");
+    expect(tag.parentElement!.className).toContain("xl:w-[276px]");
+    const titleRow = within(article).getByRole("heading", { level: 3 }).parentElement!;
+    expect(titleRow.contains(tag)).toBe(false);
+    // The processing chip stays beside the title.
+    expect(within(titleRow).getByText("Teilweise verarbeitet")).toBeTruthy();
+    const open = within(article).getByRole("button", { name: "Öffnen" });
+    expect(tag.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tag.parentElement!.contains(open)).toBe(true);
+  });
+
+  it("shows no tag box for a document that is not new", () => {
+    renderTab([doc(1, { is_new_incoming: false })]);
+    expect(row("dokument-1.pdf").querySelector("[data-document-tag]")).toBeNull();
+  });
+});
+
 describe("Dokumente der Fallakte: processing status", () => {
   const CHIPS = [
     "Wartet auf Verarbeitung", "In Verarbeitung", "Teilweise verarbeitet", "Verarbeitung fehlgeschlagen",
