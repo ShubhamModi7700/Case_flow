@@ -8,5 +8,7 @@ export function formatFileSize(bytes: number): string {
   );
   const value = bytes / 1024 ** unitIndex;
 
-  return `${value.toFixed(unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
+  // German decimal comma, as on the Dokumente tab: "71,3 KB".
+  const formatted = value.toFixed(unitIndex === 0 ? 0 : 1).replace(".", ",");
+  return `${formatted} ${units[unitIndex]}`;
 }

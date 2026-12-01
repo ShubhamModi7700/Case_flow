@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface is open. Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface is open. Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
 
 | Audit package | Findings | Status |
 | --- | --- | --- |
@@ -687,6 +687,54 @@ The four filters still work when the URL is typed, and Meine Fälle shows them i
 **Built.** On Meine Fälle, a row of four "Schnellfilter" chips next to Alle / Offen / Abgeschlossen: Überfällig, Hohes Risiko (renamed from "Kritisch" to say what it filters), Ohne Zuständigkeit, Maßnahme fehlt. Each chip switches the existing URL parameter on or off and keeps the others, so no backend change is needed; the active chip carries `aria-pressed`, chips can be combined, and the banner with "Filter entfernen" stays. Alle / Offen / Abgeschlossen still clear the management filters, as before. No counts yet: either from `/dashboard/summary` or from a later count field on `/cases`.
 
 Frontend tests after the week page: 79 passing (68 before), type check clean. After Alle Vorgänge: 108 passing. After the case header and tab regrouping: 140 passing (117 before). After removing the old dashboard: frontend 147 passing (165 before, minus the 18 dashboard tests), backend 525 (580 before, minus 56 worklist tests, plus 1 regression test). After the real-data pass on Heute wichtig and Alle Vorgänge (30 November): frontend 281 passing (255 before), backend 602, type check clean. After bundling Lato and the visual pass on p. 1 and p. 3 (30 November): frontend 290 passing, backend 602, type check clean, `vite build` emits the three woff2 files. After the left alignment, "Mehr anzeigen", "Fall öffnen" and the p. 2 pass on Diese Woche (30 November): frontend 319 passing, backend 602, type check clean; the 32 new or changed tests fail on the old code (scratch copy of HEAD 87337e9). After the one-line cards on Heute wichtig (no case number, no "Mehr anzeigen", reasons in the `title` attribute), the full-width pages and the case page alignment (30 November): frontend 326 passing, backend 602, type check clean; the 18 new or changed tests fail on the old code (scratch copy of HEAD c21efa0). Layout not checked in a browser. After the p. 4 pass on the case header and Fallübersicht (1 December): frontend 346 passing (333 before), backend 602, type check clean; the 15 new or changed tests fail on the old code (scratch copy of HEAD d6bb2fd). After the p. 5 and p. 6 pass on Sachverhalt and Was ist zu tun? (1 December): frontend 361 passing (346 before), backend 602, type check clean; 15 of the 16 new or changed tests fail on the old code (scratch copy of HEAD 281cdfb).
+
+## Unused code after phase 2: removed
+
+After phase 2 (p. 5–8), code that nothing used any more was removed on 1 December, frontend and backend, with the same method as for the old dashboard. Commit `1d1071a` (branch `ux-v52-phase2`) is the last one that still contains it.
+
+**How "unused" was proven.**
+- **Frontend files:** import graph from `src/main.tsx` (`import`, `export … from`, dynamic `import()`, CSS `url()`; `vi.mock` in tests). Every file in `src` is reachable; only `assets/fonts/OFL.txt` (the font licence) is not.
+- **Frontend exports:** the TypeScript language service (`findReferences`) on every export in `src`, counted per file: own file, other `src` files, tests.
+- **Backend routes:** every `@router` route read from the source (parsed, not imported) with its prefix, and matched **by method and path** against every `api.get/post/put/patch/delete(…)` call in `Fronted/src`. The only call without a literal URL is the `PUT` to the signed storage URL in `utils/directUpload.ts`.
+- **Routes with no match:** searched again by keyword in `Fronted/src`, both `vercel.json` files, the Dockerfile, `backend/index.py`, `backend/scripts`, `backend/tools` and `backend/tests`, and in the git history.
+- **Backend definitions:** every top-level function, class and constant in `app/`, `scripts/` and `index.py` whose name appears nowhere else in that code.
+- **`.env.example`:** every key is still read (`OPENAI_*_TIMEOUT_SECONDS` and `_MAX_RETRIES` through `f"{prefix}_…"` in `services/ai_provider.py`, `USER_n_*` through `f"USER_{number}"` in `app/seed.py`). Unchanged.
+
+**Removed, with the search result that shows nothing uses it:**
+
+| Removed | Proof |
+| --- | --- |
+| `POST /documents` (multipart upload through the backend) | No frontend call; the last one left in `7f29fdf` (9 November), when uploads moved to direct storage upload (`/documents/upload-init`, `/documents/upload-complete`, upload batches). No caller in any config, script or test |
+| `POST /cases/:id/documents` (same, linked to a case) | The last frontend call left in `b47616b` (3 November). Same searches empty |
+| `_store_document`, `_validate_file_type`, `ALLOWED_FILE_EXTENSIONS` (`routes/documents.py`) | Used only by the two endpoints. The direct upload has its own `DIRECT_EXTENSIONS` |
+| `ALLOWED_CONTENT_TYPES` (`routes/documents.py`) | Referenced nowhere, not even in its own file |
+| `storage.upload_object` | Only caller was `_store_document`; none in scripts or tests |
+| `_risk_rank` (`routes/ai.py`) | Name appears only at its definition |
+| `EVIDENCE_GROUNDING_RULES`, `SOURCE_CITATION_RULES`, `HUMAN_REVIEW_RULES` (`prompts/common.py`) | Aliases referenced nowhere; no star imports. `CORE_RULES` and `HUMAN_REVIEW_RULE` stay |
+| `translateStatus`, `translateRisk`, `translateCategory` and their maps `statusLabels`, `riskLabels`, `categoryLabels` (`i18n/de.ts`) | No reference. `TimelineTab.tsx`, the only importer of `de.ts`, uses `commonLabels`, `translateEventTitle`, `translateTimelineType`; `Badges.tsx` has its own maps |
+| `commonLabels` keys `primaryDeadline`, `followUpDate`, `caseCreated`, `caseCreatedDescription`, `checkDetails` | No `commonLabels.<key>`; `commonLabels` is never indexed or spread |
+| `CaseItem`, `RiskLevel`, `CaseStatus`, `CaseCategory` in `types/case.ts` | No reference outside the file; the three types served only `CaseItem`. Every `CaseItem` import resolves to `src/types.ts`. `formatCaseNumber` stays |
+| `HistoryItem` (`types.ts`) | No reference. Verlauf reads `/timeline` |
+| `public/icons.svg` | Vite template sprite (social icons), referenced nowhere; `favicon.svg` stays |
+
+No test was deleted or moved: no test covered the removed code. No schema became unused.
+
+**Regression tests:** `tests/test_removed_upload_endpoints.py` (2), one per endpoint. Each checks that the router has no `POST` route on the path and that a `POST` answers **405**, not 404: `GET /documents` and `GET /cases/:id/documents` stay, so the path still exists. On the old code both POSTs reach the endpoint and answer 422 (no file), so both tests fail there (scratch copy of HEAD `1d1071a`).
+
+**No frontend caller, kept on purpose:**
+- As in "Old dashboard: removed": `GET`/`POST /internal/process-next-document` (cron), `POST /cases/:id/confirm-risk` and `/refresh-risk-suggestion` (open decision), `GET /cases/:id/history`, `POST /documents/:id/queue`, `POST /documents/queue-pending`, `GET /documents/batches/:id`, `GET /documents/upload-policy`, and the scripts in `backend/scripts`.
+- `GET /monitoring/document-processing`: report for managers; its interface is open and it is on the staging checklist (section "Monitoring of document processing").
+- Everything KI-Assistent, KI-Prüfung and Verlauf use, including `POST /cases/:id/assistant/intelligence` (phase 3 and open decisions). All of it is reachable from `main.tsx` and called today.
+
+**Unused, but not removed (decision or follow-up):**
+- **New case from a document:** `create_document_case_draft` and `DRAFT_SYSTEM_PROMPT` are called nowhere since document routing v6 ("existing cases only"), and `suggest_document_case_route` always clears `new_case`. So the "Neuen Fall erstellen" box on the Dokumente page (`DocumentsPage.tsx`) can no longer appear. Whether to remove the flow or bring it back is a product decision.
+- `DOCUMENT_ROUTING_PROMPT_VERSION` and `EXTRACTION_PROMPT_VERSION` are read only by `tests/test_ai_quality.py`, which checks them on purpose as prompt version markers.
+- `python-multipart` (requirements.txt, constraints.txt) is no longer needed by any endpoint (no `Form` or `File` left). Removing a dependency is a separate change.
+- `tests/routing_contract.py` and `tests/correction_consistency.py` are never run: pytest collects only `test_*.py` and there is no pytest configuration. The second also names `sql/phase2_routing_correction_fix.sql`, which does not exist.
+
+**Small fix in the same step:** the Dokumente page (Dokumentverwaltung, `utils/fileHelpers.ts`) showed sizes with a decimal point ("71.3 KB"); it now uses the German decimal comma, as the Dokumente tab of a case ("71,3 KB", "1,2 MB"). Test: `tests/fileHelpers.test.tsx` (2); the KB/MB/GB test fails on the old code.
+
+Tests after this step: backend 604 passing (602 before, plus 2 regression tests), frontend 384 (382 before, plus 2), type check clean, `vite build` passes.
 
 ## Code findings that gate the UI work
 

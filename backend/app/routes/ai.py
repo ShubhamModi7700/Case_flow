@@ -801,10 +801,6 @@ def reject_suggestion(
     return {"status": "rejected"}
 
 
-def _risk_rank(value: str | None) -> int:
-    return {"Low": 1, "Medium": 2, "High": 3}.get(value or "", 0)
-
-
 def _fit_to_column_lengths(model, values: dict) -> dict:
     """Cut string values to the String(n) length declared on the ORM model.
 

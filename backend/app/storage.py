@@ -58,24 +58,6 @@ def _object_url(path: str) -> str:
     return f"{SUPABASE_URL}/storage/v1/object/{encoded_bucket}/{encoded_path}"
 
 
-def upload_object(path: str, content: bytes, content_type: str) -> None:
-    headers = _headers(content_type)
-    headers["x-upsert"] = "false"
-
-    with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) as client:
-        response = client.post(
-            _object_url(path),
-            content=content,
-            headers=headers,
-        )
-
-    if response.status_code not in {200, 201}:
-        raise RuntimeError(
-            f"Supabase Storage upload failed ({response.status_code}): "
-            f"{response.text}"
-        )
-
-
 def create_signed_url(path: str, expires_in: int = 60) -> str:
     """Create a temporary signed URL for a private Supabase Storage object.
 

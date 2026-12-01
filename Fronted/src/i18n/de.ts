@@ -1,27 +1,3 @@
-export const statusLabels: Record<string, string> = {
-  New: "Neu",
-  "Under Review": "In Prüfung",
-  "In Progress": "In Bearbeitung",
-  Waiting: "Wartend",
-  Completed: "Abgeschlossen",
-  Critical: "Kritisch",
-};
-
-export const riskLabels: Record<string, string> = {
-  Low: "Niedrig",
-  Medium: "Mittel",
-  High: "Hoch",
-};
-
-export const categoryLabels: Record<string, string> = {
-  Customer: "Kunde",
-  Contract: "Vertrag",
-  Supplier: "Lieferant",
-  Employee: "Mitarbeiter",
-  Project: "Projekt",
-  Other: "Sonstiges",
-};
-
 export const timelineLabels: Record<string, string> = {
   Created: "Erstellt",
   CREATED: "Erstellt",
@@ -91,15 +67,7 @@ export const commonLabels = {
   addEntry: "Eintrag hinzufügen",
   cancel: "Abbrechen",
 
-  primaryDeadline: "Hauptfrist",
-  followUpDate: "Wiedervorlagetermin",
-
   upcoming: "Bevorstehend",
-
-  caseCreated: "Fall erstellt",
-  caseCreatedDescription: "Der Fall wurde erstellt.",
-
-  checkDetails: "Falldetails prüfen und Fall abschließen",
 
   saveEntry: "Eintrag speichern",
   saving: "Wird gespeichert...",
@@ -114,18 +82,6 @@ export const commonLabels = {
 
   system: "System",
 };
-
-export function translateStatus(value: string): string {
-  return statusLabels[value] ?? value;
-}
-
-export function translateRisk(value: string): string {
-  return riskLabels[value] ?? value;
-}
-
-export function translateCategory(value: string): string {
-  return categoryLabels[value] ?? value;
-}
 
 export function translateTimelineType(value: string): string {
   return timelineLabels[value] ?? value;

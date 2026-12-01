@@ -22,10 +22,7 @@ from pydantic import BaseModel, Field
 from fastapi import (
     APIRouter,
     Depends,
-    File,
-    Form,
     HTTPException,
-    UploadFile,
 )
 from sqlalchemy.orm import Session, joinedload
 
@@ -42,7 +39,6 @@ from app.storage import (
     create_signed_url,
     download_object,
     delete_object,
-    upload_object,
     create_signed_upload_url,
     get_object_size,
 )
@@ -102,25 +98,6 @@ def _safe_storage_filename(file_name: str) -> str:
     safe_suffix = re.sub(r"[^a-z0-9.]", "", suffix)[:16]
     return f"{stem}{safe_suffix}"
 
-ALLOWED_CONTENT_TYPES = {
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "message/rfc822",
-    "application/vnd.ms-outlook",
-    "application/x-msg",
-}
-
-ALLOWED_FILE_EXTENSIONS = {
-    ".pdf",
-    ".docx",
-    ".xlsx",
-    ".eml",
-    ".msg",
-}
-
 
 def _get_case_or_404(case_id: int, db: Session) -> models.Case:
     case = (
@@ -163,96 +140,6 @@ def _serialize_document(document: models.Document) -> schemas.DocumentResponse:
         company=document.case.company if document.case else None,
         department=document.case.department if document.case else None,
     )
-
-
-def _validate_file_type(*, file_name: str, content_type: str) -> None:
-    """Validate using MIME type and extension.
-
-    Some browsers upload Outlook MSG files with a generic MIME type such as
-    application/octet-stream, so the extension is checked as a fallback.
-    """
-    extension = Path(file_name).suffix.lower()
-    if extension not in ALLOWED_FILE_EXTENSIONS:
-        raise HTTPException(
-            status_code=415,
-            detail=(
-                "Nicht unterstützter Dateityp. "
-                "Erlaubte Formate: PDF, DOCX, XLSX, EML und MSG."
-            ),
-        )
-
-
-async def _store_document(
-    *,
-    file: UploadFile,
-    description: str | None,
-    case_id: int | None,
-    db: Session,
-    current_user: models.User,
-) -> schemas.DocumentResponse:
-    if case_id is not None:
-        _get_case_or_404(case_id, db)
-
-    original_name = Path(file.filename or "document").name
-    content_type = file.content_type or "application/octet-stream"
-
-    _validate_file_type(
-        file_name=original_name,
-        content_type=content_type,
-    )
-
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
-    await file.close()
-
-    if not content:
-        raise HTTPException(
-            status_code=400,
-            detail="Die ausgewählte Datei ist leer",
-        )
-
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="Die Datei überschreitet das Limit von 100 MB",
-        )
-
-    storage_name = _safe_storage_filename(original_name)
-    object_path = f"documents/{uuid4().hex}_{storage_name}"
-    cleaned_description = description.strip() if description else None
-    cleaned_description = cleaned_description or None
-
-    try:
-        upload_object(object_path, content, content_type)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    document = models.Document(
-        case_id=case_id,
-        file_name=original_name,
-        storage_path=object_path,
-        content_type=content_type,
-        file_size=len(content),
-        description=cleaned_description,
-        uploaded_by=current_user.full_name,
-    )
-
-    try:
-        db.add(document)
-        db.commit()
-        db.refresh(document)
-        enqueue(db, document.id)
-        db.commit()
-        if document.case_id is not None:
-            document.case = _get_case_or_404(document.case_id, db)
-    except Exception:
-        db.rollback()
-        try:
-            delete_object(object_path)
-        except RuntimeError:
-            pass
-        raise
-
-    return _serialize_document(document)
 
 
 DIRECT_UPLOAD_MAX_BYTES = MAX_UPLOAD_BYTES
@@ -566,62 +453,6 @@ def complete_direct_upload(
     if case_id is not None:
         document.case = _get_case_or_404(case_id, db)
     return _serialize_document(document)
-
-
-@router.post(
-    "/documents",
-    response_model=schemas.DocumentResponse,
-    status_code=201,
-)
-async def upload_independent_document(
-    file: UploadFile = File(...),
-    description: str | None = Form(default=None),
-    case_id: int | None = Form(default=None),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_editor),
-):
-    """Upload a document independently, optionally linking it to a case."""
-    if case_id is not None:
-        require_case_edit(db, current_user, case_id)
-    elif not has_global_case_access(current_user):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Dokumente ohne Fallzuordnung dürfen nur von globalen Rollen "
-                "hochgeladen werden."
-            ),
-        )
-    return await _store_document(
-        file=file,
-        description=description,
-        case_id=case_id,
-        db=db,
-        current_user=current_user,
-    )
-
-
-@router.post(
-    "/cases/{case_id}/documents",
-    response_model=schemas.DocumentResponse,
-    status_code=201,
-)
-async def upload_case_document(
-    case_id: int,
-    file: UploadFile = File(...),
-    description: str | None = Form(default=None),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_editor),
-):
-    """Upload a document and link it directly to a case."""
-    _get_case_or_404(case_id, db)
-    require_case_edit(db, current_user, case_id)
-    return await _store_document(
-        file=file,
-        description=description,
-        case_id=case_id,
-        db=db,
-        current_user=current_user,
-    )
 
 
 @router.get(
