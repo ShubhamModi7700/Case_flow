@@ -730,7 +730,7 @@ No test was deleted or moved: no test covered the removed code. No schema became
 - **New case from a document:** `create_document_case_draft` and `DRAFT_SYSTEM_PROMPT` are called nowhere since document routing v6 ("existing cases only"), and `suggest_document_case_route` always clears `new_case`. So the "Neuen Fall erstellen" box on the Dokumente page (`DocumentsPage.tsx`) can no longer appear. Whether to remove the flow or bring it back is a product decision.
 - `DOCUMENT_ROUTING_PROMPT_VERSION` and `EXTRACTION_PROMPT_VERSION` are read only by `tests/test_ai_quality.py`, which checks them on purpose as prompt version markers.
 - `python-multipart` (requirements.txt, constraints.txt) is no longer needed by any endpoint (no `Form` or `File` left). Removing a dependency is a separate change.
-- `tests/routing_contract.py` and `tests/correction_consistency.py` are never run: pytest collects only `test_*.py` and there is no pytest configuration. The second also names `sql/phase2_routing_correction_fix.sql`, which does not exist.
+- Done on 1 December: `tests/routing_contract.py` and `tests/correction_consistency.py` were never run (pytest collects only `test_*.py`). They are now `tests/test_routing_contract.py` and `tests/test_correction_consistency.py` and are collected. The second now names `sql/routing_correction_fix.sql` instead of the missing `sql/phase2_routing_correction_fix.sql`. Its check showed that `sql/case_routing_events.sql` did not allow `'correction'`, so a fresh install from it alone would have rejected manual corrections; its CHECK now allows `'correction'` too (file only, no migration run).
 
 **Small fix in the same step:** the Dokumente page (Dokumentverwaltung, `utils/fileHelpers.ts`) showed sizes with a decimal point ("71.3 KB"); it now uses the German decimal comma, as the Dokumente tab of a case ("71,3 KB", "1,2 MB"). Test: `tests/fileHelpers.test.tsx` (2); the KB/MB/GB test fails on the old code.
 
@@ -834,7 +834,7 @@ The first functional result, covering p. 1–4 of the simulation in the existing
 | 0c. UI foundations | Rotate secrets. One ranking service. Berlin date everywhere. Tab routes. | Home page and case list return the same order from the API; tests cover the ranking rules. | Dec 4, 2026 |
 | 1. Pages 1–4 | New shell and design tokens. Heute wichtig. Diese Woche. Alle Vorgänge. Case header with seven tabs and the new Fallübersicht. Existing tab contents stay reachable under the new tab names. | Click path as in the simulation: home, case list, open case, switch tabs, back. Deployed on a staging URL for Arpad Kiss to compare. | Dec 11, 2026 |
 | 2. Case content | Sachverhalt, Was ist zu tun?, Risiken & Widersprüche, Dokumente in the new layout. Review badge for AI approvals. | Each tab shows existing AI results with sources. | Dated after the phase 1 review |
-| 3. Drafting | Schriftsatz prüfen and Entwurf erstellen as tabs, with the draft-to-review loop. | Draft created from the form, then reviewed against the file. | Dated after the phase 1 review |
+| 3. Drafting | Schriftsatz prüfen and Entwurf erstellen as tabs, with the draft-to-review loop. Chat prompt consolidation (`CHAT_CONVERSATIONAL_PROMPT` in `prompts/case_assistant.py`, about 16,000 characters with repeated rules): each rule once, about a third of the length, same content. | Draft created from the form, then reviewed against the file. | Dated after the phase 1 review |
 | 4. Pilot readiness | Audit P2 (2.5, 2.9, 2.10 open) and P3 (10 open), the follow-ups below, access model, login limiting, CI, search results view, Einstellungen. | Audit list closed or accepted item by item. | Dated after the phase 1 review |
 
 The old screens are replaced route by route, not behind a second application. After phase 1 the old dashboard and the old tab bar are gone, and nothing from phase 2 onward is hidden: the existing tab contents remain usable in their current layout until their turn comes.
@@ -977,6 +977,10 @@ Two checks for the build:
 One check for the prompt tuning ("Shorter AI outputs"):
 
 - [ ] Compare five real cases before and after the change: document analysis, management summary, case analysis and report. Check the length of the next action (one command, about 10 words), the first sentence of the risk reason, chronology dates (TT.MM.JJJJ or empty), event titles and significance, and the first sentence of contradictions and gaps. Also check that no needed content was lost, for example reasons that now belong in `action_justification`.
+
+One check for the chat prompt consolidation (phase 3):
+
+- [ ] Chat prompt consolidation: a fixed set of about ten typical lawyer questions on real cases, answered before and after, compared side by side.
 
 ## Open follow-ups from the audit work
 

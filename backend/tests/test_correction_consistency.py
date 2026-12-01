@@ -11,6 +11,6 @@ def test_manual_correction_updates_indexed_chunk_case_ids():
     assert 'event_type="correction"' in section
 
 def test_sql_accepts_manual_correction_event():
-    for filename in ("case_routing_events.sql", "phase2_routing_correction_fix.sql"):
+    for filename in ("case_routing_events.sql", "routing_correction_fix.sql"):
         source = (ROOT / "sql" / filename).read_text()
         assert "'correction'" in source
