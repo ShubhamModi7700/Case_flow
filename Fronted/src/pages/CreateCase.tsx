@@ -6,6 +6,13 @@ import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import CaseAccessSelector from "../components/CaseAccessSelector";
 import { getRiskConfig } from "../utils/riskStyles";
+import {
+  CONNECTION_FAILED,
+  SESSION_EXPIRED,
+  allowedBackendText,
+  httpStatus,
+  isNoResponse,
+} from "../utils/userFacingErrors";
 import type { CaseAccessInput, CaseItem, UserItem } from "../types";
 
 type CaseForm = {
@@ -39,6 +46,74 @@ const initialForm: CaseForm = {
   primary_deadline: "",
   follow_up_date: "",
 };
+
+const CREATE_FAILED =
+  "Der Fall konnte nicht angelegt werden. Bitte versuchen Sie es erneut.";
+
+// Fixed German sentences of POST /cases/ and its schema that may be shown.
+const ALLOWED_DETAILS: ReadonlySet<string> = new Set([
+  "Nur Administratoren dürfen Fälle zuweisen",
+]);
+const YEAR_TEXT =
+  "Bitte das vollständige vierstellige Jahr eingeben (z. B. 2026 statt 0026).";
+
+// Form labels for the fields named in a 422 answer (loc ["body", field, …]).
+const FIELD_LABELS: Record<string, string> = {
+  title: "Titel",
+  company: "Unternehmen",
+  department: "Abteilung",
+  category: "Kategorie",
+  external_contact: "Externer Kontakt",
+  responsible_person: "Verantwortliche Person",
+  status: "Status",
+  risk: "Risiko",
+  financial_amount: "Finanzieller Betrag",
+  primary_deadline: "Hauptfrist",
+  follow_up_date: "Wiedervorlage",
+  description: "Beschreibung",
+  next_action: "Nächste Maßnahme",
+  access: "Zugriffsrechte",
+};
+
+function validationMessage(items: unknown[]): string {
+  const labels: string[] = [];
+  let yearText = false;
+  for (const item of items) {
+    if (typeof item !== "object" || item === null) continue;
+    const { loc, msg } = item as { loc?: unknown; msg?: unknown };
+    if (typeof msg === "string" && msg.replace(/^Value error,\s*/, "").trim() === YEAR_TEXT) {
+      yearText = true;
+    }
+    const field = Array.isArray(loc)
+      ? loc.find((part): part is string => typeof part === "string" && part in FIELD_LABELS)
+      : undefined;
+    if (field && !labels.includes(FIELD_LABELS[field])) labels.push(FIELD_LABELS[field]);
+  }
+  const parts: string[] = [];
+  parts.push(
+    labels.length > 0
+      ? `Bitte prüfen Sie folgende Angaben: ${labels.join(", ")}.`
+      : "Bitte prüfen Sie Ihre Angaben.",
+  );
+  if (yearText) parts.push(YEAR_TEXT);
+  return parts.join(" ");
+}
+
+function createErrorMessage(error: unknown): string {
+  if (isNoResponse(error)) return CONNECTION_FAILED;
+  const status = httpStatus(error);
+  if (status === 401) return SESSION_EXPIRED;
+  const allowed = allowedBackendText(error, ALLOWED_DETAILS);
+  if (allowed) return allowed;
+  if (status === 403) {
+    return "Sie haben keine Berechtigung, diesen Fall anzulegen.";
+  }
+  if (status === 422 && axios.isAxiosError(error)) {
+    const detail = error.response?.data?.detail;
+    if (Array.isArray(detail)) return validationMessage(detail);
+  }
+  return CREATE_FAILED;
+}
 
 export default function CreateCase() {
   const navigate = useNavigate();
@@ -120,44 +195,9 @@ export default function CreateCase() {
         replace: true,
       });
     } catch (requestError: unknown) {
+      // Status, route and raw detail go to the console only.
       console.error("Fallerstellung fehlgeschlagen:", requestError);
-
-      if (axios.isAxiosError(requestError)) {
-        const status = requestError.response?.status;
-        const detail = requestError.response?.data?.detail;
-
-        if (typeof detail === "string") {
-          setError(detail);
-        } else if (Array.isArray(detail)) {
-          setError(
-            detail
-              .map((item) => item?.msg)
-              .filter(Boolean)
-              .join("; ") ||
-              "Die übermittelten Daten sind ungültig.",
-          );
-        } else if (status === 401) {
-          setError(
-            "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
-          );
-        } else if (status === 405) {
-          setError(
-            "Die API-Route ist nicht korrekt konfiguriert. Prüfen Sie die Vercel-Weiterleitung.",
-          );
-        } else if (status) {
-          setError(
-            `Der Fall konnte nicht angelegt werden. Der Server meldete Status ${status}.`,
-          );
-        } else {
-          setError(
-            "Das Backend konnte nicht erreicht werden.",
-          );
-        }
-      } else {
-        setError(
-          "Beim Anlegen des Falls ist ein unerwarteter Fehler aufgetreten.",
-        );
-      }
+      setError(createErrorMessage(requestError));
     } finally {
       setSubmitting(false);
     }

@@ -6,6 +6,7 @@ import type { DocumentItem } from "../../types";
 import ProcessingWarnings from "../documents/ProcessingWarnings";
 import { useDocumentFileActions } from "../documents/useDocumentFileActions";
 import { DocumentIcon } from "../shell/ShellIcons";
+import { embeddingStatusLabel, failureText } from "../../utils/documentStatus";
 
 // Dokumente der Fallakte (UX simulation V5.2, p. 8).
 //
@@ -213,7 +214,7 @@ export default function DocumentsTab({
               formatFileSize(document.file_size),
               document.uploaded_by ? `Hochgeladen von ${document.uploaded_by}` : null,
               document.chunk_count > 0 ? `${document.chunk_count} Textabschnitte` : null,
-              showEmbedding ? `Embedding: ${document.embedding_status}` : null,
+              showEmbedding ? `Indexierung: ${embeddingStatusLabel(document.embedding_status)}` : null,
             ].filter(Boolean).join(" · ");
 
             return (
@@ -258,7 +259,9 @@ export default function DocumentsTab({
                         document.processing_status === "Partial" ? "text-warning" : "text-danger"
                       }`}
                     >
-                      {document.processing_error}
+                      {document.processing_status === "Partial"
+                        ? document.processing_error
+                        : failureText(document.processing_error)}
                     </p>
                   )}
 

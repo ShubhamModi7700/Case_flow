@@ -1,4 +1,3 @@
-import axios from "axios";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -19,37 +18,80 @@ import { formatCaseNumber } from "../types/case";
 import { formatFileSize } from "../utils/fileHelpers";
 import { UPLOAD_ACCEPT, validateUploadFile } from "../utils/uploadPolicy";
 import { uploadDirectFile } from "../utils/directUpload";
+import {
+  FIXED_FAILURE_TEXTS,
+  PROCESSING_FAILED_TEXT,
+  documentStatusLine,
+  failureText,
+} from "../utils/documentStatus";
+import {
+  CONNECTION_FAILED,
+  SESSION_EXPIRED,
+  allowedBackendText,
+  httpStatus,
+  isNoResponse,
+} from "../utils/userFacingErrors";
 
-// German texts only: no status code, no FastAPI default detail ("Not Found")
-// and no Pydantic validation text. A string detail is shown only for the 4xx
-// answers where the backend writes its own German message (400, 409, 413, 422).
+// German texts only: no status code, no route, no FastAPI default detail
+// ("Not Found"), no Pydantic or exception text. A backend detail is shown only
+// when it is one of the fixed German sentences below (exact match).
 const RETRY_HINT = "Bitte versuchen Sie es erneut.";
 
+const ALLOWED_DETAILS: ReadonlySet<string> = new Set([
+  "Das Dokument wird bereits verarbeitet. Bitte warten Sie, bis die laufende Verarbeitung abgeschlossen ist.",
+  "Datei muss erneut vom Browser hochgeladen werden",
+  "Upload-Sitzung ungültig oder abgelaufen",
+  "Erlaubt: PDF, DOCX, XLSX, EML, MSG",
+  "Eine Fall-ID ist erforderlich.",
+]);
+
 function getErrorMessage(error: unknown, fallback: string): string {
-  if (!axios.isAxiosError(error)) return fallback;
+  if (isNoResponse(error)) return CONNECTION_FAILED;
 
-  const status = error.response?.status;
-
-  if (!status) {
-    return "Der Server konnte nicht erreicht werden. Bitte prüfen Sie die Verbindung.";
-  }
-  if (status === 401)
-    return "Anmeldung erforderlich. Bitte melden Sie sich erneut an.";
+  const status = httpStatus(error);
+  if (status === 401) return SESSION_EXPIRED;
   if (status === 403)
     return "Sie haben keine Berechtigung für diese Aktion.";
   if (status === 404)
-    return "Die angeforderte Dokumentressource wurde nicht gefunden.";
+    return "Das Dokument oder der Fall wurde nicht gefunden. Bitte laden Sie die Seite neu.";
 
-  const detail = error.response?.data?.detail;
-  if (
-    status >= 400 && status < 500 && status !== 405 &&
-    typeof detail === "string" && detail.trim()
-  ) {
-    return detail.trim();
-  }
-
-  return `${fallback} ${RETRY_HINT}`;
+  return allowedBackendText(error, ALLOWED_DETAILS) ?? `${fallback} ${RETRY_HINT}`;
 }
+
+// Texts a "Fehlgeschlagene Uploads" row may show as they are: the backend's
+// fixed sentences and this page's own upload texts. Anything else (e.g. the
+// job's technical last_error) is replaced by a text for the row's status.
+const UPLOAD_ROW_TEXTS: ReadonlySet<string> = new Set([
+  "Upload nicht abgeschlossen; Datei erneut auswählen",
+  "Nicht unterstütztes Format (PDF, DOCX, XLSX, EML oder MSG).",
+  "Die Datei ist leer.",
+  "Die Datei überschreitet 100 MB.",
+  CONNECTION_FAILED,
+  SESSION_EXPIRED,
+  `Upload fehlgeschlagen. ${RETRY_HINT}`,
+  `Erneuter Upload fehlgeschlagen. ${RETRY_HINT}`,
+  ...FIXED_FAILURE_TEXTS,
+  ...ALLOWED_DETAILS,
+]);
+
+function uploadRowText(item: { status: string; error: string | null; document_id: number | null }): string | null {
+  if (item.status === "Partial") return null;
+  const text = item.error?.trim() ?? "";
+  if (UPLOAD_ROW_TEXTS.has(text)) return text;
+  return item.document_id == null
+    ? "Der Upload ist fehlgeschlagen."
+    : PROCESSING_FAILED_TEXT;
+}
+
+// Decisions of the KI routing history (document_case_routing_events.decision).
+const ROUTING_DECISION_LABELS: Record<string, string> = {
+  existing_case: "Bestehender Fall",
+  new_case: "Neuer Fall",
+  assign_existing: "Bestehendem Fall zugeordnet",
+  create_new: "Neuer Fall angelegt",
+  uncertain: "Unklar",
+  manual_reassignment: "Manuelle Korrektur",
+};
 
 function getCaseLabel(item: CaseItem): string {
   const caseNumber = formatCaseNumber(item.id);
@@ -301,10 +343,9 @@ export default function DocumentsPage() {
       console.error("Loading documents failed:", requestError);
       setLoadFailed(true);
       setError(
-        getErrorMessage(
-          requestError,
-          "Die Dokumente konnten nicht geladen werden.",
-        ),
+        httpStatus(requestError) === 401
+          ? SESSION_EXPIRED
+          : "Die Dokumente konnten nicht geladen werden.",
       );
     } finally {
       setLoading(false);
@@ -404,8 +445,8 @@ export default function DocumentsPage() {
     }
     let nextFile = 0;
     async function uploadOne(currentFile: File, batchItemId: string): Promise<void> {
+      const validationError = validateUploadFile(currentFile);
       try {
-        const validationError = validateUploadFile(currentFile);
         if (validationError) throw new Error(validationError);
         const response = await uploadDirectFile(currentFile, {
           batchItemId,
@@ -420,9 +461,9 @@ export default function DocumentsPage() {
         setUploadResults((previous) => [...previous, outcome]);
       } catch (requestError) {
         failed.push(currentFile);
-        const message = requestError instanceof Error && !axios.isAxiosError(requestError)
-          ? requestError.message
-          : getErrorMessage(requestError, "Upload fehlgeschlagen.");
+        // Our own validation text, else a German text; never Error.message.
+        const message = validationError ??
+          getErrorMessage(requestError, "Upload fehlgeschlagen.");
         try {
           await api.post(`/documents/batches/items/${batchItemId}/failed`, { message });
         } catch (reportError) {
@@ -868,13 +909,12 @@ export default function DocumentsPage() {
 
           {routeSuggestion.candidates.length > 0 && (
             <div className="mt-4 rounded-control border border-line bg-surface-subtle p-4">
-              <h3 className="text-sm font-semibold text-ink">Verglichene Fälle (Vektorsuche)</h3>
-              <p className="mt-1 text-xs text-muted">Ähnlichkeit ist keine kalibrierte Wahrscheinlichkeit. Bitte den Inhalt prüfen.</p>
+              <h3 className="text-sm font-semibold text-ink">Verglichene Fälle</h3>
+              <p className="mt-1 text-xs text-muted">Geordnet nach inhaltlicher Ähnlichkeit. Das ist keine Wahrscheinlichkeit; bitte den Inhalt prüfen.</p>
               <ul className="mt-2 space-y-2 text-sm">
                 {routeSuggestion.candidates.map((candidate) => (
                   <li key={candidate.case_id} className="flex flex-wrap items-center justify-between gap-2">
-                    <span>{candidate.title} (#{candidate.case_id})</span>
-                    <span className="text-muted">Ähnlichkeit: {candidate.similarity == null ? "–" : candidate.similarity.toFixed(3)}</span>
+                    <span>{formatCaseNumber(candidate.case_id)} — {candidate.title}</span>
                   </li>
                 ))}
               </ul>
@@ -1012,7 +1052,11 @@ export default function DocumentsPage() {
                   <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-sm">
                     <div className="min-w-0">
                       <p title={item.filename} className="truncate font-semibold text-ink">{item.filename}</p>
-                      {item.error && <p className="mt-1 text-xs text-danger">{item.error}</p>}
+                      {item.status === "Partial" ? (
+                        <p className="mt-1 text-xs text-warning">Teilweise verarbeitet</p>
+                      ) : (
+                        <p className="mt-1 text-xs text-danger">{uploadRowText(item)}</p>
+                      )}
                       {item.document_id != null && (
                         <ProcessingWarnings documentId={item.document_id} processingStatus={item.status} />
                       )}
@@ -1275,8 +1319,7 @@ export default function DocumentsPage() {
                 const group = documentStatusGroup(item);
                 const chip = STATUS_CHIP[group];
                 const statusDetail = [
-                  `Verarbeitung: ${item.processing_status}`,
-                  `Embedding: ${item.embedding_status}`,
+                  documentStatusLine(item.processing_status, item.embedding_status),
                   item.chunk_count > 0 ? `${item.chunk_count} Textabschnitte` : null,
                 ].filter(Boolean).join(" · ");
                 const subline = [
@@ -1438,7 +1481,9 @@ export default function DocumentsPage() {
 
                           {item.processing_error && (
                             <p className={`mt-1 text-xs ${group === "partial" ? "text-warning" : "text-danger"}`}>
-                              {item.processing_error}
+                              {item.processing_status === "Partial"
+                                ? item.processing_error
+                                : failureText(item.processing_error)}
                             </p>
                           )}
 
@@ -1451,15 +1496,15 @@ export default function DocumentsPage() {
                                 <ul className="mt-3 space-y-3">
                                   {routingHistory.map((event) => (
                                     <li key={event.id} className="rounded-control bg-surface-subtle p-3 text-sm">
-                                      <p className="font-semibold text-ink">{event.event_type === "suggestion" ? "KI-Vorschlag" : event.event_type === "correction" ? "Manuelle Korrektur" : "Bestätigte Zuordnung"} · {event.decision}</p>
+                                      <p className="font-semibold text-ink">{[event.event_type === "suggestion" ? "KI-Vorschlag" : event.event_type === "correction" ? "Manuelle Korrektur" : "Bestätigte Zuordnung", event.event_type === "correction" ? null : ROUTING_DECISION_LABELS[event.decision]].filter(Boolean).join(" · ")}</p>
                                       <p className="text-xs text-muted">{event.created_at ? new Date(event.created_at).toLocaleString("de-DE") : "Datum unbekannt"}</p>
                                       {event.reason && <p className="mt-1">{event.reason}</p>}
                                       {event.confidence != null && <p className="mt-1 text-ink-soft">KI-Konfidenz: {Math.round(event.confidence * 100)} %</p>}
-                                      {event.assigned_case_id != null && <p className="mt-1">Zugeordneter Fall: #{event.assigned_case_id}</p>}
-                                      {event.event_type === "correction" && <p className="mt-1 text-ink-soft">Vorheriger Fall: {event.details?.previous_case_id ?? "ohne Zuordnung"}</p>}
+                                      {event.assigned_case_id != null && <p className="mt-1">Zugeordneter Fall: {caseLinkLabel(event.assigned_case_id)}</p>}
+                                      {event.event_type === "correction" && <p className="mt-1 text-ink-soft">Vorheriger Fall: {event.details?.previous_case_id != null ? caseLinkLabel(event.details.previous_case_id) : "ohne Zuordnung"}</p>}
                                       {event.details?.candidates && event.details.candidates.length > 0 && (
                                         <details className="mt-2"><summary className="cursor-pointer text-brand">Verglichene Kandidaten</summary>
-                                          <ul className="mt-1 list-disc pl-5">{event.details.candidates.map((candidate) => <li key={candidate.case_id}>{candidate.title} (#{candidate.case_id}) — {candidate.similarity == null ? "–" : candidate.similarity.toFixed(3)}</li>)}</ul>
+                                          <ul className="mt-1 list-disc pl-5">{event.details.candidates.map((candidate) => <li key={candidate.case_id}>{formatCaseNumber(candidate.case_id)} — {candidate.title}</li>)}</ul>
                                         </details>
                                       )}
                                     </li>

@@ -69,7 +69,9 @@ describe("Dokumente: sichtbare Fehler (Befund 4.7)", () => {
     ).toBeTruthy();
     expect(screen.getByText(/1 Dokument\(e\) fehlgeschlagen/)).toBeTruthy();
     expect(api.post).toHaveBeenCalledWith(
-      "/documents/batches/items/item-1/failed", { message: "Speicher nicht erreichbar" },
+      // A German text, never the raw Error.message.
+      "/documents/batches/items/item-1/failed",
+      { message: "Upload fehlgeschlagen. Bitte versuchen Sie es erneut." },
     );
     expect(consoleError).toHaveBeenCalledWith(
       "Could not persist upload failure:",

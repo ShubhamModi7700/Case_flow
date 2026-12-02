@@ -7,6 +7,7 @@ import { api } from "../src/api";
 import { confirmDocumentCaseRoute, suggestDocumentCase } from "../src/services/ai";
 import { uploadDirectFile } from "../src/utils/directUpload";
 import type { DocumentItem } from "../src/types";
+import { expectNoDeveloperText } from "./developerText";
 
 // Dokumente page in the V5.2 design (docs/plan.md, section "Dokumente page"):
 // layout of Alle Vorgänge (p. 3), quick-filter chips with counts, filters in
@@ -176,7 +177,7 @@ describe("Dokumente page: layout", () => {
     expect(caseLink.className).toContain("truncate");
 
     const chip = within(first).getByText("Bereit");
-    expect(chip.getAttribute("title")).toBe("Verarbeitung: Ready · Embedding: Ready · 3 Textabschnitte");
+    expect(chip.getAttribute("title")).toBe("Verarbeitung: Verarbeitet · Indexierung: Abgeschlossen · 3 Textabschnitte");
     expect(within(first).getByText("16.11.2026")).toBeTruthy();
     expect(within(first).getByText("2,0 KB")).toBeTruthy();
     for (const action of ["Öffnen", "Herunterladen", "Details", "Löschen"]) {
@@ -400,7 +401,7 @@ describe("Dokumente page: preserved functions", () => {
     await userEvent.click(within(row("vertrag.pdf")).getByRole("button", { name: "Details" }));
     await userEvent.click(screen.getByRole("button", { name: "KI-Zuordnungsverlauf" }));
 
-    expect(await screen.findByText("KI-Vorschlag · existing_case")).toBeTruthy();
+    expect(await screen.findByText("KI-Vorschlag · Bestehender Fall")).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith("/documents/1/case-routing-history");
     await userEvent.click(screen.getByRole("button", { name: "Verlauf schließen" }));
     expect(screen.queryByRole("region", { name: "Fallzuordnungsverlauf" })).toBeNull();
@@ -416,7 +417,10 @@ describe("Dokumente page: preserved functions", () => {
     await renderPage();
     const box = screen.getByRole("heading", { name: "Fehlgeschlagene Uploads" }).closest("section") as HTMLElement;
     expect(within(box).getByText("fehlt.pdf")).toBeTruthy();
-    expect(within(box).getByText("Upload abgebrochen")).toBeTruthy();
+    // A stored text that is not one of the fixed German texts is replaced.
+    expect(within(box).queryByText("Upload abgebrochen")).toBeNull();
+    expect(within(box).getByText("Der Upload ist fehlgeschlagen.")).toBeTruthy();
+    expect(within(box).getByText("Die Datei konnte nicht verarbeitet werden.")).toBeTruthy();
 
     await userEvent.click(within(box).getByRole("button", { name: "Verarbeitung wiederholen" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/documents/batches/items/item-b/retry"));
@@ -480,6 +484,124 @@ describe("Dokumente page: preserved functions", () => {
   });
 });
 
+describe("Dokumente page: no developer text in statuses and stored errors", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("shows German status labels instead of the stored values", async () => {
+    await renderPage();
+    const chip = within(row("kaputt.pdf")).getByText("Fehler");
+    const line = "Verarbeitung: Teilweise verarbeitet · Indexierung: Fehlgeschlagen · 3 Textabschnitte";
+    expect(chip.getAttribute("title")).toBe(line);
+
+    await userEvent.click(within(row("kaputt.pdf")).getByRole("button", { name: "Details" }));
+    expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.getByRole("table").innerHTML).not.toMatch(/Embedding|Failed|Pending|Uploaded/);
+  });
+
+  it("replaces a technical failure text of a failed document", async () => {
+    documents = [
+      doc(1, {
+        file_name: "kaputt.pdf", processing_status: "Failed", embedding_status: "Failed",
+        processing_error: "OperationalError: server closed the connection unexpectedly",
+      }),
+      doc(2, {
+        file_name: "leer.docx", processing_status: "Failed", embedding_status: "Failed",
+        processing_error: "Das DOCX-Dokument enthält keinen extrahierbaren Text.",
+      }),
+    ];
+    await renderPage();
+
+    const table = within(screen.getByRole("table"));
+    await userEvent.click(within(row("kaputt.pdf")).getByRole("button", { name: "Details" }));
+    expect(table.getByText("Die Datei konnte nicht verarbeitet werden.")).toBeTruthy();
+    expect(screen.queryByText(/OperationalError/)).toBeNull();
+
+    await userEvent.click(within(row("leer.docx")).getByRole("button", { name: "Details" }));
+    expect(table.getByText("Das DOCX-Dokument enthält keinen extrahierbaren Text.")).toBeTruthy();
+    expectNoDeveloperText(screen.getByRole("table"));
+  });
+
+  it("shows no technical job error in the failed-uploads box", async () => {
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url === "/documents") return { data: documents };
+      if (url === "/cases/") return { data: CASES };
+      if (url === "/documents/batches") {
+        return {
+          data: [{
+            id: "batch-2", created_at: "2026-11-20T10:00:00Z", case_id: null, total: 3, counts: {},
+            items: [
+              { id: "i1", filename: "job.pdf", document_id: 5, status: "Failed",
+                error: "RuntimeError: OpenAI API Fehler: Error code: 500 - {'error': 'server_error'}" },
+              { id: "i2", filename: "halb.pdf", document_id: null, status: "Failed",
+                error: "Upload nicht abgeschlossen; Datei erneut auswählen" },
+              { id: "i3", filename: "teil.pdf", document_id: 3, status: "Partial",
+                error: "Seite 2: OCR fehlgeschlagen (Error code: 500)" },
+            ],
+          }],
+        };
+      }
+      return { data: [] };
+    });
+    await renderPage();
+
+    const box = screen.getByRole("heading", { name: "Fehlgeschlagene Uploads" }).closest("section") as HTMLElement;
+    expect(within(box).getByText("Die Datei konnte nicht verarbeitet werden.")).toBeTruthy();
+    expect(within(box).getByText("Upload nicht abgeschlossen; Datei erneut auswählen")).toBeTruthy();
+    expect(within(box).getByText("Teilweise verarbeitet")).toBeTruthy();
+    expectNoDeveloperText(box);
+  });
+
+  it("shows the routing history with German decisions and case numbers, without IDs or scores", async () => {
+    await renderPage();
+    vi.mocked(api.get).mockImplementationOnce(async () => ({
+      data: [
+        {
+          id: "e1", event_type: "suggestion", decision: "uncertain", suggested_case_id: null,
+          assigned_case_id: null, confidence: 0.4, reason: "Mehrere Fälle möglich.",
+          details: { candidates: [{ case_id: 8, title: "Liefervertrag", similarity: 0.873 }] },
+          created_at: "2026-11-20T10:00:00Z",
+        },
+        {
+          id: "e2", event_type: "correction", decision: "manual_reassignment", suggested_case_id: null,
+          assigned_case_id: 7, confidence: null, reason: null,
+          details: { previous_case_id: 8 }, created_at: "2026-11-21T10:00:00Z",
+        },
+      ],
+    }));
+
+    await userEvent.click(within(row("vertrag.pdf")).getByRole("button", { name: "Details" }));
+    await userEvent.click(screen.getByRole("button", { name: "KI-Zuordnungsverlauf" }));
+
+    const history = await screen.findByRole("region", { name: "Fallzuordnungsverlauf" });
+    expect(await within(history).findByText("KI-Vorschlag · Unklar")).toBeTruthy();
+    expect(within(history).getByText("Manuelle Korrektur")).toBeTruthy();
+    expect(within(history).getByText("Zugeordneter Fall: CF-0007 · Kaufpreisforderung")).toBeTruthy();
+    expect(within(history).getByText("Vorheriger Fall: CF-0008 · Liefervertrag")).toBeTruthy();
+    expect(within(history).getByText("CF-0008 — Liefervertrag")).toBeTruthy();
+    expect(history.textContent).not.toMatch(/uncertain|manual_reassignment|0\.873|0,873/);
+    expectNoDeveloperText(history);
+  });
+
+  it("lists the compared cases of a suggestion by case number, without the raw score", async () => {
+    vi.mocked(suggestDocumentCase).mockResolvedValue({
+      document_id: 3, decision: "existing_case", suggested_case_id: 7, confidence: 0.82,
+      reason: "Gleiche Parteien.", new_case: null,
+      candidates: [{ case_id: 7, title: "Kaufpreisforderung", similarity: 0.91 }],
+    } as unknown as Awaited<ReturnType<typeof suggestDocumentCase>>);
+    await renderPage();
+
+    await userEvent.click(within(row("mail.eml")).getByRole("button", { name: "Details" }));
+    await userEvent.click(screen.getByRole("button", { name: "Zuordnung prüfen" }));
+
+    const heading = await screen.findByRole("heading", { name: "Verglichene Fälle" });
+    const list = heading.parentElement as HTMLElement;
+    expect(within(list).getByText("CF-0007 — Kaufpreisforderung")).toBeTruthy();
+    expect(list.textContent).not.toMatch(/0\.910|#7|Vektorsuche/);
+  });
+});
+
 describe("Dokumente page: error states in German", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -490,7 +612,7 @@ describe("Dokumente page: error states in German", () => {
     const { container } = await renderPage();
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Die Dokumente konnten nicht geladen werden. Bitte versuchen Sie es erneut.");
+    expect(alert.textContent).toContain("Die Dokumente konnten nicht geladen werden.");
     expect(container.textContent).not.toMatch(/Server returned|500|Internal Server Error/);
     expect(screen.queryByText("Keine Dokumente gefunden.")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
@@ -502,10 +624,12 @@ describe("Dokumente page: error states in German", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("says the server is unreachable without technical text", async () => {
+  it("shows the load error without a server text when there is no answer", async () => {
     documentsError = axiosError(undefined);
     await renderPage();
-    expect((await screen.findByRole("alert")).textContent).toContain("Der Server konnte nicht erreicht werden.");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Die Dokumente konnten nicht geladen werden.");
+    expectNoDeveloperText(alert);
   });
 
   it("does not show FastAPI's English detail", async () => {
@@ -516,8 +640,10 @@ describe("Dokumente page: error states in German", () => {
     await userEvent.click(within(row("vertrag.pdf")).getByRole("button", { name: "Löschen" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Die angeforderte Dokumentressource wurde nicht gefunden.");
-    expect(alert.textContent).not.toContain("Not Found");
+    expect(alert.textContent).toBe(
+      "Das Dokument oder der Fall wurde nicht gefunden. Bitte laden Sie die Seite neu.",
+    );
+    expectNoDeveloperText(alert);
   });
 
   it("does not show validation details or a status code", async () => {
@@ -533,15 +659,57 @@ describe("Dokumente page: error states in German", () => {
     expect(alert.textContent).toBe("Die Dokumentzuordnung konnte nicht geändert werden. Bitte versuchen Sie es erneut.");
   });
 
-  it("shows the backend's own German message for a 409", async () => {
+  it("does not show a backend text that is not one of the fixed German messages", async () => {
     vi.mocked(api.post).mockImplementation(async (url: string) => {
-      if (url.endsWith("/retry")) throw axiosError(409, "Das Dokument wird bereits verarbeitet");
+      if (url.endsWith("/retry")) throw axiosError(409, "Datei wurde noch nicht in Supabase gespeichert");
       return { data: {} };
     });
     await renderPage();
 
     await userEvent.click(screen.getByRole("button", { name: "Verarbeitung wiederholen" }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe("Das Dokument wird bereits verarbeitet");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Erneute Verarbeitung fehlgeschlagen. Bitte versuchen Sie es erneut.");
+    expectNoDeveloperText(alert);
+  });
+
+  it("says that there is no connection when an action gets no answer", async () => {
+    vi.mocked(api.patch).mockRejectedValue(axiosError(undefined));
+    await renderPage();
+
+    await userEvent.click(within(row("vertrag.pdf")).getByRole("button", { name: "Details" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Verknüpfter Fall" }), { target: { value: "8" } });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Keine Verbindung. Bitte prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+    );
+    expectNoDeveloperText(alert);
+  });
+
+  it("asks to sign in again on 401 without the old wording", async () => {
+    vi.mocked(api.patch).mockRejectedValue(axiosError(401, "Not authenticated"));
+    await renderPage();
+
+    await userEvent.click(within(row("vertrag.pdf")).getByRole("button", { name: "Details" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Verknüpfter Fall" }), { target: { value: "8" } });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
+    );
+  });
+
+  it("shows the backend's own fixed German message for a 409", async () => {
+    const busy =
+      "Das Dokument wird bereits verarbeitet. Bitte warten Sie, bis die laufende Verarbeitung abgeschlossen ist.";
+    vi.mocked(api.post).mockImplementation(async (url: string) => {
+      if (url.endsWith("/retry")) throw axiosError(409, busy);
+      return { data: {} };
+    });
+    await renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: "Verarbeitung wiederholen" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(busy);
   });
 });

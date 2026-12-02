@@ -7,6 +7,7 @@ import { caseTabUrl } from "../components/case-detail/caseTabs";
 import { CARD_CLASS, LoadError } from "../components/ranking/rankingDisplay";
 import ManagerAccessRequired from "../components/settings/ManagerAccessRequired";
 import SettingsNav from "../components/settings/SettingsNav";
+import { formatCaseNumber } from "../types/case";
 import type {
   DocumentProcessingMonitoring,
   ProcessingRateWindow,
@@ -196,7 +197,9 @@ export default function ProcessingMonitoringPage() {
 
   if (!isManager) return <ManagerAccessRequired />;
 
-  if (failed) {
+  // Only a failed first load replaces the page; a failed refresh keeps the
+  // numbers already shown and adds a note above them.
+  if (failed && !data) {
     return (
       <LoadError
         message="Die Dokumentverarbeitung konnte nicht geladen werden."
@@ -227,6 +230,26 @@ export default function ProcessingMonitoringPage() {
           Aktualisieren
         </button>
       </header>
+
+      {failed && data && (
+        <div
+          role="alert"
+          className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-card border border-danger/30 bg-danger-soft p-4 text-danger"
+        >
+          <span>
+            Die Zahlen konnten nicht aktualisiert werden. Angezeigt wird der Stand vom{" "}
+            {formatStand(data.generated_at)}.
+          </span>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="rounded-control bg-surface px-4 py-2 font-semibold text-danger ring-1 ring-danger/30 hover:bg-danger-soft disabled:opacity-60"
+          >
+            Erneut versuchen
+          </button>
+        </div>
+      )}
 
       {!data ? (
         <p role="status" className="mt-8 text-muted">
@@ -349,7 +372,7 @@ function StuckJobs({ stuck }: { stuck: DocumentProcessingMonitoring["stuck_jobs"
   return (
     <Section
       title={`Hängende Aufträge (${stuck.total})`}
-      note={`Wartend länger als ${stuck.waiting_threshold_minutes} Min. oder Sperre (${stuck.lease_minutes} Min.) abgelaufen. Ein Auftrag bleibt hier, bis ein Worker ihn wieder übernimmt.`}
+      note={`Wartend länger als ${stuck.waiting_threshold_minutes} Min. oder Sperre (${stuck.lease_minutes} Min.) abgelaufen. Ein Auftrag bleibt hier, bis die Verarbeitung ihn wieder aufnimmt.`}
     >
       {stuck.items.length === 0 ? (
         <p className={`${CARD_CLASS} p-5`}>Keine hängenden Aufträge.</p>
@@ -365,9 +388,11 @@ function StuckJobs({ stuck }: { stuck: DocumentProcessingMonitoring["stuck_jobs"
                 <div className="min-w-0">
                   <p className="font-semibold text-ink">
                     {STUCK_REASON_LABELS[job.reason]}
-                    <span className="font-normal text-ink-soft">
-                      {" "}· Auftrag #{job.job_id} · Dokument #{job.document_id}
-                    </span>
+                    {job.case_id !== null && job.case_id !== undefined && (
+                      <span className="font-normal text-ink-soft">
+                        {" "}· Fall {formatCaseNumber(job.case_id)}
+                      </span>
+                    )}
                   </p>
                   <p className="text-sm text-muted">
                     {job.attempts === 1 ? "1 Versuch" : `${job.attempts} Versuche`} · seit{" "}
@@ -376,7 +401,6 @@ function StuckJobs({ stuck }: { stuck: DocumentProcessingMonitoring["stuck_jobs"
                 </div>
                 <Link
                   to={link.to}
-                  aria-label={`${link.label} (Dokument #${job.document_id})`}
                   className="font-semibold text-brand hover:underline"
                 >
                   {link.label} <span aria-hidden="true">›</span>

@@ -13,6 +13,7 @@ import ProcessingMonitoringPage, {
 import Users from "../src/pages/Users";
 import type { UserRole } from "../src/types";
 import type { DocumentProcessingMonitoring } from "../src/types/monitoring";
+import { expectNoDeveloperText } from "./developerText";
 
 // Einstellungen / Dokumentverarbeitung on GET /monitoring/document-processing
 // (docs/plan.md, "Monitoring of document processing"). API mocked.
@@ -184,18 +185,22 @@ describe("Dokumentverarbeitung: numbers from the report", () => {
 });
 
 describe("Dokumentverarbeitung: stuck jobs", () => {
-  it("lists each stuck job with reason, ids, attempts and minutes", async () => {
+  it("lists each stuck job with reason, case number, attempts and minutes, without job or document IDs", async () => {
     mockReport(report());
     open();
     await loaded();
     const stuck = region("Hängende Aufträge (3)");
     const items = stuck.getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0].textContent).toContain("Sperre abgelaufen · Auftrag #51 · Dokument #812");
+    expect(items[0].querySelector("p")?.textContent).toBe("Sperre abgelaufen · Fall CF-0003");
     expect(items[0].textContent).toContain("2 Versuche · seit 75 Min.");
-    expect(items[1].textContent).toContain("Wartet zu lange · Auftrag #52 · Dokument #813");
+    expect(items[1].querySelector("p")?.textContent).toBe("Wartet zu lange");
     expect(items[1].textContent).toContain("0 Versuche · seit 45 Min.");
     expect(stuck.getByText(/Wartend länger als 30 Min\. oder Sperre \(30 Min\.\) abgelaufen/)).toBeTruthy();
+    for (const item of items) {
+      expect(item.innerHTML).not.toMatch(/#\d|Auftrag #|Dokument #|\b51\b|\b812\b|\b813\b/);
+    }
+    expectNoDeveloperText(stuck.getByRole("list"));
   });
 
   it("links a job with a case to the case's Dokumente tab and one without to the Dokumente page", async () => {
@@ -203,10 +208,20 @@ describe("Dokumentverarbeitung: stuck jobs", () => {
     open();
     await loaded();
     const stuck = region("Hängende Aufträge (3)");
-    const withCase = stuck.getByRole("link", { name: "Zur Fallakte (Dokument #812)" });
+    const withCase = stuck.getByRole("link", { name: "Zur Fallakte" });
     expect(withCase.getAttribute("href")).toBe("/cases/3/dokumente");
-    const withoutCase = stuck.getByRole("link", { name: "Zu den Dokumenten (Dokument #813)" });
+    const withoutCase = stuck.getByRole("link", { name: "Zu den Dokumenten" });
     expect(withoutCase.getAttribute("href")).toBe("/documents");
+  });
+
+  it("does not speak of a Worker in the note", async () => {
+    mockReport(report());
+    open();
+    await loaded();
+    expect(
+      region("Hängende Aufträge (3)").getByText(/bis die Verarbeitung ihn wieder aufnimmt\./),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Worker/);
   });
 
   it("says how many stuck jobs are not listed", async () => {
@@ -264,6 +279,46 @@ describe("Dokumentverarbeitung: errors", () => {
     await userEvent.click(within(alert).getByRole("button", { name: "Erneut versuchen" }));
     expect(await loaded()).toBeTruthy();
     expect(monitoringCalls()).toHaveLength(2);
+  });
+
+  it("keeps the numbers shown when a refresh fails, with a note, and clears it after a retry", async () => {
+    mockReport(report());
+    open();
+    await loaded();
+
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("Network Error"));
+    await userEvent.click(screen.getByRole("button", { name: "Aktualisieren" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Die Zahlen konnten nicht aktualisiert werden. Angezeigt wird der Stand vom 01.12.2026, 10:15.",
+    );
+    expectNoDeveloperText(alert);
+    // The page and the numbers already shown stay.
+    expect(screen.getByRole("heading", { level: 1, name: "Dokumentverarbeitung" })).toBeTruthy();
+    expect(screen.getByText("Stand: 01.12.2026, 10:15")).toBeTruthy();
+    expect(tile("Dokumente nach Status", "Verarbeitet")).toBe("140");
+    expect(screen.queryByText("Die Dokumentverarbeitung konnte nicht geladen werden.")).toBeNull();
+
+    mockReport(report({ generated_at: "2026-12-01T10:00:00+00:00" }));
+    await userEvent.click(within(alert).getByRole("button", { name: "Erneut versuchen" }));
+    expect(await screen.findByText("Stand: 01.12.2026, 11:00")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(monitoringCalls()).toHaveLength(3);
+  });
+
+  it("keeps the numbers when a refresh returns something that is not a report", async () => {
+    mockReport(report());
+    open();
+    await loaded();
+
+    mockReport("<!doctype html><html></html>");
+    await userEvent.click(screen.getByRole("button", { name: "Aktualisieren" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Die Zahlen konnten nicht aktualisiert werden.",
+    );
+    expect(tile("Dokumente nach Status", "Verarbeitet")).toBe("140");
   });
 
   it("treats an answer that is not a report (e.g. an HTML page) as an error", async () => {

@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import ManagerAccessRequired from "../components/settings/ManagerAccessRequired";
 import SettingsNav from "../components/settings/SettingsNav";
+import { SESSION_EXPIRED, httpStatus } from "../utils/userFacingErrors";
 import type {
   UserCreatePayload,
   UserItem,
@@ -25,15 +26,23 @@ export default function Users() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // Failed load of the list: shown in the table card with a retry, not as
+  // an empty table.
+  const [loadError, setLoadError] = useState("");
 
   async function loadUsers(): Promise<void> {
     try {
       setLoading(true);
-      setError("");
+      setLoadError("");
       const response = await api.get<UserItem[]>("/users/");
       setUsers(response.data);
-    } catch {
-      setError("Benutzer konnten nicht geladen werden.");
+    } catch (requestError) {
+      console.error("Benutzer konnten nicht geladen werden:", requestError);
+      setLoadError(
+        httpStatus(requestError) === 401
+          ? SESSION_EXPIRED
+          : "Die Benutzer konnten nicht geladen werden.",
+      );
     } finally {
       setLoading(false);
     }
@@ -80,7 +89,7 @@ export default function Users() {
 
   async function resetPassword(target: UserItem): Promise<void> {
     const password = window.prompt(
-      `Neues Passwort eingeben für ${target.full_name} (minimum 8 characters):`,
+      `Neues Passwort eingeben für ${target.full_name} (mindestens 8 Zeichen):`,
     );
 
     if (!password) return;
@@ -104,7 +113,7 @@ export default function Users() {
         <div>
           <h1 className="text-3xl font-bold text-slate-950">Benutzer</h1>
           <p className="mt-2 text-sm text-slate-500">
-            Create individual logins and manage access. Nur Manager können diese Seite verwenden.
+            Legen Sie individuelle Zugänge an und verwalten Sie Berechtigungen. Nur Manager können diese Seite verwenden.
           </p>
         </div>
 
@@ -192,6 +201,20 @@ export default function Users() {
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           {loading ? (
             <p className="p-6 text-sm text-slate-500">Benutzer werden geladen...</p>
+          ) : loadError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-4 p-6 text-sm text-red-700"
+            >
+              <span>{loadError}</span>
+              <button
+                type="button"
+                onClick={() => void loadUsers()}
+                className="rounded-lg border border-red-200 bg-white px-4 py-2 font-semibold text-red-700 hover:bg-red-50"
+              >
+                Erneut versuchen
+              </button>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -238,7 +261,7 @@ export default function Users() {
                             onClick={() => void resetPassword(item)}
                             className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium"
                           >
-                            Reset password
+                            Passwort zurücksetzen
                           </button>
                           <button
                             type="button"

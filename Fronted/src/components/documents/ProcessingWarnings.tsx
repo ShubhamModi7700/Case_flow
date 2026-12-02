@@ -1,4 +1,3 @@
-import axios from "axios";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { api } from "../../api";
@@ -19,15 +18,7 @@ type LoadState =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "loaded"; total: number; warnings: string[] }
-  | { kind: "error"; detail: string | null };
-
-function errorDetail(error: unknown): string | null {
-  if (axios.isAxiosError(error)) {
-    const detail = error.response?.data?.detail;
-    if (typeof detail === "string" && detail.trim()) return detail.trim();
-  }
-  return null;
-}
+  | { kind: "error" };
 
 function warningCountLabel(total: number): string {
   return total === 1 ? "1 Warnung" : `${total} Warnungen`;
@@ -73,7 +64,8 @@ export default function ProcessingWarnings({
     } catch (requestError) {
       if (currentId.current !== requestedId) return;
       console.error("Verarbeitungswarnungen konnten nicht geladen werden:", requestError);
-      setState({ kind: "error", detail: errorDetail(requestError) });
+      // The backend detail goes to the console only.
+      setState({ kind: "error" });
     }
   }
 
@@ -111,7 +103,6 @@ export default function ProcessingWarnings({
           {state.kind === "error" && (
             <div role="alert" className="text-red-700">
               <p>Die Verarbeitungswarnungen konnten nicht geladen werden.</p>
-              {state.detail && <p className="mt-1">{state.detail}</p>}
               <button
                 type="button"
                 onClick={() => void load()}

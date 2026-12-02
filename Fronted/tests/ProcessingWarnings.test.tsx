@@ -7,6 +7,7 @@ import DocumentsTab from "../src/components/case-detail/DocumentsTab";
 import DocumentsPage from "../src/pages/DocumentsPage";
 import { api } from "../src/api";
 import type { DocumentItem } from "../src/types";
+import { expectNoDeveloperText } from "./developerText";
 
 vi.mock("../src/api", () => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -129,6 +130,25 @@ describe("Verarbeitungswarnungen (Befund 3.10)", () => {
     expect(await screen.findByText("5 Warnungen")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(warningCalls()).toHaveLength(2);
+    consoleError.mockRestore();
+  });
+
+  it("does not show the backend detail of a failed load", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const headers = new AxiosHeaders();
+    warningsResponse = async () => {
+      throw new AxiosError("Request failed", "ERR_BAD_REQUEST", { headers }, null, {
+        status: 404, statusText: "Not Found", headers, config: { headers },
+        data: { detail: "Dokument nicht gefunden: /documents/3/processing-warnings" },
+      });
+    };
+    renderTab();
+
+    await userEvent.click(screen.getByRole("button", { name: OPEN }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Die Verarbeitungswarnungen konnten nicht geladen werden.Erneut versuchen");
+    expectNoDeveloperText(alert);
     consoleError.mockRestore();
   });
 

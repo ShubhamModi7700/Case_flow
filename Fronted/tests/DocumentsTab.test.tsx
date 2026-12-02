@@ -263,21 +263,33 @@ describe("Dokumente der Fallakte: processing status", () => {
     expect(within(partial).getByRole("button", { name: "Verarbeitungswarnungen anzeigen" })).toBeTruthy();
   });
 
-  it("marks a Failed document with its error", () => {
-    renderTab([doc(1, { processing_status: "Failed", processing_error: "Datei konnte nicht gelesen werden.", chunk_count: 0 })]);
+  it("marks a Failed document with the backend's fixed German error", () => {
+    const fixed = "Die Datei ist beschädigt, verschlüsselt oder hat ein ungültiges Format und konnte nicht gelesen werden.";
+    renderTab([doc(1, { processing_status: "Failed", processing_error: fixed, chunk_count: 0 })]);
     const failed = row("dokument-1.pdf");
     expect(chipsIn("dokument-1.pdf")).toEqual(["Verarbeitung fehlgeschlagen"]);
-    expect(within(failed).getByText("Datei konnte nicht gelesen werden.")).toBeTruthy();
+    expect(within(failed).getByText(fixed)).toBeTruthy();
     expect(within(failed).queryByRole("button", { name: "Verarbeitungswarnungen anzeigen" })).toBeNull();
   });
 
-  it("shows an unknown status as it is, and a missing embedding of a finished document", () => {
+  it("replaces a technical error of a Failed document with a German text", () => {
+    renderTab([doc(1, {
+      processing_status: "Failed", chunk_count: 0,
+      processing_error: "ReadTimeout: HTTPSConnectionPool(host='api.openai.com', port=443)",
+    })]);
+    const failed = row("dokument-1.pdf");
+    expect(within(failed).getByText("Die Datei konnte nicht verarbeitet werden.")).toBeTruthy();
+    expect(failed.textContent).not.toMatch(/ReadTimeout|openai|443/);
+  });
+
+  it("shows an unknown status as it is, and a missing indexing of a finished document in German", () => {
     renderTab([
       doc(1, { processing_status: "Archiviert" }),
       doc(2, { embedding_status: "Failed" }),
     ]);
     expect(chipsIn("dokument-1.pdf")).toEqual(["Archiviert"]);
-    expect(within(row("dokument-2.pdf")).getByText(/Embedding: Failed/)).toBeTruthy();
+    expect(within(row("dokument-2.pdf")).getByText(/Indexierung: Fehlgeschlagen/)).toBeTruthy();
+    expect(row("dokument-2.pdf").textContent).not.toMatch(/Embedding|Failed/);
   });
 });
 
