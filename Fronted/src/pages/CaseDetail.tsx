@@ -13,6 +13,7 @@ import { StatusBadge } from "../components/case-detail/Badges";
 import DeleteCaseModal from "../components/case-detail/DeleteCaseModal";
 import CaseAssistant from "../components/case-detail/assistant/CaseAssistant";
 import DocumentsTab from "../components/case-detail/DocumentsTab";
+import DraftReviewTab from "../components/case-detail/DraftReviewTab";
 import EditCaseModal from "../components/case-detail/EditCaseModal";
 import KITab from "../components/case-detail/KITab";
 import OverviewTab from "../components/case-detail/OverviewTab";
@@ -185,6 +186,27 @@ export default function CaseDetail() {
     } catch (requestError) {
       console.error(
         "Der Verlauf konnte nicht aktualisiert werden:",
+        requestError,
+      );
+    }
+  }
+
+  // Documents only, without the page's loading state: a draft review changes
+  // the chosen document's role, and the page must stay mounted meanwhile.
+  async function reloadDocuments(): Promise<void> {
+    if (!caseId || !/^\d+$/.test(caseId)) {
+      return;
+    }
+
+    try {
+      const response = await api.get<DocumentItem[]>(
+        `/cases/${caseId}/documents`,
+      );
+
+      setDocuments(response.data);
+    } catch (requestError) {
+      console.error(
+        "Die Dokumente konnten nicht aktualisiert werden:",
         requestError,
       );
     }
@@ -518,6 +540,15 @@ export default function CaseDetail() {
             reload={loadCaseDetail}
             canEdit={canEdit}
             isManager={isManager}
+          />
+        )}
+
+        {activeTab === "draft_review" && (
+          <DraftReviewTab
+            caseItem={caseItem}
+            documents={documents}
+            canEdit={canEdit}
+            onDocumentsChanged={reloadDocuments}
           />
         )}
 

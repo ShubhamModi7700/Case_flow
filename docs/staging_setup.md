@@ -48,7 +48,7 @@ No real values are written here. "Own value" means staging must not use the prod
 
 | Variable | Purpose | Own value for staging? | Where |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection (SQLAlchemy URL; `postgres://` is converted; SSL is required) | Yes: the staging Supabase connection string | API, Worker, Setup shell |
+| `DATABASE_URL` | PostgreSQL connection (SQLAlchemy URL; SSL is required). **Must start with `postgresql+psycopg://`**: the image and `requirements.txt` install psycopg 3 only (`psycopg[binary]`). A plain `postgresql://` URL, and a `postgres://` URL (the code only rewrites it to `postgresql://`), make SQLAlchemy load psycopg2, which is not installed, so the API, worker and scripts fail at start. Supabase shows the string as `postgresql://…`; change the scheme by hand. | Yes: the staging Supabase connection string | API, Worker, Setup shell |
 | `ENVIRONMENT` | Only the value `production` matters: it makes the session cookie `Secure` and `SameSite=None`. Any other value means `lax`, not `Secure` | Same as production (`production`) is recommended, because staging runs on HTTPS. See open questions. | API |
 | `FRONTEND_URL` | Allowed CORS origin (the staging frontend URL); `localhost:5173` is always allowed | Yes: the staging frontend URL | API |
 
@@ -127,7 +127,7 @@ git -C <repo> archive HEAD backend | tar -x -C <empty folder>
 Then, in `<empty folder>/backend`:
 
 1. Install the dependencies: `pip install -r requirements.txt -c constraints.txt`.
-2. Set `DATABASE_URL` (staging) and the `USER_n_…` variables (staging) in this shell only.
+2. Set `DATABASE_URL` (staging, starting with `postgresql+psycopg://`, see section 2.1) and the `USER_n_…` variables (staging) in this shell only.
 3. Check the line `Loading environment from: …` / `.env exists: False` that every script prints first. If it says `True`, stop.
 
 The scripts then print `driver`, `port` and `database`, but not the host. Check the host yourself in the `DATABASE_URL` you set before running anything.
@@ -157,8 +157,12 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
    | 7 | `add_document_fact_sources.sql` | Column `document_fact_sources` on `case_ai_summaries` |
    | 8 | `current_state_risk_status.sql` | Columns `suggested_status`, `status_reason` on `case_ai_summaries` |
    | 9 | `optional_case_fields.sql` | Makes `cases.company` nullable |
+   | 10 | `document_role.sql` | Column `documents.document_role` (`evidence` by default, or `draft`) and the check `documents_document_role_check` |
+   | 11 | `draft_reviews.sql` | Table `draft_reviews` (stored Schriftsatz-prüfen reviews) and its indexes |
 
-   All files use `if not exists` or drop-then-add, so running one twice does no harm. Order matters in two places: `ai_rag.sql` before `ai_rag_improvements.sql`, and `case_routing_events.sql` before `routing_correction_fix.sql`. No document in the repo records the order used for production. This order is worked out from the file contents; confirm it with whoever set up production (open question).
+   All files use `if not exists` or drop-then-add, so running one twice does no harm. Order matters in two places: `ai_rag.sql` before `ai_rag_improvements.sql`, and `case_routing_events.sql` before `routing_correction_fix.sql`.
+
+   **Apply `document_role.sql` before the backend is deployed.** From commit 4062e76 on, every evidence query (case search, Sachverhalt and Risiken, summaries, document analysis) reads `documents.document_role`; without the column these fail on a database that existed before. Apply `draft_reviews.sql` in the same step: the Schriftsatz-prüfen endpoints read and write that table. On a new staging database, step 3 already creates both from the models; the files then add only what the models do not declare (for example the role check constraint, which the model lacks). Run them anyway, so that staging matches production. No document in the repo records the order used for production. This order is worked out from the file contents; confirm it with whoever set up production (open question).
 
    Because step 3 already created `document_chunks` from the model, `ai_rag.sql` does not re-create it. The model has the same unique constraint (`document_chunks_document_id_chunk_index_key`), so the check below must still find it.
 
@@ -166,7 +170,7 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
    - Repo level: `python -m pytest tests/test_schema_consistency.py -q` (from `backend/`, with `requirements-dev.txt`). These tests do **not** connect to a database. They check that every `processing_status` the code writes is allowed by the check in `ai_rag_improvements.sql`, and that the chunk model has the unique constraint. They prove that the repo is consistent, not that staging is.
    - Staging database: run these read-only queries in the SQL editor and compare with the expected result.
      ```sql
-     -- 1. Every table from app/models.py exists (expect 18 rows).
+     -- 1. Every table from app/models.py exists (expect 19 rows).
      select table_name from information_schema.tables
      where table_schema = 'public' and table_name in (
        'users','cases','case_access','tasks','documents',
@@ -174,7 +178,7 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
        'document_case_routing_events','document_processing_jobs','history',
        'document_chunks','ai_queries','ai_query_sources','case_embeddings',
        'ai_document_suggestions','case_intelligence_snapshots',
-       'case_ai_summaries','assistant_chat_messages')
+       'case_ai_summaries','assistant_chat_messages','draft_reviews')
      order by 1;
 
      -- 2. Status check allows exactly the values the code writes
@@ -189,6 +193,14 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
      -- 4. Routing events accept 'correction'.
      select pg_get_constraintdef(oid) from pg_constraint
      where conname = 'document_case_routing_events_event_type_check';
+
+     -- 5. Document role (expect CHECK (document_role IN ('evidence', 'draft'))
+     --    and the column with default 'evidence', NOT NULL).
+     select pg_get_constraintdef(oid) from pg_constraint
+     where conname = 'documents_document_role_check';
+     select column_default, is_nullable from information_schema.columns
+     where table_schema = 'public' and table_name = 'documents'
+       and column_name = 'document_role';
      ```
    If query 2 returns nothing, `ai_rag_improvements.sql` did not run; a `Partial` document would then be stored without the database check that production has (`plan.md`, "Open follow-ups": "Database built from `scripts/migrate.py`").
 6. **Create the storage bucket** `case-documents` in the staging Supabase project. Set it to **private**: the app only hands out short-lived signed URLs.

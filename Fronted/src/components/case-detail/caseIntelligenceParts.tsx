@@ -91,7 +91,7 @@ export function useLatestCaseIntelligence(caseId: number): LatestCaseIntelligenc
   };
 }
 
-function formatGeneratedAt(value: string | null): string | null {
+export function formatGeneratedAt(value: string | null): string | null {
   if (!value) return null;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
@@ -214,7 +214,7 @@ export function resolveSources(
     .filter((source): source is AssistantSource => Boolean(source));
 }
 
-function sourceText(source: AssistantSource): string {
+export function sourceText(source: AssistantSource): string {
   if (source.source_unavailable) {
     return unavailableSourceText(source.filename, source.unavailable_reason);
   }

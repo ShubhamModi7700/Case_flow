@@ -25,6 +25,7 @@ describe("case tab URL names", () => {
     expect(caseTabUrl(12, "todo")).toBe("/cases/12/was-ist-zu-tun");
     expect(caseTabUrl(12, "risks")).toBe("/cases/12/risiken");
     expect(caseTabUrl(12, "documents")).toBe("/cases/12/dokumente");
+    expect(caseTabUrl(12, "draft_review")).toBe("/cases/12/schriftsatz-pruefen");
     expect(caseTabUrl(12, "assistant")).toBe("/cases/12/ki-assistent");
     expect(caseTabUrl(12, "review")).toBe("/cases/12/ki-pruefung");
     expect(caseTabUrl(12, "activity")).toBe("/cases/12/aktivitaeten");
@@ -36,6 +37,10 @@ describe("case tab URL names", () => {
 
   it("resolve risiken to the Risiken tab without redirect", () => {
     expect(resolveCaseTab("risiken")).toEqual({ tab: "risks", canonical: true });
+  });
+
+  it("resolve schriftsatz-pruefen to the Schriftsatz prüfen tab without redirect", () => {
+    expect(resolveCaseTab("schriftsatz-pruefen")).toEqual({ tab: "draft_review", canonical: true });
   });
 
   it("treat a missing tab as the overview without redirect", () => {
@@ -73,12 +78,14 @@ describe("case tab URL names", () => {
 
 describe("case tab bar", () => {
   it("lists the simulation tabs that have content, in simulation order", () => {
+    // p. 9: Schriftsatz prüfen follows Dokumente; KI-Assistent stays last.
     expect(CASE_TAB_BAR.map((entry) => entry.tab)).toEqual([
       "overview",
       "facts",
       "todo",
       "risks",
       "documents",
+      "draft_review",
       "assistant",
     ]);
     expect(CASE_TAB_BAR.map((entry) => entry.label)).toEqual([
@@ -87,6 +94,7 @@ describe("case tab bar", () => {
       "Was ist zu tun?",
       "Risiken & Widersprüche",
       "Dokumente",
+      "Schriftsatz prüfen",
       "KI-Assistent",
     ]);
   });

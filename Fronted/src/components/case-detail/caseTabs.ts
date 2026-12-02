@@ -17,16 +17,17 @@ export const CASE_TAB_URL_NAMES: Record<TabName, string> = {
   todo: "was-ist-zu-tun",
   risks: "risiken",
   documents: "dokumente",
+  draft_review: "schriftsatz-pruefen",
   assistant: "ki-assistent",
   review: "ki-pruefung",
   activity: "aktivitaeten",
 };
 
 /**
- * Tab bar, in the order of the UX simulation (p. 4). Only tabs with content
- * are listed. Schriftsatz prüfen and Entwurf erstellen follow in phase 3;
- * KI-Assistent stays until then. "review" and "activity" are opened from the
- * case header.
+ * Tab bar, in the order of the UX simulation (p. 4, p. 9). Only tabs with
+ * content are listed. Entwurf erstellen follows in phase 3; KI-Assistent
+ * stays last until then. "review" and "activity" are opened from the case
+ * header.
  */
 export const CASE_TAB_BAR: ReadonlyArray<{ tab: TabName; label: string }> = [
   { tab: "overview", label: "Fallübersicht" },
@@ -34,6 +35,7 @@ export const CASE_TAB_BAR: ReadonlyArray<{ tab: TabName; label: string }> = [
   { tab: "todo", label: "Was ist zu tun?" },
   { tab: "risks", label: "Risiken & Widersprüche" },
   { tab: "documents", label: "Dokumente" },
+  { tab: "draft_review", label: "Schriftsatz prüfen" },
   { tab: "assistant", label: "KI-Assistent" },
 ];
 

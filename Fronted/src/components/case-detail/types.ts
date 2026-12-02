@@ -1,7 +1,7 @@
 import type { CaseAccessInput, CaseCategory, CaseStatus, RiskLevel } from "../../types";
 
 /**
- * Views of a case. The first six are in the tab bar; "review" (AI approval)
+ * Views of a case. The first seven are in the tab bar; "review" (AI approval)
  * and "activity" (activity log) are opened from the case header.
  */
 export type TabName =
@@ -10,6 +10,7 @@ export type TabName =
   | "todo"
   | "risks"
   | "documents"
+  | "draft_review"
   | "assistant"
   | "review"
   | "activity";

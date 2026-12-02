@@ -72,6 +72,24 @@ vi.mock("../src/components/case-detail/TimelineTab", () => ({
 vi.mock("../src/components/case-detail/assistant/CaseAssistant", () => ({
   default: () => <div>KI-Assistent-Inhalt</div>,
 }));
+vi.mock("../src/components/case-detail/DraftReviewTab", () => ({
+  default: ({ caseItem, documents, canEdit, onDocumentsChanged }: {
+    caseItem: { id: number };
+    documents: { file_name: string }[];
+    canEdit: boolean;
+    onDocumentsChanged: () => Promise<void>;
+  }) => (
+    <div>
+      <p>
+        Schriftsatz-Inhalt {caseItem.id} {canEdit ? "bearbeitbar" : "nur-lesen"}{" "}
+        {documents.map((document) => document.file_name).join(",")}
+      </p>
+      <button type="button" onClick={() => void onDocumentsChanged()}>
+        Dokumente neu laden
+      </button>
+    </div>
+  ),
+}));
 vi.mock("../src/components/case-detail/KITab", () => ({
   default: () => <div>KI-Vorschläge-Inhalt</div>,
 }));
@@ -250,9 +268,43 @@ describe("tab bar", () => {
     await screen.findByText("Übersicht-Inhalt");
     const labels = tabBar().getAllByRole("button").map((button) => button.textContent);
     expect(labels).toEqual([
-      "Fallübersicht", "Sachverhalt", "Was ist zu tun?", "Risiken & Widersprüche", "Dokumente", "KI-Assistent",
+      "Fallübersicht", "Sachverhalt", "Was ist zu tun?", "Risiken & Widersprüche", "Dokumente",
+      "Schriftsatz prüfen", "KI-Assistent",
     ]);
     expect(tabBar().getByRole("button", { name: "Fallübersicht" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("opens Schriftsatz prüfen at /cases/1/schriftsatz-pruefen with the case, its documents and edit right", async () => {
+    open("/cases/1/schriftsatz-pruefen");
+    expect(await screen.findByText("Schriftsatz-Inhalt 1 bearbeitbar kaufvertrag.pdf")).toBeTruthy();
+    expect(path()).toBe("/cases/1/schriftsatz-pruefen");
+    expect(tabBar().getByRole("button", { name: "Schriftsatz prüfen" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("passes read-only to Schriftsatz prüfen without edit rights", async () => {
+    responses["/cases/1"] = { ...CASE, user_can_edit: false };
+    open("/cases/1/schriftsatz-pruefen");
+    expect(await screen.findByText("Schriftsatz-Inhalt 1 nur-lesen kaufvertrag.pdf")).toBeTruthy();
+  });
+
+  it("reloads only the documents for Schriftsatz prüfen and keeps the tab mounted", async () => {
+    open("/cases/1/schriftsatz-pruefen");
+    await screen.findByText(/Schriftsatz-Inhalt 1/);
+    responses["/cases/1/documents"] = [{ ...DOCUMENT, file_name: "entwurf.docx", document_role: "draft" }];
+    const before = vi.mocked(api.get).mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Dokumente neu laden" }));
+    expect(await screen.findByText("Schriftsatz-Inhalt 1 bearbeitbar entwurf.docx")).toBeTruthy();
+    expect(vi.mocked(api.get).mock.calls.slice(before).map(([url]) => url)).toEqual(["/cases/1/documents"]);
+  });
+
+  it("opens the tab from the tab bar and keeps KI-Assistent at its URL", async () => {
+    open("/cases/1");
+    await screen.findByText("Übersicht-Inhalt");
+    await userEvent.click(tabBar().getByRole("button", { name: "Schriftsatz prüfen" }));
+    expect(path()).toBe("/cases/1/schriftsatz-pruefen");
+    await userEvent.click(tabBar().getByRole("button", { name: "KI-Assistent" }));
+    expect(path()).toBe("/cases/1/ki-assistent");
+    expect(await screen.findByText("KI-Assistent-Inhalt")).toBeTruthy();
   });
 
   it("opens Was ist zu tun? at /cases/1/was-ist-zu-tun with the case's tasks and edit right", async () => {
