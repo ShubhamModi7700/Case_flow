@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api";
 import type { DocumentItem } from "../../types";
 import ProcessingWarnings from "../documents/ProcessingWarnings";
+import { useDocumentFileActions } from "../documents/useDocumentFileActions";
 import { DocumentIcon } from "../shell/ShellIcons";
 
 // Dokumente der Fallakte (UX simulation V5.2, p. 8).
@@ -105,107 +106,9 @@ export default function DocumentsTab({
   isManager,
 }: DocumentsTabProps) {
   const [deletingId, setDeletingId] = useState<number | null>(null);
-  const [openingId, setOpeningId] = useState<number | null>(null);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [error, setError] = useState("");
-
-  async function openDocument(
-    document: DocumentItem,
-  ): Promise<void> {
-    const previewWindow = window.open("", "_blank");
-
-    if (!previewWindow) {
-      setError(
-        "Bitte erlauben Sie Pop-ups für Case Flow.",
-      );
-      return;
-    }
-
-    try {
-      setOpeningId(document.id);
-      setError("");
-
-      const response = await api.get<Blob>(
-        `/documents/${document.id}/preview`,
-        {
-          responseType: "blob",
-        },
-      );
-
-      const rawContentType =
-        response.headers["content-type"];
-
-      const contentType =
-        typeof rawContentType === "string" &&
-        rawContentType.length > 0
-          ? rawContentType
-          : "application/octet-stream";
-
-      const blob = new Blob([response.data], {
-        type: contentType,
-      });
-
-      const previewUrl = URL.createObjectURL(blob);
-
-      previewWindow.opener = null;
-      previewWindow.location.replace(previewUrl);
-
-      window.addEventListener(
-        "pagehide",
-        () => URL.revokeObjectURL(previewUrl),
-        { once: true },
-      );
-    } catch (requestError) {
-      previewWindow.close();
-
-      console.error(
-        "Dokumentvorschau fehlgeschlagen:",
-        requestError,
-      );
-
-      setError(
-        `Die Vorschau für „${document.file_name}“ konnte nicht geöffnet werden.`,
-      );
-    } finally {
-      setOpeningId(null);
-    }
-  }
-
-  async function downloadDocument(
-    document: DocumentItem,
-  ): Promise<void> {
-    try {
-      setDownloadingId(document.id);
-      setError("");
-
-      const response = await api.get<{
-        download_url: string;
-        file_name: string;
-        expires_in: number;
-      }>(`/documents/${document.id}/download`);
-
-      const anchor = window.document.createElement("a");
-
-      anchor.href = response.data.download_url;
-      anchor.target = "_blank";
-      anchor.rel = "noopener noreferrer";
-
-      window.document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-    } catch (requestError) {
-      console.error(
-        "Dokument konnte nicht heruntergeladen werden:",
-        requestError,
-      );
-
-      setError(
-        `„${document.file_name}“ konnte nicht heruntergeladen werden.`,
-      );
-    } finally {
-      setDownloadingId(null);
-    }
-  }
+  const { openingId, downloadingId, openDocument, downloadDocument } =
+    useDocumentFileActions(setError);
 
   async function deleteDocument(
     documentId: number,

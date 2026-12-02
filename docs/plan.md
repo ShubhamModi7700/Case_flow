@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; two SQL files to apply before deploying). Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; two SQL files to apply before deploying). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
 
 | Audit package | Findings | Status |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Dokumente (p. 8) | `DocumentsTab.tsx` | Adapt | **Done in code (backend and frontend).** Tab "Dokumente" (`/cases/:id/dokumente`, URL unchanged) with heading "Dokumente der Fallakte", count, and one row per document with tag "Neuer Eingang" and "Hochgeladen am … · Beschreibung". Kernbeleg, Prüfpunkt and Second Review have no data (decision list). Details in "Dokumente tab" below. Visual pass against p. 8 on 1 December (section "Risiken and Dokumente compared with p. 7 and p. 8"): one card per document with an icon tile, file name, date · note and detail line one line each with the full text in `title`, "Neuer Eingang" as a wide tag box at the right. Layout not checked in a browser. Tests: `tests/test_case_document_new_incoming.py` (12), `tests/DocumentsTab.test.tsx` (26). |
 | Schriftsatz prüfen (p. 9) | New: `POST /cases/:id/draft-reviews`, `GET …/draft-reviews/latest` | New | **Backend done in code (2 December); frontend tab is session 2.** Not built on `brief_review`: that mode never sees a draft, it reviews the Auftrag (Mandant, Ziel, Rolle …) against the whole case, and stays in the KI-Assistent unchanged until the phase 3 cleanup. The new review reads the draft's own text (rebuilt from its stored chunks, passages "Abs. n" / "S. n"), checks it against the case evidence and a required strategy, and stores the result. A document chosen as a draft gets the role `draft` and is no longer evidence for any other AI function. Details in "Schriftsatz prüfen tab" below. Tests: `tests/test_draft_review_api.py` (28), `tests/test_draft_text.py` (8), `tests/test_document_role.py` (10), `tests/test_draft_review_prompt.py` (6), `tests/test_schema_consistency.py` (+4). |
 | Entwurf erstellen (p. 10) | `brief_evidence`, `brief_outline`, `brief_draft` modes and their form in `CaseAssistant.tsx` | Adapt | Own tab. Dokumentart, Adressat, Ziel and Hinweise already exist as fields; "Ton" is missing. |
-| Unterlagen hinzufügen, Mehrfach-Upload (p. 1) | `DocumentsPage.tsx`, upload batches, AI case routing, `.eml` / `.msg` / PDF / Word / Excel | Reuse | Link from the home page. This already works, although the simulation lists it as concept only. |
+| Unterlagen hinzufügen, Mehrfach-Upload (p. 1) | `DocumentsPage.tsx`, upload batches, AI case routing, `.eml` / `.msg` / PDF / Word / Excel | Reuse | Link from the home page. This already works, although the simulation lists it as concept only. **Page restyled (frontend), 2 December:** design of Alle Vorgänge, every function kept; section "Dokumente page". |
 | Search "In diesem Fall suchen" | `retrieval.py`, case Q&A | New | Backend exists; the results view is new. |
 | Einstellungen | `Users.tsx` (managers only) | New | Content is not defined in the simulation. **Done in code (frontend), 1 December:** two sections with a section bar (`components/settings/SettingsNav.tsx`): Benutzer (`/users`, the existing user administration, unchanged) and Dokumentverarbeitung (`/einstellungen/verarbeitung`, section "Monitoring of document processing"). Managers only. |
 
@@ -545,6 +545,91 @@ The tab (`/cases/:id/dokumente`, URL unchanged) shows the case's documents as on
   - `tests/ProcessingWarnings.test.tsx`: the removed prop only; the tests pass unchanged.
   - `tests/caseTabs.test.tsx` is unchanged (URL `dokumente`).
 - Backend 590 → 602 passing, frontend 234 → 255, type check clean. Layout not checked in a browser.
+
+## Dokumente page
+
+`/documents` (`pages/DocumentsPage.tsx`, sidebar "Dokumente") has no page in the simulation. On 2 December, frontend only, it took the design of Alle Vorgänge (p. 3). Before, it had the old look: the kicker "CASE FLOW", a black button, five KPI tiles, slate colours and tall rows with a case dropdown under each. The page was adapted in place; the upload, routing and batch handlers are unchanged.
+
+**Layout.**
+- **Frame**: page padding as on Alle Vorgänge (`p-8`, `xl:px-page-gutter`), width capped by the shared wrapper. Design tokens and Lato only: no slate or violet classes, and no `.input` class.
+- **Header**: kicker "Dokumente / Gesamtübersicht". Heading "Alle N Dokumente" ("Dokumente" while loading or after a load error). "+ Dokumente hochladen" / "Upload schließen" in the primary style of "+ Fall anlegen", for editors.
+- **Toolbar**: quick-filter chips with counts (Alle, Bereit, Teilweise verarbeitet, Ausstehend, Fehler) in the chip style of Alle Vorgänge, with `aria-pressed`. Next to them the search field, the case filter and "Zurücksetzen" (only when a filter is active). The line "n von m Dokumenten" stays.
+- **Rows**: a table as on p. 3 (thin line above the headers, rows 4 px apart). Columns:
+  - Dokument: file name, plus the label "Entwurf" when `document_role` is `draft`. Below it "Beschreibung · Hochgeladen von …".
+  - Fall: `CF-0007 · Titel`, a link to the case; "Ohne Fall" when there is none.
+  - Status: a chip in the status-group colours; its `title` holds processing status, embedding status and the number of text sections.
+  - Datum: the upload date as a Berlin calendar date.
+  - Größe.
+  - Aktionen: Öffnen, Herunterladen, Details, Löschen.
+  File name, subline and case are one line each, with the full text in a `title` attribute.
+- **Narrow screens**: Datum is hidden below 1024 px, Größe below 1280 px.
+- **Details row**: "Details" opens a row under the document with the case assignment, "Zuordnung prüfen", "KI-Zuordnungsverlauf", the status line and the full `processing_error`.
+- The layout was not checked in a browser.
+
+**Status groups.** One function decides the chip and the filter, so every document is in exactly one group:
+- **Fehler**: processing or embedding is `Failed` or `Error`.
+- **Bereit**: both are `Ready`.
+- **Teilweise verarbeitet**: processing is `Partial`.
+- **Ausstehend**: everything else.
+
+This changes two edge cases. A document with processing `Ready` and a pending embedding matched no status filter before and counted in no tile; it is now Ausstehend. A `Partial` document whose embedding failed counted both as partial and as failed; it is now only Fehler.
+
+**URL parameters.**
+- `?search=`: same matching as before (file name, description, uploader, company, department, case number). The URL is written while typing, with `replace`, so the history does not fill up.
+- `?status=ready|partial|pending|failed`: any other value means Alle.
+- `?case_id=<id>|none`: before, `case_id` only preselected the upload case. Now it also filters the list, so "In der Dokumentverwaltung öffnen" in the case tab (`/documents?case_id=…`) shows that case's documents. A case outside the case list (archived) still filters, and the select shows it as its own option.
+- `?upload=1`: unchanged. It opens the upload form, and together with `case_id` it locks the upload case. Changing the case filter by hand removes `upload` and with it the lock; the preselected upload case stays.
+
+**Error texts.** `getErrorMessage` shows no status code and no technical text:
+- 401, 403 and 404 keep their German texts.
+- 405 and 5xx show the action's German text plus "Bitte versuchen Sie es erneut." (formerly "… Server returned 500.").
+- No answer: "Der Server konnte nicht erreicht werden. Bitte prüfen Sie die Verbindung."
+- A string `detail` from the server is shown only for other 4xx answers, where the backend writes German (for example a 409 "Das Dokument wird bereits verarbeitet"). FastAPI's English defaults ("Not Found") and Pydantic validation lists are never shown.
+- A failed load shows the error box (`role="alert"`) with "Erneut versuchen" instead of "Keine Dokumente gefunden.".
+
+**Where each existing function lives now.**
+
+| Function | Before | Now |
+| --- | --- | --- |
+| Show/hide the upload form (editors) | Black header button | Primary brand button, same texts |
+| `?upload=1`, upload case lock with `case_id`, hint "verlinkte Fall nicht verfügbar" | Upload card | Unchanged, card in tokens |
+| Multi-file upload: batch, 3 parallel uploads, validation, progress, results, failed files kept, failure report, unreported-failure hint (4.7) | Upload card | Unchanged code, card in tokens |
+| Description | Upload card | Unchanged |
+| KI routing after a single upload without a case | `uploadDocument` | Unchanged |
+| Workflow steps and "KI-Vorschläge im Fall prüfen" | Box above the list | Same place, brand and success tokens |
+| KI-Fallzuordnung (suggestion, confidence, candidates, new-case draft, both confirm buttons, search-index hint) | Violet box | Same place, tokens |
+| "Zuordnung prüfen" | Row button | Details row |
+| Case assignment (editors) | Dropdown under every row | Details row "Verknüpfter Fall" |
+| "Fall öffnen" | Row button | The case cell is the link |
+| KI-Zuordnungsverlauf | Row button and panel | Details row, content unchanged |
+| Löschen (Manager, confirmation, reload) | Row button | Row action, same text and code |
+| Verarbeitungswarnungen | In the row | In the Dokument cell of Partial rows, component unchanged |
+| Processing/embedding status, chunk count, `processing_error` | Text lines | Status chip with `title`; status line and error in the details row |
+| Description, uploader, size | Text lines | Subline and Größe column |
+| Failed uploads (list, "Status aktualisieren", "Verarbeitung wiederholen", "Datei erneut auswählen", warnings) | Red box | Same place, danger tokens, code unchanged |
+| Search, case filter, status filter | Local state, selects | URL parameters; status as chips |
+| KPI tiles | 5 tiles | Counts in the chips |
+| Pagination (10/25/50) | Below the list | Unchanged, token style |
+| Vorschau, Herunterladen | Case tab only | Also in the rows here. The code moved unchanged from `DocumentsTab.tsx` to `components/documents/useDocumentFileActions.ts`, which both use |
+
+**Files:**
+- `pages/DocumentsPage.tsx`.
+- `components/documents/useDocumentFileActions.ts` (new).
+- `components/case-detail/DocumentsTab.tsx`: uses the hook; behaviour unchanged.
+- `types.ts`: `document_role` on `DocumentItem`. `GET /documents` already returned it.
+
+**Tests:**
+- New `tests/DocumentsPage.test.tsx` (28), in four groups:
+  - Layout (4): kicker, heading, tokens, no tiles; the row cells with `title` and ellipsis; the chips per group; the "Entwurf" label.
+  - Chips and URL (5): counts including both edge cases, chip filter and `?status=`, all three parameters read on load, search and case filter written and reset, a case outside the list.
+  - Preserved functions (14): preview and blocked pop-up; download and its error; delete, cancelled delete, managers only; assignment, KI routing with confirmation, routing history and the full processing error in the details row; failed-uploads retry and re-select; upload lock with `?upload=1&case_id=`; pagination; Verarbeitungswarnungen on Partial rows; viewer rights.
+  - Error states (5): load error with retry and no "500", unreachable server, FastAPI "Not Found", a Pydantic list, the backend's own German 409 text.
+- Old code (HEAD's frontend in a scratch copy): all 28 fail.
+  - The 9 layout, chip and URL tests fail because the old page has no table or chips.
+  - Of the 5 error tests, 2 fail because the old error box has no `role="alert"`, and 3 because the old page has no table. The old code also showed the technical texts ("… Server returned 500.", "Not Found", the Pydantic `msg`).
+  - The 14 tests of preserved functions are guards: they fail only because the old markup differs, not because a function was missing. Preview and download are the exception; they did not exist on the old page.
+- `tests/DocumentsPageFailures.test.tsx`, `tests/ProcessingWarnings.test.tsx` and `tests/DocumentsTab.test.tsx` pass unchanged.
+- Frontend 423 → 451 passing, type check clean; backend 673 passing (unchanged).
 
 ## Schriftsatz prüfen tab
 

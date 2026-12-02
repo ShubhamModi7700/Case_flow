@@ -1,5 +1,5 @@
 import axios from "axios";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
@@ -11,42 +11,44 @@ import {
   type DocumentCaseRouteSuggestion,
 } from "../services/ai";
 import { useAuth } from "../AuthContext";
+import { formatBerlinDate } from "../components/case-detail/DocumentsTab";
 import ProcessingWarnings from "../components/documents/ProcessingWarnings";
+import { useDocumentFileActions } from "../components/documents/useDocumentFileActions";
 import type { CaseItem, DocumentItem } from "../types";
 import { formatCaseNumber } from "../types/case";
 import { formatFileSize } from "../utils/fileHelpers";
 import { UPLOAD_ACCEPT, validateUploadFile } from "../utils/uploadPolicy";
 import { uploadDirectFile } from "../utils/directUpload";
 
+// German texts only: no status code, no FastAPI default detail ("Not Found")
+// and no Pydantic validation text. A string detail is shown only for the 4xx
+// answers where the backend writes its own German message (400, 409, 413, 422).
+const RETRY_HINT = "Bitte versuchen Sie es erneut.";
+
 function getErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const status = error.response?.status;
-    const detail = error.response?.data?.detail;
+  if (!axios.isAxiosError(error)) return fallback;
 
-    if (typeof detail === "string") return detail;
+  const status = error.response?.status;
 
-    if (Array.isArray(detail)) {
-      const messages = detail
-        .map((item) => item?.msg)
-        .filter(Boolean)
-        .join("; ");
-      if (messages) return messages;
-    }
+  if (!status) {
+    return "Der Server konnte nicht erreicht werden. Bitte prüfen Sie die Verbindung.";
+  }
+  if (status === 401)
+    return "Anmeldung erforderlich. Bitte melden Sie sich erneut an.";
+  if (status === 403)
+    return "Sie haben keine Berechtigung für diese Aktion.";
+  if (status === 404)
+    return "Die angeforderte Dokumentressource wurde nicht gefunden.";
 
-    if (status === 401)
-      return "Anmeldung erforderlich. Bitte melden Sie sich erneut an.";
-    if (status === 403)
-      return "Sie haben keine Berechtigung für diese Aktion.";
-    if (status === 404)
-      return "Die angeforderte Dokumentressource wurde nicht gefunden.";
-    if (status === 405)
-      return "Die Dokument-API-Route ist nicht korrekt konfiguriert.";
-    if (status) return `${fallback} Server returned ${status}.`;
-
-    return "Das Backend konnte nicht erreicht werden.";
+  const detail = error.response?.data?.detail;
+  if (
+    status >= 400 && status < 500 && status !== 405 &&
+    typeof detail === "string" && detail.trim()
+  ) {
+    return detail.trim();
   }
 
-  return fallback;
+  return `${fallback} ${RETRY_HINT}`;
 }
 
 function getCaseLabel(item: CaseItem): string {
@@ -91,9 +93,63 @@ type UploadBatch = {
   items: UploadBatchItem[];
 };
 
+// Status groups for the quick filters and the row chip. Every document is in
+// exactly one group: a failure anywhere wins, then Ready (both steps Ready),
+// then Partial, everything else is still pending.
+type StatusGroup = "ready" | "partial" | "pending" | "failed";
+const FAILED_STATES = ["Failed", "Error"];
+
+function documentStatusGroup(item: DocumentItem): StatusGroup {
+  if (
+    FAILED_STATES.includes(item.processing_status) ||
+    FAILED_STATES.includes(item.embedding_status)
+  ) {
+    return "failed";
+  }
+  if (item.processing_status === "Ready" && item.embedding_status === "Ready") {
+    return "ready";
+  }
+  if (item.processing_status === "Partial") return "partial";
+  return "pending";
+}
+
+const STATUS_FILTERS: { value: "all" | StatusGroup; label: string }[] = [
+  { value: "all", label: "Alle" },
+  { value: "ready", label: "Bereit" },
+  { value: "partial", label: "Teilweise verarbeitet" },
+  { value: "pending", label: "Ausstehend" },
+  { value: "failed", label: "Fehler" },
+];
+
+const STATUS_CHIP: Record<StatusGroup, { label: string; className: string }> = {
+  ready: { label: "Bereit", className: "bg-success-soft text-success" },
+  partial: { label: "Teilweise verarbeitet", className: "bg-warning-soft text-warning" },
+  pending: { label: "Ausstehend", className: "bg-surface-muted text-ink-soft" },
+  failed: { label: "Fehler", className: "bg-danger-soft text-danger" },
+};
+
+function readStatusFilter(value: string | null): "all" | StatusGroup {
+  return STATUS_FILTERS.some((item) => item.value === value)
+    ? (value as "all" | StatusGroup)
+    : "all";
+}
+
+// Styles of Alle Vorgänge (CaseList.tsx) and the design tokens in index.css.
+const CONTROL =
+  "rounded-control border border-line bg-surface px-4 py-2.5 text-sm text-ink-soft";
+const PRIMARY_BUTTON =
+  "rounded-control bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50";
+const SECONDARY_BUTTON =
+  "rounded-control border border-line bg-brand-soft px-4 py-2 text-sm font-semibold text-brand disabled:cursor-not-allowed disabled:opacity-50";
+const GHOST_BUTTON =
+  "rounded-control border border-line px-4 py-2 text-sm font-semibold text-ink-soft hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50";
+const LINK_BUTTON =
+  "whitespace-nowrap font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-50";
+const CARD = "rounded-card border border-line bg-surface p-5";
+
 export default function DocumentsPage() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const canEdit = user?.role === "Manager" || user?.role === "User";
   const isManager = user?.role === "Manager";
@@ -119,9 +175,17 @@ export default function DocumentsPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
 
   const [description, setDescription] = useState("");
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [caseFilter, setCaseFilter] = useState("all");
+  // Search and filters live in the URL: ?search=, ?status=, ?case_id=<id>|none.
+  // case_id also preselects (and with upload=1 locks) the upload case.
+  const urlSearch = searchParams.get("search") ?? "";
+  const [search, setSearch] = useState(urlSearch);
+  useEffect(() => {
+    setSearch(urlSearch);
+  }, [urlSearch]);
+  const statusFilter = readStatusFilter(searchParams.get("status"));
+  const caseFilter = searchParams.get("case_id") || "all";
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [showUpload, setShowUpload] = useState(false);
@@ -210,6 +274,7 @@ export default function DocumentsPage() {
     try {
       setLoading(true);
       setError("");
+      setLoadFailed(false);
 
       const [caseResponse, documentResponse] = await Promise.all([
         api.get<CaseItem[]>("/cases/"),
@@ -234,6 +299,7 @@ export default function DocumentsPage() {
       setDocuments(documentResponse.data);
     } catch (requestError) {
       console.error("Loading documents failed:", requestError);
+      setLoadFailed(true);
       setError(
         getErrorMessage(
           requestError,
@@ -582,8 +648,35 @@ export default function DocumentsPage() {
     }
   }
 
+  const { openingId, downloadingId, openDocument, downloadDocument } =
+    useDocumentFileActions(setError);
+
+  function updateParams(changes: Record<string, string | null>): void {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setSearchParams(next, { replace: true });
+    setPage(1);
+  }
+
+  function changeCaseFilter(value: string): void {
+    // A new list filter ends the "upload into the opened case" lock; the
+    // preselected upload case stays as it is.
+    updateParams({ case_id: value === "all" ? null : value, upload: null });
+  }
+
+  function resetFilters(): void {
+    setSearch("");
+    updateParams({ search: null, status: null, case_id: null, upload: null });
+  }
+
+  const hasActiveFilter =
+    Boolean(urlSearch) || statusFilter !== "all" || caseFilter !== "all";
+
   const filteredDocuments = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = urlSearch.trim().toLowerCase();
     return documents.filter((item) => {
       const matchesSearch = !query || [
         item.file_name, item.description, item.uploaded_by,
@@ -593,72 +686,74 @@ export default function DocumentsPage() {
       const matchesCase = caseFilter === "all" ||
         (caseFilter === "none" ? !item.case_id : String(item.case_id) === caseFilter);
       const matchesStatus = statusFilter === "all" ||
-        (statusFilter === "ready"
-          ? item.processing_status === "Ready" && item.embedding_status === "Ready"
-          : statusFilter === "partial"
-            ? item.processing_status === "Partial"
-          : statusFilter === "failed"
-            ? ["Failed", "Error"].includes(item.processing_status) || ["Failed", "Error"].includes(item.embedding_status)
-            : !["Ready", "Partial"].includes(item.processing_status) &&
-              !["Failed", "Error"].includes(item.processing_status) &&
-              !["Failed", "Error"].includes(item.embedding_status));
+        documentStatusGroup(item) === statusFilter;
       return matchesSearch && matchesCase && matchesStatus;
     });
-  }, [documents, search, caseFilter, statusFilter]);
+  }, [documents, urlSearch, caseFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredDocuments.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const visibleDocuments = filteredDocuments.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const readyCount = documents.filter((item) => item.processing_status === "Ready" && item.embedding_status === "Ready").length;
-  const partialCount = documents.filter((item) => item.processing_status === "Partial").length;
-  const failedCount = documents.filter((item) => ["Failed", "Error"].includes(item.processing_status) || ["Failed", "Error"].includes(item.embedding_status)).length;
-  const pendingCount = documents.filter((item) =>
-    !["Ready", "Partial"].includes(item.processing_status) &&
-    !["Failed", "Error"].includes(item.processing_status) &&
-    !["Failed", "Error"].includes(item.embedding_status)
-  ).length;
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<"all" | StatusGroup, number> = {
+      all: documents.length, ready: 0, partial: 0, pending: 0, failed: 0,
+    };
+    for (const item of documents) counts[documentStatusGroup(item)] += 1;
+    return counts;
+  }, [documents]);
+
+  const caseById = useMemo(
+    () => new Map(cases.map((item) => [item.id, item])),
+    [cases],
+  );
+
+  function caseLinkLabel(caseId: number): string {
+    const caseItem = caseById.get(caseId);
+    const title = caseItem?.title?.trim();
+    return title ? `${formatCaseNumber(caseId)} · ${title}` : formatCaseNumber(caseId);
+  }
+
+  // A case_id from a link may name a case outside the list (archived): it
+  // still filters, and the select shows it as its own option.
+  const caseFilterIsUnlisted =
+    caseFilter !== "all" && caseFilter !== "none" &&
+    !cases.some((item) => String(item.id) === caseFilter);
 
   return (
-    <div className="w-full px-4 py-6 sm:px-6 lg:px-10 xl:px-page-gutter">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <div className="p-8 text-ink-soft xl:px-page-gutter">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-6">
         <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
-          Case Flow
-        </p>
+          <p className="text-kicker font-semibold uppercase tracking-wide text-muted">
+            Dokumente / Gesamtübersicht
+          </p>
 
-        <h1 className="mt-2 text-3xl font-bold text-slate-950">
-          Dokumente
-        </h1>
-
+          <h1 className="text-page-title font-bold leading-tight text-ink">
+            {!loading && !loadFailed
+              ? `Alle ${documents.length} Dokumente`
+              : "Dokumente"}
+          </h1>
         </div>
-        {canEdit && <button type="button" onClick={() => setShowUpload((value) => !value)} className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-slate-800">
-          {showUpload ? "Upload schließen" : "+ Dokumente hochladen"}
-        </button>}
+
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setShowUpload((value) => !value)}
+            className={`shrink-0 ${PRIMARY_BUTTON}`}
+          >
+            {showUpload ? "Upload schließen" : "+ Dokumente hochladen"}
+          </button>
+        )}
       </header>
 
-      <div className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {[
-          ["Alle Dokumente", documents.length],
-          ["bereit", readyCount],
-          ["Teilweise verarbeitet", partialCount],
-          ["Verarbeitung ausstehend", pendingCount],
-          ["Fehler", failedCount],
-        ].map(([label, value]) => (
-          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">{label}</p>
-            <p className="mt-2 text-2xl font-bold text-slate-950">{value}</p>
-          </div>
-        ))}
-      </div>
-
       {workflowStage !== "idle" && (
-        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <section className={`mb-5 ${CARD}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
                 Dokument-Workflow
               </p>
-              <h2 className="mt-1 text-lg font-semibold text-slate-950">
+              <h2 className="mt-1 text-lg font-semibold text-ink">
                 Vom Dokument zur bestätigten Maßnahme
               </h2>
             </div>
@@ -666,7 +761,7 @@ export default function DocumentsPage() {
             {workflowStage === "review-ready" && workflowCaseId && (
               <Link
                 to={`/cases/${workflowCaseId}`}
-                className="rounded-xl bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-600"
+                className="rounded-control bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand/90"
               >
                 KI-Vorschläge im Fall prüfen
               </Link>
@@ -699,12 +794,12 @@ export default function DocumentsPage() {
               return (
                 <div
                   key={stage}
-                  className={`rounded-xl border px-3 py-3 text-sm font-medium ${
+                  className={`rounded-control border px-3 py-3 text-sm font-semibold ${
                     active
-                      ? "border-violet-300 bg-violet-50 text-violet-900"
+                      ? "border-brand/30 bg-brand-soft text-brand"
                       : done
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                        : "border-slate-200 bg-slate-50 text-slate-400"
+                        ? "border-success/20 bg-success-soft text-success"
+                        : "border-line bg-surface-muted text-muted"
                   }`}
                 >
                   {label}
@@ -713,7 +808,7 @@ export default function DocumentsPage() {
             })}
           </div>
 
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-muted">
             KI-Ergebnisse bleiben Vorschläge. Falldaten werden erst
             nach ausdrücklicher Benutzerbestätigung übernommen.
           </p>
@@ -721,26 +816,38 @@ export default function DocumentsPage() {
       )}
 
       {error && (
-        <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {error}
+        <div
+          role="alert"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-soft p-4 text-sm text-danger"
+        >
+          <span>{error}</span>
+          {loadFailed && (
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="rounded-control border border-danger/30 bg-surface px-4 py-2 font-semibold text-danger"
+            >
+              Erneut versuchen
+            </button>
+          )}
         </div>
       )}
 
       {notice && (
-        <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+        <div role="status" className="mb-5 rounded-card border border-success/20 bg-success-soft p-4 text-sm text-success">
           {notice}
         </div>
       )}
 
       {routeSuggestion && (
-        <section className="mt-6 rounded-2xl border border-violet-200 bg-violet-50 p-6 shadow-sm">
+        <section className={`mb-5 ${CARD}`}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-violet-600">
+              <p className="text-xs font-semibold uppercase tracking-wide text-brand">
                 KI-Fallzuordnung
               </p>
 
-              <h2 className="mt-1 text-xl font-semibold text-slate-950">
+              <h2 className="mt-1 text-xl font-semibold text-ink">
                 {routeSuggestion.decision === "new_case"
                   ? "Neuer Fall vorgeschlagen"
                   : routeSuggestion.decision === "existing_case"
@@ -749,25 +856,25 @@ export default function DocumentsPage() {
               </h2>
             </div>
 
-            <span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-violet-700">
+            <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-semibold text-brand">
               KI-Sicherheit{" "}
               {Math.round(routeSuggestion.confidence * 100)} %
             </span>
           </div>
 
-          <p className="mt-4 text-sm leading-6 text-slate-700">
+          <p className="mt-4 text-sm leading-6 text-ink-soft">
             {routeSuggestion.reason}
           </p>
 
           {routeSuggestion.candidates.length > 0 && (
-            <div className="mt-4 rounded-xl border border-violet-100 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-800">Verglichene Fälle (Vektorsuche)</h3>
-              <p className="mt-1 text-xs text-slate-500">Ähnlichkeit ist keine kalibrierte Wahrscheinlichkeit. Bitte den Inhalt prüfen.</p>
+            <div className="mt-4 rounded-control border border-line bg-surface-subtle p-4">
+              <h3 className="text-sm font-semibold text-ink">Verglichene Fälle (Vektorsuche)</h3>
+              <p className="mt-1 text-xs text-muted">Ähnlichkeit ist keine kalibrierte Wahrscheinlichkeit. Bitte den Inhalt prüfen.</p>
               <ul className="mt-2 space-y-2 text-sm">
                 {routeSuggestion.candidates.map((candidate) => (
                   <li key={candidate.case_id} className="flex flex-wrap items-center justify-between gap-2">
                     <span>{candidate.title} (#{candidate.case_id})</span>
-                    <span className="text-slate-500">Ähnlichkeit: {candidate.similarity == null ? "–" : candidate.similarity.toFixed(3)}</span>
+                    <span className="text-muted">Ähnlichkeit: {candidate.similarity == null ? "–" : candidate.similarity.toFixed(3)}</span>
                   </li>
                 ))}
               </ul>
@@ -775,32 +882,32 @@ export default function DocumentsPage() {
           )}
 
           {routeSuggestion.new_case && (
-            <div className="mt-5 grid gap-3 rounded-xl border border-violet-100 bg-white p-4 md:grid-cols-2">
+            <div className="mt-5 grid gap-3 rounded-control border border-line bg-surface-subtle p-4 text-sm md:grid-cols-2">
               <div>
-                <span className="text-xs text-slate-500">Titel</span>
-                <p className="font-medium">
+                <span className="text-xs text-muted">Titel</span>
+                <p className="font-semibold text-ink">
                   {routeSuggestion.new_case.title}
                 </p>
               </div>
 
               <div>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-muted">
                   Unternehmen
                 </span>
-                <p className="font-medium">
+                <p className="font-semibold text-ink">
                   {routeSuggestion.new_case.company ?? "Zu prüfen"}
                 </p>
               </div>
 
               <div>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-muted">
                   Kategorie
                 </span>
                 <p>{routeSuggestion.new_case.category}</p>
               </div>
 
               <div>
-                <span className="text-xs text-slate-500">Frist</span>
+                <span className="text-xs text-muted">Frist</span>
                 <p>
                   {routeSuggestion.new_case.primary_deadline ??
                     "Keine erkannt"}
@@ -808,7 +915,7 @@ export default function DocumentsPage() {
               </div>
 
               <div className="md:col-span-2">
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-muted">
                   Management-Zusammenfassung
                 </span>
                 <p>
@@ -818,7 +925,7 @@ export default function DocumentsPage() {
               </div>
 
               <div className="md:col-span-2">
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-muted">
                   Nächste Maßnahme
                 </span>
                 <p>
@@ -830,11 +937,12 @@ export default function DocumentsPage() {
 
           <div className="mt-5 grid gap-3 md:grid-cols-[1fr_auto_auto]">
             <select
+              aria-label="Bestehenden Fall für die Zuordnung auswählen"
               value={routeCaseId}
               onChange={(event) =>
                 setRouteCaseId(event.target.value)
               }
-              className="input"
+              className={`w-full ${CONTROL}`}
             >
               <option value="">
                 Bestehenden Fall auswählen...
@@ -856,7 +964,7 @@ export default function DocumentsPage() {
               onClick={() =>
                 void confirmSuggestedExistingCase()
               }
-              className="rounded-xl border border-violet-300 bg-white px-4 py-2 text-sm font-semibold text-violet-800 disabled:opacity-50"
+              className={SECONDARY_BUTTON}
             >
               Diesem Fall zuordnen
             </button>
@@ -868,14 +976,14 @@ export default function DocumentsPage() {
                   busyDocumentId === routeSuggestion.document_id
                 }
                 onClick={() => void confirmNewCase()}
-                className="rounded-xl bg-violet-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-control bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand/90 disabled:opacity-50"
               >
                 Neuen Fall erstellen
               </button>
             )}
           </div>
 
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-muted">
             Es wird nichts automatisch zugeordnet oder angelegt.
             Erst Ihre Bestätigung speichert die Entscheidung.
           </p>
@@ -888,11 +996,11 @@ export default function DocumentsPage() {
           item.status === "Failed" || item.status === "Partial"
         )
       ) && (
-        <section className="mt-6 rounded-2xl border border-red-200 bg-white p-5 shadow-sm">
+        <section className="mb-5 rounded-card border border-danger/30 bg-surface p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-red-800">Fehlgeschlagene Uploads</h2>
+            <h2 className="text-sm font-semibold text-danger">Fehlgeschlagene Uploads</h2>
             <button type="button" onClick={() => void refreshBatches()}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+              className={GHOST_BUTTON}>
               Status aktualisieren
             </button>
           </div>
@@ -901,16 +1009,16 @@ export default function DocumentsPage() {
               batch.items
                 .filter((item) => item.status === "Failed" || item.status === "Partial")
                 .map((item) => (
-                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-sm">
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-sm">
                     <div className="min-w-0">
-                      <p className="break-all font-medium">{item.filename}</p>
-                      {item.error && <p className="mt-1 text-xs text-red-700">{item.error}</p>}
+                      <p title={item.filename} className="truncate font-semibold text-ink">{item.filename}</p>
+                      {item.error && <p className="mt-1 text-xs text-danger">{item.error}</p>}
                       {item.document_id != null && (
                         <ProcessingWarnings documentId={item.document_id} processingStatus={item.status} />
                       )}
                     </div>
                     {!item.document_id ? (
-                      <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-xs">
+                      <label className={`cursor-pointer ${GHOST_BUTTON}`}>
                         Datei erneut auswählen
                         <input type="file" className="sr-only" disabled={batchBusyId === item.id}
                           onChange={(event) => {
@@ -922,7 +1030,7 @@ export default function DocumentsPage() {
                     ) : (
                       <button type="button" disabled={batchBusyId === item.id}
                         onClick={() => void retryBatchDocument(item)}
-                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs disabled:opacity-50">
+                        className={GHOST_BUTTON}>
                         Verarbeitung wiederholen
                       </button>
                     )}
@@ -933,15 +1041,14 @@ export default function DocumentsPage() {
         </section>
       )}
 
-      <div className="mt-7 space-y-6">
-        {showUpload && canEdit && <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold">
+      {showUpload && canEdit && (
+        <section className={`mb-5 ${CARD}`}>
+          <h2 className="text-lg font-semibold text-ink">
             Dokumente hochladen
           </h2>
 
-
           {linkedCaseId && !isCaseLocked && !loading && (
-            <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+            <p role="alert" className="mt-3 rounded-control bg-warning-soft p-3 text-sm text-warning">
               Der verlinkte Fall ist nicht verfügbar oder Sie haben keinen Zugriff. Bitte öffnen Sie den Fall erneut.
             </p>
           )}
@@ -958,17 +1065,18 @@ export default function DocumentsPage() {
             className="mt-5 space-y-4"
           >
             <div>
-              <label className="mb-2 block text-sm font-medium">
+              <label htmlFor="upload-case" className="mb-2 block text-sm font-semibold text-ink">
                 Mit Fall verknüpfen (optional)
               </label>
 
               <select
+                id="upload-case"
                 value={isCaseLocked ? linkedCaseId : selectedCaseId}
                 disabled={isCaseLocked}
                 onChange={(event) => {
                   if (!isCaseLocked) setSelectedCaseId(event.target.value);
                 }}
-                className="input"
+                className={`w-full ${CONTROL}`}
               >
                 <option value="">
                   Kein verknüpfter Fall
@@ -981,18 +1089,19 @@ export default function DocumentsPage() {
                 ))}
               </select>
               {isCaseLocked && (
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-muted">
                   Dieser Upload wird dem geöffneten Fall zugeordnet. Die Fallauswahl ist hier gesperrt.
                 </p>
               )}
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium">
+              <label htmlFor="upload-files" className="mb-2 block text-sm font-semibold text-ink">
                 Datei
               </label>
 
               <input
+                id="upload-files"
                 type="file"
                 multiple
                 accept={UPLOAD_ACCEPT}
@@ -1003,17 +1112,17 @@ export default function DocumentsPage() {
                   setUploadProgress(0);
                   setError("");
                 }}
-                className="block w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm"
+                className="block w-full rounded-control border border-dashed border-line bg-surface-subtle p-4 text-sm"
               />
 
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-muted">
                 Mehrere Dateien auswählen. Unterstützt: PDF, DOCX, XLSX, EML, MSG;
                 maximal 100 MB pro Datei. Direkter Upload zu Supabase Storage.
                 Ohne Fallauswahl bleiben Dokumente zunächst unzugeordnet.
               </p>
 
               {files.length > 0 && (
-                <p className="mt-2 text-sm text-slate-700">
+                <p className="mt-2 text-sm text-ink-soft">
                   {files.length} Datei(en) ausgewählt
                 </p>
               )}
@@ -1039,236 +1148,356 @@ export default function DocumentsPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium">
+              <label htmlFor="upload-description" className="mb-2 block text-sm font-semibold text-ink">
                 Beschreibung
               </label>
 
               <textarea
+                id="upload-description"
                 value={description}
                 onChange={(event) =>
                   setDescription(event.target.value)
                 }
                 rows={3}
-                className="input"
+                className={`w-full ${CONTROL}`}
               />
             </div>
 
             <button
               type="submit"
               disabled={uploading || files.length === 0}
-              className="w-full rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className={`w-full ${PRIMARY_BUTTON}`}
             >
               {uploading
                 ? "Wird hochgeladen..."
                 : `Alle hochladen (${files.length})`}
             </button>
           </form>
-        </section>}
+        </section>
+      )}
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-semibold">Dokumentenübersicht</h2>
-              <p className="mt-1 text-sm text-slate-500">{filteredDocuments.length} von {documents.length} Dokumenten</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Dateiname, Unternehmen, Fall suchen..." aria-label="Dokumente suchen" className="input w-full sm:w-72" />
-              <select aria-label="Fall filtern" value={caseFilter} onChange={(event) => { setCaseFilter(event.target.value); setPage(1); }} className="input max-w-56">
-                <option value="all">Alle Fälle</option>
-                <option value="none">Ohne Fall</option>
-                {cases.map((item) => <option key={item.id} value={item.id}>{getCaseLabel(item)}</option>)}
-              </select>
-              <select aria-label="Status filtern" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }} className="input max-w-48">
-                <option value="all">Alle Status</option>
-                <option value="ready">bereit</option>
-                <option value="partial">Teilweise verarbeitet</option>
-                <option value="pending">Ausstehend</option>
-                <option value="failed">Fehler</option>
-              </select>
-            </div>
-          </div>
-          {loading ? (
-            <p className="mt-6 text-sm text-slate-500">
-              Dokumente werden geladen...
-            </p>
-          ) : filteredDocuments.length === 0 ? (
-            <p className="mt-6 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
-              Keine Dokumente gefunden.
-            </p>
-          ) : (
-            <div className="mt-6 divide-y divide-slate-100">
+      {/* Quick filters with counts instead of the former KPI tiles, then
+          search and case filter; all three are URL parameters. */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Status" className="flex flex-wrap gap-2">
+          {STATUS_FILTERS.map((chip) => {
+            const pressed = statusFilter === chip.value;
+            return (
+              <button
+                key={chip.value}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() =>
+                  updateParams({ status: chip.value === "all" ? null : chip.value })
+                }
+                className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
+                  pressed
+                    ? "border-brand bg-brand text-white"
+                    : "border-line bg-surface text-ink-soft hover:bg-brand-soft"
+                }`}
+              >
+                {chip.label}{" "}
+                <span className="tabular-nums">({statusCounts[chip.value]})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              updateParams({ search: event.target.value.trim() ? event.target.value : null });
+            }}
+            placeholder="Dateiname, Unternehmen, Fall suchen..."
+            aria-label="Dokumente suchen"
+            className={`w-full sm:w-72 ${CONTROL}`}
+          />
+          <select
+            aria-label="Fall filtern"
+            value={caseFilter}
+            onChange={(event) => changeCaseFilter(event.target.value)}
+            className={`max-w-56 ${CONTROL}`}
+          >
+            <option value="all">Alle Fälle</option>
+            <option value="none">Ohne Fall</option>
+            {caseFilterIsUnlisted && (
+              <option value={caseFilter}>{formatCaseNumber(Number(caseFilter))}</option>
+            )}
+            {cases.map((item) => <option key={item.id} value={item.id}>{getCaseLabel(item)}</option>)}
+          </select>
+          {hasActiveFilter && (
+            <button type="button" onClick={resetFilters} className={GHOST_BUTTON}>
+              Zurücksetzen
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!loading && !loadFailed && (
+        <p className="mb-2 text-sm text-muted">
+          {filteredDocuments.length} von {documents.length} Dokumenten
+        </p>
+      )}
+
+      {loading ? (
+        <p className="p-6 text-muted">
+          Dokumente werden geladen...
+        </p>
+      ) : loadFailed ? null : filteredDocuments.length === 0 ? (
+        <div className="rounded-card border border-line bg-surface p-10 text-center">
+          <p className="font-semibold text-ink-soft">
+            Keine Dokumente gefunden.
+          </p>
+        </div>
+      ) : (
+        <div className="border-t border-line pt-2">
+          <table className="w-full table-fixed border-separate border-spacing-y-1">
+            <thead className="text-left text-xs font-semibold uppercase tracking-wide text-muted">
+              <tr>
+                <th scope="col" className="px-4 py-2">Dokument</th>
+                <th scope="col" className="w-[20%] px-4 py-2">Fall</th>
+                <th scope="col" className="w-44 px-4 py-2">Status</th>
+                <th scope="col" className="hidden w-28 px-4 py-2 lg:table-cell">Datum</th>
+                <th scope="col" className="hidden w-24 px-4 py-2 xl:table-cell">Größe</th>
+                <th scope="col" className="w-56 px-4 py-2">
+                  <span className="sr-only">Aktionen</span>
+                </th>
+              </tr>
+            </thead>
+
+            <tbody>
               {visibleDocuments.map((item) => {
                 const isBusy = busyDocumentId === item.id;
+                const expanded = expandedId === item.id;
+                const group = documentStatusGroup(item);
+                const chip = STATUS_CHIP[group];
+                const statusDetail = [
+                  `Verarbeitung: ${item.processing_status}`,
+                  `Embedding: ${item.embedding_status}`,
+                  item.chunk_count > 0 ? `${item.chunk_count} Textabschnitte` : null,
+                ].filter(Boolean).join(" · ");
+                const subline = [
+                  item.description?.trim() || null,
+                  `Hochgeladen von ${item.uploaded_by ?? "Unbekannt"}`,
+                ].filter(Boolean).join(" · ");
+                const uploadedOn = formatBerlinDate(item.uploaded_at);
+                const cell = "bg-surface px-4 py-2 align-middle";
+                const detailsId = `document-details-${item.id}`;
 
                 return (
-                  <div key={item.id} className="py-5">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <p className="break-all font-medium text-slate-950">
-                          {item.file_name}
+                  <Fragment key={item.id}>
+                    <tr className="text-sm" data-document-row={item.id}>
+                      <td className={`${cell} rounded-l-control`}>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span title={item.file_name} className="min-w-0 truncate text-base text-ink">
+                            {item.file_name}
+                          </span>
+                          {item.document_role === "draft" && (
+                            <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning">
+                              Entwurf
+                            </span>
+                          )}
+                        </div>
+                        <p title={subline} className="mt-0.5 truncate text-[11px] text-muted">
+                          {subline}
                         </p>
-
-                        <p className="mt-1 text-sm text-slate-500">
-                          {item.description ??
-                            "Keine Beschreibung"}
-                        </p>
-
-                        <p className="mt-1 text-xs text-slate-400">
-                          {formatFileSize(item.file_size)} ·
-                          Hochgeladen von{" "}
-                          {item.uploaded_by ?? "Unbekannt"}
-                        </p>
-
-                        <p className="mt-2 text-xs font-medium text-slate-500">
-                          Verarbeitung: {item.processing_status} ·
-                          Embedding: {item.embedding_status}
-                          {item.chunk_count > 0
-                            ? ` · ${item.chunk_count} Textabschnitte`
-                            : ""}
-                        </p>
-
-                        {item.processing_error && (
-                          <p className="mt-1 text-xs text-red-600">
-                            {item.processing_error}
-                          </p>
-                        )}
-
                         <ProcessingWarnings
                           documentId={item.id}
                           processingStatus={item.processing_status}
                         />
-                      </div>
+                      </td>
 
-                      <div className="flex flex-wrap gap-2">
-                        {!item.case_id && canEdit && (
-                          <button
-                            type="button"
-                            disabled={isBusy || item.embedding_status !== "Ready"}
-                            onClick={() => {
-                              void startAIWorkflow(item).catch((requestError) => {
-                                setError(getErrorMessage(requestError, "KI-Fallzuordnung fehlgeschlagen."));
-                              });
-                            }}
-                            className="rounded-lg border border-violet-300 px-3 py-2 text-sm font-medium text-violet-800 hover:bg-violet-50 disabled:opacity-50"
-                          >
-                            Zuordnung prüfen
-                          </button>
-                        )}
-                        {item.case_id && (
+                      <td className={cell}>
+                        {item.case_id ? (
                           <Link
                             to={`/cases/${item.case_id}`}
-                            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"
+                            title={caseLinkLabel(item.case_id)}
+                            className="block truncate text-ink hover:underline"
                           >
-                            Fall öffnen
+                            {caseLinkLabel(item.case_id)}
                           </Link>
+                        ) : (
+                          <span className="text-muted">Ohne Fall</span>
                         )}
+                      </td>
 
-                        <button
-                          type="button"
-                          onClick={() => void toggleRoutingHistory(item.id)}
-                          className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"
+                      <td className={cell}>
+                        <span
+                          title={statusDetail}
+                          className={`inline-flex max-w-full items-center truncate rounded-full px-2.5 py-0.5 text-xs font-semibold ${chip.className}`}
                         >
-                          {historyDocumentId === item.id ? "Verlauf schließen" : "KI-Zuordnungsverlauf"}
-                        </button>
+                          {chip.label}
+                        </span>
+                      </td>
 
-                        {isManager && (
+                      <td className={`${cell} hidden tabular-nums lg:table-cell`}>
+                        {uploadedOn ?? "–"}
+                      </td>
+
+                      <td className={`${cell} hidden tabular-nums xl:table-cell`}>
+                        {formatFileSize(item.file_size)}
+                      </td>
+
+                      <td className={`${cell} rounded-r-control`}>
+                        <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
                           <button
                             type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void deleteDocument(item.id)
-                            }
-                            className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                            disabled={openingId === item.id}
+                            onClick={() => void openDocument(item)}
+                            className={LINK_BUTTON}
                           >
-                            Löschen
+                            {openingId === item.id ? "Wird geöffnet..." : "Öffnen"}
                           </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {historyDocumentId === item.id && (
-                      <section className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4" aria-label="Fallzuordnungsverlauf">
-                        <h3 className="text-sm font-semibold">Fallzuordnungen und KI-Vorschläge</h3>
-                        {historyLoading ? <p className="mt-2 text-sm">Lade Verlauf…</p> : routingHistory.length === 0 ? (
-                          <p className="mt-2 text-sm text-slate-500">Noch keine protokollierten Entscheidungen.</p>
-                        ) : (
-                          <ul className="mt-3 space-y-3">
-                            {routingHistory.map((event) => (
-                              <li key={event.id} className="rounded-lg bg-white p-3 text-sm">
-                                <p className="font-medium">{event.event_type === "suggestion" ? "KI-Vorschlag" : event.event_type === "correction" ? "Manuelle Korrektur" : "Bestätigte Zuordnung"} · {event.decision}</p>
-                                <p className="text-xs text-slate-500">{event.created_at ? new Date(event.created_at).toLocaleString("de-DE") : "Datum unbekannt"}</p>
-                                {event.reason && <p className="mt-1">{event.reason}</p>}
-                                {event.confidence != null && <p className="mt-1 text-slate-600">KI-Konfidenz: {Math.round(event.confidence * 100)} %</p>}
-                                {event.assigned_case_id != null && <p className="mt-1">Zugeordneter Fall: #{event.assigned_case_id}</p>}
-                                {event.event_type === "correction" && <p className="mt-1 text-slate-600">Vorheriger Fall: {event.details?.previous_case_id ?? "ohne Zuordnung"}</p>}
-                                {event.details?.candidates && event.details.candidates.length > 0 && (
-                                  <details className="mt-2"><summary className="cursor-pointer text-violet-700">Verglichene Kandidaten</summary>
-                                    <ul className="mt-1 list-disc pl-5">{event.details.candidates.map((candidate) => <li key={candidate.case_id}>{candidate.title} (#{candidate.case_id}) — {candidate.similarity == null ? "–" : candidate.similarity.toFixed(3)}</li>)}</ul>
-                                  </details>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </section>
-                    )}
-
-                    <div className="mt-3 max-w-md">
-                      <label className="mb-1 block text-xs font-medium text-slate-500">
-                        Verknüpfter Fall
-                      </label>
-
-                      <select
-                        value={item.case_id ?? ""}
-                        disabled={isBusy || !canEdit}
-                        onChange={(event) =>
-                          void assignCase(
-                            item.id,
-                            event.target.value,
-                          )
-                        }
-                        className="input"
-                      >
-                        <option value="">
-                          Kein verknüpfter Fall
-                        </option>
-
-                        {cases.map((caseItem) => (
-                          <option
-                            key={caseItem.id}
-                            value={caseItem.id}
+                          <button
+                            type="button"
+                            disabled={downloadingId === item.id}
+                            onClick={() => void downloadDocument(item)}
+                            className={LINK_BUTTON}
                           >
-                            {getCaseLabel(caseItem)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                            {downloadingId === item.id ? "Wird heruntergeladen..." : "Herunterladen"}
+                          </button>
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            aria-controls={detailsId}
+                            onClick={() => setExpandedId(expanded ? null : item.id)}
+                            className={LINK_BUTTON}
+                          >
+                            Details
+                          </button>
+                          {isManager && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void deleteDocument(item.id)}
+                              className={`${LINK_BUTTON} text-danger`}
+                            >
+                              Löschen
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+
+                    {expanded && (
+                      <tr id={detailsId} className="text-sm">
+                        <td colSpan={6} className="rounded-control bg-surface-subtle px-4 py-3">
+                          <div className="flex flex-wrap items-end gap-3">
+                            <div className="min-w-64 flex-1">
+                              <label htmlFor={`assign-${item.id}`} className="mb-1 block text-xs font-semibold text-muted">
+                                Verknüpfter Fall
+                              </label>
+                              <select
+                                id={`assign-${item.id}`}
+                                value={item.case_id ?? ""}
+                                disabled={isBusy || !canEdit}
+                                onChange={(event) =>
+                                  void assignCase(item.id, event.target.value)
+                                }
+                                className={`w-full ${CONTROL}`}
+                              >
+                                <option value="">
+                                  Kein verknüpfter Fall
+                                </option>
+                                {cases.map((caseItem) => (
+                                  <option key={caseItem.id} value={caseItem.id}>
+                                    {getCaseLabel(caseItem)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            {!item.case_id && canEdit && (
+                              <button
+                                type="button"
+                                disabled={isBusy || item.embedding_status !== "Ready"}
+                                onClick={() => {
+                                  void startAIWorkflow(item).catch((requestError) => {
+                                    setError(getErrorMessage(requestError, "KI-Fallzuordnung fehlgeschlagen."));
+                                  });
+                                }}
+                                className={SECONDARY_BUTTON}
+                              >
+                                Zuordnung prüfen
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => void toggleRoutingHistory(item.id)}
+                              className={GHOST_BUTTON}
+                            >
+                              {historyDocumentId === item.id ? "Verlauf schließen" : "KI-Zuordnungsverlauf"}
+                            </button>
+                          </div>
+
+                          <p className="mt-2 text-xs text-muted">{statusDetail}</p>
+
+                          {item.processing_error && (
+                            <p className={`mt-1 text-xs ${group === "partial" ? "text-warning" : "text-danger"}`}>
+                              {item.processing_error}
+                            </p>
+                          )}
+
+                          {historyDocumentId === item.id && (
+                            <section className="mt-3 rounded-control border border-line bg-surface p-4" aria-label="Fallzuordnungsverlauf">
+                              <h3 className="text-sm font-semibold text-ink">Fallzuordnungen und KI-Vorschläge</h3>
+                              {historyLoading ? <p className="mt-2 text-sm">Lade Verlauf…</p> : routingHistory.length === 0 ? (
+                                <p className="mt-2 text-sm text-muted">Noch keine protokollierten Entscheidungen.</p>
+                              ) : (
+                                <ul className="mt-3 space-y-3">
+                                  {routingHistory.map((event) => (
+                                    <li key={event.id} className="rounded-control bg-surface-subtle p-3 text-sm">
+                                      <p className="font-semibold text-ink">{event.event_type === "suggestion" ? "KI-Vorschlag" : event.event_type === "correction" ? "Manuelle Korrektur" : "Bestätigte Zuordnung"} · {event.decision}</p>
+                                      <p className="text-xs text-muted">{event.created_at ? new Date(event.created_at).toLocaleString("de-DE") : "Datum unbekannt"}</p>
+                                      {event.reason && <p className="mt-1">{event.reason}</p>}
+                                      {event.confidence != null && <p className="mt-1 text-ink-soft">KI-Konfidenz: {Math.round(event.confidence * 100)} %</p>}
+                                      {event.assigned_case_id != null && <p className="mt-1">Zugeordneter Fall: #{event.assigned_case_id}</p>}
+                                      {event.event_type === "correction" && <p className="mt-1 text-ink-soft">Vorheriger Fall: {event.details?.previous_case_id ?? "ohne Zuordnung"}</p>}
+                                      {event.details?.candidates && event.details.candidates.length > 0 && (
+                                        <details className="mt-2"><summary className="cursor-pointer text-brand">Verglichene Kandidaten</summary>
+                                          <ul className="mt-1 list-disc pl-5">{event.details.candidates.map((candidate) => <li key={candidate.case_id}>{candidate.title} (#{candidate.case_id}) — {candidate.similarity == null ? "–" : candidate.similarity.toFixed(3)}</li>)}</ul>
+                                        </details>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </section>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
-            </div>
-          )}
-          {!loading && filteredDocuments.length > 0 && (
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 text-sm">
-              <div className="flex items-center gap-3 text-slate-500">
-                <span>{(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredDocuments.length)} von {filteredDocuments.length}</span>
-                <select aria-label="Dokumente pro Seite" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-slate-700">
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <button type="button" disabled={currentPage <= 1} onClick={() => setPage(1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40">«</button>
-                <button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40">Zurück</button>
-                <span className="px-2 text-slate-600">Seite {currentPage} / {totalPages}</span>
-                <button type="button" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40">Weiter</button>
-                <button type="button" disabled={currentPage >= totalPages} onClick={() => setPage(totalPages)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40">»</button>
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!loading && !loadFailed && filteredDocuments.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm">
+          <div className="flex items-center gap-3 text-muted">
+            <span>{(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredDocuments.length)} von {filteredDocuments.length}</span>
+            <select aria-label="Dokumente pro Seite" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="rounded-control border border-line bg-surface px-2 py-2 text-ink-soft">
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" aria-label="Erste Seite" disabled={currentPage <= 1} onClick={() => setPage(1)} className={GHOST_BUTTON}>«</button>
+            <button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className={GHOST_BUTTON}>Zurück</button>
+            <span className="px-2 text-ink-soft">Seite {currentPage} / {totalPages}</span>
+            <button type="button" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} className={GHOST_BUTTON}>Weiter</button>
+            <button type="button" aria-label="Letzte Seite" disabled={currentPage >= totalPages} onClick={() => setPage(totalPages)} className={GHOST_BUTTON}>»</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -109,6 +109,8 @@ export type DocumentItem = {
   processed_at: string | null;
   company?: string | null;
   department?: string | null;
+  /** "evidence" (default) or "draft": a document chosen for Schriftsatz prüfen. */
+  document_role?: string;
   /** Only from GET /cases/:id/documents: uploaded in the ranking's "Neuer Eingang" window. */
   is_new_incoming?: boolean;
 };
