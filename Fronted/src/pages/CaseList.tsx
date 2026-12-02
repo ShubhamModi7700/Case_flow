@@ -202,33 +202,14 @@ export default function CaseList() {
         requestError,
       );
 
-      if (axios.isAxiosError(requestError)) {
-        const statusCode =
-          requestError.response?.status;
-
-        const detail =
-          requestError.response?.data?.detail;
-
-        if (typeof detail === "string") {
-          setError(detail);
-        } else if (statusCode === 401) {
-          setError(
-            "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
-          );
-        } else if (statusCode) {
-          setError(
-            `Fälle konnten nicht geladen werden. Serverstatus: ${statusCode}.`,
-          );
-        } else {
-          setError(
-            "Das Backend konnte nicht erreicht werden.",
-          );
-        }
-      } else {
-        setError(
-          "Fälle konnten nicht geladen werden.",
-        );
-      }
+      // No status codes, routes or backend details for the user; those stay
+      // in the console.
+      setError(
+        axios.isAxiosError(requestError) &&
+          requestError.response?.status === 401
+          ? "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an."
+          : "Die Fälle konnten nicht geladen werden.",
+      );
     } finally {
       setLoading(false);
     }
@@ -647,7 +628,14 @@ export default function CaseList() {
           role="alert"
           className="mb-5 rounded-card border border-danger/30 bg-danger-soft p-4 text-danger"
         >
-          {error}
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => void loadCases()}
+            className="mt-2 text-sm font-semibold underline"
+          >
+            Erneut versuchen
+          </button>
         </div>
       )}
 
@@ -655,7 +643,7 @@ export default function CaseList() {
         <p className="p-6 text-muted">
           Fälle werden geladen...
         </p>
-      ) : sortedCases.length === 0 ? (
+      ) : error ? null : sortedCases.length === 0 ? (
         <div className="rounded-card border border-line bg-surface p-10 text-center">
           <p className="font-medium text-ink-soft">
             Keine Fälle gefunden

@@ -22,6 +22,9 @@ import { nextDateEntry } from "./nextDate";
 interface SachverhaltTabProps {
   caseItem: CaseItem;
   tasks: TaskItem[];
+  // Set when the tasks could not be loaded: "Nächster Termin" then uses only
+  // the case's own dates, and this note (with its retry) says so.
+  tasksNote?: ReactNode;
   canEdit: boolean;
 }
 
@@ -88,13 +91,24 @@ function FactRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function CaseFacts({ caseItem, tasks }: { caseItem: CaseItem; tasks: TaskItem[] }) {
+function CaseFacts({
+  caseItem,
+  tasks,
+  tasksNote,
+}: {
+  caseItem: CaseItem;
+  tasks: TaskItem[];
+  tasksNote: ReactNode;
+}) {
   const parties = [caseItem.company, caseItem.external_contact]
     .map((value) => value?.trim())
     .filter((value): value is string => Boolean(value));
   const amount = caseItem.financial_amount;
   const completed = caseItem.status === "Completed";
-  const openTasks = tasks.filter((task) => task.status !== "Completed");
+  const tasksFailed = tasksNote !== null;
+  const openTasks = tasksFailed
+    ? []
+    : tasks.filter((task) => task.status !== "Completed");
   const nextDate = completed ? null : nextDateEntry(caseItem, openTasks);
 
   const rows: ReactNode[] = [];
@@ -134,11 +148,24 @@ function CaseFacts({ caseItem, tasks }: { caseItem: CaseItem; tasks: TaskItem[] 
       ) : (
         <p className="text-sm text-muted">Keine Fallangaben hinterlegt</p>
       )}
+      {!completed && tasksFailed && (
+        <div className="mt-3">
+          <p className="mb-2 text-sm text-ink-soft">
+            Termine aus Aufgaben nicht geladen
+          </p>
+          {tasksNote}
+        </div>
+      )}
     </Card>
   );
 }
 
-export default function SachverhaltTab({ caseItem, tasks, canEdit }: SachverhaltTabProps) {
+export default function SachverhaltTab({
+  caseItem,
+  tasks,
+  tasksNote = null,
+  canEdit,
+}: SachverhaltTabProps) {
   const state = useLatestCaseIntelligence(caseItem.id);
   const { data, loadState } = state;
 
@@ -188,7 +215,7 @@ export default function SachverhaltTab({ caseItem, tasks, canEdit }: Sachverhalt
               </p>
             </Card>
           )}
-          <CaseFacts caseItem={caseItem} tasks={tasks} />
+          <CaseFacts caseItem={caseItem} tasks={tasks} tasksNote={tasksNote} />
         </div>
       </div>
     </div>

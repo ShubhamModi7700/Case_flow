@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { AxiosResponse } from "axios";
 import {
   Link,
   Navigate,
@@ -17,6 +18,7 @@ import DraftReviewTab from "../components/case-detail/DraftReviewTab";
 import EditCaseModal from "../components/case-detail/EditCaseModal";
 import KITab from "../components/case-detail/KITab";
 import OverviewTab from "../components/case-detail/OverviewTab";
+import PartLoadError from "../components/case-detail/PartLoadError";
 import RisksTab from "../components/case-detail/RisksTab";
 import SachverhaltTab from "../components/case-detail/SachverhaltTab";
 import TabButton from "../components/case-detail/TabButton";
@@ -43,6 +45,29 @@ import {
   type TimelineEvent,
   formatCaseNumber,
 } from "../types";
+
+type PartState = "loading" | "ready" | "error";
+
+const PART_ERROR = {
+  tasks: "Die Aufgaben konnten nicht geladen werden.",
+  documents: "Die Dokumente konnten nicht geladen werden.",
+  timeline: "Der Verlauf konnte nicht geladen werden.",
+};
+
+function applyPart<T>(
+  result: PromiseSettledResult<AxiosResponse<T>>,
+  setData: (data: T) => void,
+  setState: (state: PartState) => void,
+  label: string,
+): void {
+  if (result.status === "fulfilled") {
+    setData(result.value.data);
+    setState("ready");
+  } else {
+    console.error(`${label} konnten nicht geladen werden:`, result.reason);
+    setState("error");
+  }
+}
 
 export default function CaseDetail() {
   const { caseId, tab: tabUrlName } = useParams<{
@@ -118,8 +143,14 @@ export default function CaseDetail() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
 
+  // Only the case itself blocks the page. Tasks, documents and the timeline
+  // each have their own state, so one failed part only affects the views that
+  // need it (each with its own retry).
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [caseError, setCaseError] = useState<"" | "not_found" | "failed">("");
+  const [tasksState, setTasksState] = useState<PartState>("loading");
+  const [documentsState, setDocumentsState] = useState<PartState>("loading");
+  const [timelineState, setTimelineState] = useState<PartState>("loading");
 
   const [editingCase, setEditingCase] = useState(false);
   const [savingCase, setSavingCase] = useState(false);
@@ -131,85 +162,109 @@ export default function CaseDetail() {
 
   async function loadCaseDetail(): Promise<void> {
     if (!caseId || !/^\d+$/.test(caseId)) {
-      setError(
-        "Ungültige Fall-ID. Öffnen Sie den Fall über die Fallübersicht.",
-      );
+      setCaseError("not_found");
       setLoading(false);
       return;
     }
 
-    try {
-      setLoading(true);
-      setError("");
+    setLoading(true);
+    setCaseError("");
 
-      const [
-        caseResponse,
-        taskResponse,
-        documentResponse,
-        timelineResponse,
-      ] = await Promise.all([
-        api.get<CaseItem>(`/cases/${caseId}`),
-        api.get<TaskItem[]>(`/cases/${caseId}/tasks`),
-        api.get<DocumentItem[]>(`/cases/${caseId}/documents`),
-        api.get<TimelineEvent[]>(`/cases/${caseId}/timeline`),
-      ]);
+    const [
+      caseResult,
+      taskResult,
+      documentResult,
+      timelineResult,
+    ] = await Promise.allSettled([
+      api.get<CaseItem>(`/cases/${caseId}`),
+      api.get<TaskItem[]>(`/cases/${caseId}/tasks`),
+      api.get<DocumentItem[]>(`/cases/${caseId}/documents`),
+      api.get<TimelineEvent[]>(`/cases/${caseId}/timeline`),
+    ]);
 
-      setCaseItem(caseResponse.data);
-      setTasks(taskResponse.data);
-      setDocuments(documentResponse.data);
-      setTimeline(timelineResponse.data);
-    } catch (requestError) {
+    if (caseResult.status === "fulfilled") {
+      setCaseItem(caseResult.value.data);
+    } else {
       console.error(
-        "Falldetails konnten nicht geladen werden:",
-        requestError,
+        "Der Fall konnte nicht geladen werden:",
+        caseResult.reason,
       );
-
-      setError(
-        "Die Falldetails konnten nicht geladen werden. Prüfen Sie die Backend-Routen und die ausgewählte Fall-ID.",
+      setCaseItem(null);
+      setCaseError(
+        (caseResult.reason as { response?: { status?: number } } | null)
+          ?.response?.status === 404
+          ? "not_found"
+          : "failed",
       );
-    } finally {
-      setLoading(false);
     }
+
+    applyPart(taskResult, setTasks, setTasksState, "Die Aufgaben");
+    applyPart(documentResult, setDocuments, setDocumentsState, "Die Dokumente");
+    applyPart(timelineResult, setTimeline, setTimelineState, "Der Verlauf");
+
+    setLoading(false);
   }
 
-  async function loadTimeline(): Promise<void> {
+  // Loads one part of the case on its own, without the page's loading state,
+  // so the page stays mounted. `silent`: a failed background refresh keeps the
+  // current data instead of replacing it by the error note.
+  async function loadPart<T>(
+    path: string,
+    setData: (data: T) => void,
+    setState: (state: PartState) => void,
+    label: string,
+    silent: boolean,
+  ): Promise<void> {
     if (!caseId || !/^\d+$/.test(caseId)) {
       return;
     }
 
-    try {
-      const response = await api.get<TimelineEvent[]>(
-        `/cases/${caseId}/timeline`,
-      );
-
-      setTimeline(response.data);
-    } catch (requestError) {
-      console.error(
-        "Der Verlauf konnte nicht aktualisiert werden:",
-        requestError,
-      );
+    if (!silent) {
+      setState("loading");
     }
+
+    try {
+      const response = await api.get<T>(`/cases/${caseId}/${path}`);
+
+      setData(response.data);
+      setState("ready");
+    } catch (requestError) {
+      console.error(`${label} konnten nicht geladen werden:`, requestError);
+
+      if (!silent) {
+        setState("error");
+      }
+    }
+  }
+
+  function loadTasks(): Promise<void> {
+    return loadPart("tasks", setTasks, setTasksState, "Die Aufgaben", false);
+  }
+
+  function loadDocuments(silent = false): Promise<void> {
+    return loadPart(
+      "documents",
+      setDocuments,
+      setDocumentsState,
+      "Die Dokumente",
+      silent,
+    );
+  }
+
+  function loadTimeline(silent = true): Promise<void> {
+    return loadPart(
+      "timeline",
+      setTimeline,
+      setTimelineState,
+      "Der Verlauf",
+      silent,
+    );
   }
 
   // Documents only, without the page's loading state: a draft review changes
   // the chosen document's role, and the page must stay mounted meanwhile.
-  async function reloadDocuments(): Promise<void> {
-    if (!caseId || !/^\d+$/.test(caseId)) {
-      return;
-    }
-
-    try {
-      const response = await api.get<DocumentItem[]>(
-        `/cases/${caseId}/documents`,
-      );
-
-      setDocuments(response.data);
-    } catch (requestError) {
-      console.error(
-        "Die Dokumente konnten nicht aktualisiert werden:",
-        requestError,
-      );
-    }
+  function reloadDocuments(): Promise<void> {
+    return loadDocuments(true);
   }
 
   function handleTaskCreated(task: TaskItem): void {
@@ -327,37 +382,70 @@ export default function CaseDetail() {
     );
   }
 
-  if (error) {
+  // Only a failed case request blocks the page. Technical details go to the
+  // console, never to the user.
+  if (caseError || !caseItem) {
+    const notFound = caseError !== "failed";
+
     return (
       <div className="p-8 xl:px-page-gutter">
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
-          {error}
+        <div
+          role="alert"
+          className="rounded-card border border-danger bg-danger-soft p-4 text-danger"
+        >
+          <p>
+            {notFound
+              ? "Dieser Fall existiert nicht oder wurde gelöscht."
+              : "Der Fall konnte nicht geladen werden."}
+          </p>
+          {!notFound && (
+            <button
+              type="button"
+              onClick={() => void loadCaseDetail()}
+              className="mt-2 text-sm font-semibold underline"
+            >
+              Erneut versuchen
+            </button>
+          )}
         </div>
 
         <Link
           to="/cases"
           className="mt-4 inline-block text-sm font-medium text-slate-600 hover:text-slate-950"
         >
-          ← Zurück zu den Fällen
+          ← Zurück zu Meine Fälle
         </Link>
       </div>
     );
   }
 
-  if (!caseItem) {
-    return (
-      <div className="p-8 xl:px-page-gutter">
-        <p>Fall wurde nicht gefunden.</p>
-
-        <Link
-          to="/cases"
-          className="mt-4 inline-block text-sm font-medium text-slate-600 hover:text-slate-950"
-        >
-          ← Zurück zu den Fällen
-        </Link>
-      </div>
-    );
-  }
+  const partNote = {
+    tasks: (
+      <PartLoadError
+        message={PART_ERROR.tasks}
+        onRetry={() => void loadTasks()}
+        retrying={tasksState === "loading"}
+      />
+    ),
+    documents: (
+      <PartLoadError
+        message={PART_ERROR.documents}
+        onRetry={() => void loadDocuments()}
+        retrying={documentsState === "loading"}
+      />
+    ),
+    timeline: (
+      <PartLoadError
+        message={PART_ERROR.timeline}
+        onRetry={() => void loadTimeline(false)}
+        retrying={timelineState === "loading"}
+      />
+    ),
+  };
+  // A part that failed (or is being retried after a failure) shows its note.
+  const tasksMissing = tasksState !== "ready";
+  const documentsMissing = documentsState !== "ready";
+  const timelineMissing = timelineState !== "ready";
 
   const caseHeading = caseItem.company
     ? `${caseItem.company} · ${caseItem.title}`
@@ -496,6 +584,9 @@ export default function CaseDetail() {
             tasks={tasks}
             documents={documents}
             timeline={timeline}
+            tasksNote={tasksMissing ? partNote.tasks : null}
+            documentsNote={documentsMissing ? partNote.documents : null}
+            timelineNote={timelineMissing ? partNote.timeline : null}
             canEdit={canEdit}
             isManager={isManager}
             onEditCase={() => {
@@ -513,11 +604,14 @@ export default function CaseDetail() {
           <SachverhaltTab
             caseItem={caseItem}
             tasks={tasks}
+            tasksNote={tasksMissing ? partNote.tasks : null}
             canEdit={canEdit}
           />
         )}
 
-        {activeTab === "todo" && (
+        {activeTab === "todo" && tasksMissing && partNote.tasks}
+
+        {activeTab === "todo" && !tasksMissing && (
           <TodoTab
             caseId={caseItem.id}
             documents={documents}
@@ -526,14 +620,22 @@ export default function CaseDetail() {
             onTaskCreated={handleTaskCreated}
             onTaskUpdated={handleTaskUpdated}
             onTaskDeleted={handleTaskDeleted}
-            refreshHistory={loadTimeline}
+            refreshHistory={() => loadTimeline()}
             onOpenAI={() => openTab("review")}
           />
         )}
 
         {activeTab === "risks" && <RisksTab caseId={caseItem.id} canEdit={canEdit} />}
 
-        {activeTab === "documents" && (
+        {documentsMissing &&
+          (activeTab === "documents" ||
+            activeTab === "draft_review" ||
+            activeTab === "review") &&
+          partNote.documents}
+
+        {activeTab === "activity" && timelineMissing && partNote.timeline}
+
+        {activeTab === "documents" && !documentsMissing && (
           <DocumentsTab
             caseId={caseItem.id}
             documents={documents}
@@ -543,7 +645,7 @@ export default function CaseDetail() {
           />
         )}
 
-        {activeTab === "draft_review" && (
+        {activeTab === "draft_review" && !documentsMissing && (
           <DraftReviewTab
             caseItem={caseItem}
             documents={documents}
@@ -552,7 +654,7 @@ export default function CaseDetail() {
           />
         )}
 
-        {activeTab === "activity" && (
+        {activeTab === "activity" && !timelineMissing && (
           <TimelineTab
             caseId={caseItem.id}
             events={timeline}
@@ -570,7 +672,7 @@ export default function CaseDetail() {
           <CaseAssistant caseId={caseItem.id} canEdit={canEdit} onTaskCreated={(task) => { handleTaskCreated(task); void loadTimeline(); }} />
         )}
 
-        {activeTab === "review" && (
+        {activeTab === "review" && !documentsMissing && (
           <KITab
             caseItem={caseItem}
             documents={documents}

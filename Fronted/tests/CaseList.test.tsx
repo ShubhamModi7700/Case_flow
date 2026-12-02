@@ -684,3 +684,59 @@ describe("suggestions waiting for review", () => {
     expect(reviewLine()).toBeNull();
   });
 });
+
+// The list used to show "Serverstatus: 500", "Das Backend konnte nicht
+// erreicht werden." or the raw backend detail, with no way to retry.
+describe("load failure", () => {
+  const DEVELOPER_TEXT = /Backend|Server|Route|Status|\b\d{3}\b|Error|unexpected|\/cases/i;
+
+  function failCases(error: unknown) {
+    const fallback = vi.mocked(api.get).getMockImplementation()!;
+    vi.mocked(api.get).mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === "/cases/") throw error;
+      return fallback(url, ...(rest as []));
+    });
+    return fallback;
+  }
+
+  function axiosError(status?: number, detail?: string) {
+    return Object.assign(new Error(status ? `Request failed with status code ${status}` : "Network Error"), {
+      isAxiosError: true,
+      response: status ? { status, data: detail ? { detail } : {} } : undefined,
+    });
+  }
+
+  it.each([
+    ["a server error with a detail", axiosError(500, "Route /cases/ raised KeyError")],
+    ["a server error without detail", axiosError(502)],
+    ["no response", axiosError()],
+    ["a non-HTTP error", new Error("unexpected")],
+  ])("shows a German note with retry for %s", async (_name, error) => {
+    failCases(error);
+    open();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Die Fälle konnten nicht geladen werden.");
+    expect(within(alert).getByRole("button", { name: "Erneut versuchen" })).toBeTruthy();
+    expect(alert.textContent!.replace("Erneut versuchen", "")).not.toMatch(DEVELOPER_TEXT);
+    expect(screen.queryByText("Keine Fälle gefunden")).toBeNull();
+  });
+
+  it("keeps the session text for 401", async () => {
+    failCases(axiosError(401, "Not authenticated"));
+    open();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.");
+    expect(alert.textContent).not.toContain("Not authenticated");
+  });
+
+  it("loads the cases again with Erneut versuchen", async () => {
+    server.cases = [ranked(1, 1)];
+    const fallback = failCases(axiosError(500));
+    open();
+    const retry = await screen.findByRole("button", { name: "Erneut versuchen" });
+    vi.mocked(api.get).mockImplementation(fallback);
+    await userEvent.click(retry);
+    expect(await rankColumn()).toEqual(["01"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

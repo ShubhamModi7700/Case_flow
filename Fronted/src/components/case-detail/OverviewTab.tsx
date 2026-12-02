@@ -31,6 +31,11 @@ interface OverviewTabProps {
   tasks: TaskItem[];
   documents: DocumentItem[];
   timeline: TimelineEvent[];
+  // Set when that part could not be loaded: the note (with its retry) is shown
+  // instead of counts and lists that would otherwise read as empty.
+  tasksNote?: ReactNode;
+  documentsNote?: ReactNode;
+  timelineNote?: ReactNode;
   // Passed by CaseDetail but unused: "Fall bearbeiten" is in the case header.
   canEdit: boolean;
   isManager: boolean;
@@ -195,6 +200,7 @@ const OVERDUE_TEXT: Record<DateKind, string> = {
   task: "Aufgabe ist überfällig.",
   follow_up: "Wiedervorlage ist fällig.",
 };
+const NOT_LOADED = "Nicht geladen";
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -253,7 +259,11 @@ export default function OverviewTab({
   tasks,
   documents,
   timeline,
+  tasksNote = null,
+  documentsNote = null,
+  timelineNote = null,
 }: OverviewTabProps) {
+  const tasksFailed = tasksNote !== null;
   const [expandedDetail, setExpandedDetail] =
     useState<ExpandedDetail>(null);
   // Server date (Europe/Berlin). Null until known or if the request fails;
@@ -271,9 +281,10 @@ export default function OverviewTab({
 
   const deadlineOverdue =
     !completed && isPast(caseItem.primary_deadline);
-  const openTasks = tasks.filter(
-    (task) => task.status !== "Completed",
-  );
+  // Without loaded tasks only the case's own dates are known.
+  const openTasks = tasksFailed
+    ? []
+    : tasks.filter((task) => task.status !== "Completed");
   const overdueTasks = today
     ? openTasks.filter((task) => isPast(task.due_date))
     : [];
@@ -387,8 +398,13 @@ export default function OverviewTab({
                     </p>
                   )}
               </>
-            ) : (
+            ) : tasksFailed ? null : (
               <p className="text-[15px] font-semibold">Keine klare Frist</p>
+            )}
+            {!completed && tasksFailed && (
+              <p className="mt-1 text-ink-soft">
+                Termine aus Aufgaben nicht geladen
+              </p>
             )}
           </GlanceCell>
           <GlanceCell label="Risiko">
@@ -643,7 +659,9 @@ export default function OverviewTab({
           <h3 className="text-xl font-semibold text-ink">
             Nächste Schritte
           </h3>
-          {nextSteps.length === 0 ? (
+          {tasksFailed ? (
+            <div className="mt-3">{tasksNote}</div>
+          ) : nextSteps.length === 0 ? (
             <div className="mt-3 text-sm">
               <p className="text-ink-soft">Keine offenen Aufgaben</p>
               <Link to={todoUrl} className={`mt-2 ${linkButtonClass}`}>
@@ -704,21 +722,27 @@ export default function OverviewTab({
           },
           {
             title: "Was ist zu tun?",
-            detail: plural(
-              openTasks.length,
-              "offene Aufgabe",
-              "offene Aufgaben",
-            ),
+            detail: tasksFailed
+              ? NOT_LOADED
+              : plural(
+                  openTasks.length,
+                  "offene Aufgabe",
+                  "offene Aufgaben",
+                ),
             to: todoUrl,
           },
           {
             title: "Dokumente",
-            detail: plural(documents.length, "Aktenstück", "Aktenstücke"),
+            detail: documentsNote
+              ? NOT_LOADED
+              : plural(documents.length, "Aktenstück", "Aktenstücke"),
             to: caseTabUrl(caseItem.id, "documents"),
           },
           {
             title: "Verlauf",
-            detail: plural(timeline.length, "Eintrag", "Einträge"),
+            detail: timelineNote
+              ? NOT_LOADED
+              : plural(timeline.length, "Eintrag", "Einträge"),
             to: caseTabUrl(caseItem.id, "activity"),
           },
         ].map((tile) => (
@@ -737,6 +761,11 @@ export default function OverviewTab({
           </Link>
         ))}
       </nav>
+
+      {/* The task note sits in "Nächste Schritte"; a retry button cannot sit
+          inside a tile link, so the other notes follow the tiles. */}
+      {documentsNote}
+      {timelineNote}
 
       <section className="rounded-card border border-line bg-surface p-5">
         <Kicker>Kurzkontext</Kicker>
