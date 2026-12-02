@@ -733,7 +733,7 @@ Changed: `tests/caseTabs.test.tsx` (+1), `tests/CaseDetailTabs.test.tsx` (+4: UR
 
 ## Entwurf erstellen tab
 
-p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the form, then reviewed against the file*). It is built as a new task `draft_generation` in four sessions. **Session 1 (backend core) is done in code on 2 December**; sessions 2–4 are open (status below).
+p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the form, then reviewed against the file*). It is built as a new task `draft_generation` in four sessions. **Sessions 1 (backend core) and 2 (backend endpoints) are done in code on 2 December**; sessions 3–4 are open (status below).
 
 **Why not `brief_evidence` / `brief_outline` / `brief_draft`.** Checked in code:
 - `validate_answer_sources` drops every paragraph without a valid S-id. Legal argument, transitions and requests usually cite nothing, so they vanish and the draft has holes that nobody sees.
@@ -829,14 +829,107 @@ p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the
 - Old code (scratch copy of HEAD, without .env): both files error on import. With the new modules but the old `storage.py`, the three `upload_object` tests fail. As with p. 9, the brief guard errors there only because its file imports the new module; by design it would pass on the old code.
 - Backend 673 → 741 passing; frontend unchanged (545).
 
+### Backend endpoints (session 2)
+
+**`POST /cases/:id/draft-generations`** (`routes/draft_generation.py`). Steps, in this order:
+1. `require_case_edit`, then the case (404).
+2. The audit row (`task_type="draft_generation"`, prompt version `draft-generation-v1`, the settings as the question). If it cannot be written: 500 with the fixed audit text, as on p. 9.
+3. The evidence search and the S sources (`record_ai_query_sources`).
+4. The AI call and the validation.
+5. The DOCX, then `upload_object` to `documents/generated/<uuid>_<file name>`.
+6. **One commit** with three rows:
+   - the `Document`, which is a draft from creation:
+     - `document_role="draft"`, the DOCX content type and size;
+     - `uploaded_by` the user's name;
+     - description "KI-Entwurf · nicht bestätigt · <Dokumenttyp> an <Adressat>";
+   - the `draft_generations` row;
+   - the audit row marked Completed, with `used_in_output` on the cited sources only. `mark_ai_query_completed` has a new `commit=False` that only flushes; every other caller still commits as before.
+7. Only then is the document queued: `enqueue`, then its own commit.
+
+**Errors:**
+- Any failure in steps 3–6 (search, AI, no title or no paragraph, upload, database) does four things:
+  - rolls back;
+  - deletes the uploaded object, if the upload had finished (best effort; a failed delete is only logged);
+  - marks the audit row Failed;
+  - returns 502 with the fixed text "Der Entwurf konnte nicht erstellt werden. Bitte später erneut versuchen.".
+- The exception text never reaches the client, and nothing is stored.
+- **A failure in step 7 is not an error for the user.** The draft is already stored and needs its file, so nothing is deleted. The document stays "Uploaded" and can be restarted with "Verarbeitung erneut starten"; the failure is logged.
+
+**`GET /cases/:id/draft-generations/latest`**:
+- view rights;
+- the newest row (`created_at`, then `id`) or `null`;
+- no AI call and no write;
+- the processing and embedding status read live from the document (null once it is deleted);
+- sources marked as in 3.9.
+
+**Freshness**, computed on read:
+- `document_deleted`: the document link is null, the document is missing, or it belongs to another case;
+- `case_documents_changed`: the fingerprint of the case's evidence documents differs. A new draft (e.g. the next generation) does not change it.
+
+**Evidence search** (`services/draft_generation.retrieve_generation_evidence`):
+- Query texts, each cut to 2,000 characters:
+  - the strategy;
+  - strategy + Dokumenttyp + Adressat;
+  - the additional instruction, if set;
+  - the three fixed angles of the "evidence" search (now one constant, `case_qa.EVIDENCE_SEARCH_TEXTS`).
+- Each takes the top 10 at threshold 0.30.
+- The hits are merged by `retrieval.merge_evidence_hits`, at most 40. This is the merge taken out of `retrieve_draft_evidence` unchanged:
+  - highest similarity per chunk, the first hit on a tie;
+  - taken in turns per document.
+
+  Schriftsatz prüfen now uses the same function; its tests are unchanged and green.
+- Draft documents of the case are excluded by id, as a second guard next to `retrieve_chunks`.
+
+**Table** `draft_generations` (`models.DraftGeneration`, `sql/draft_generations.sql`, not run). Columns:
+- `id`;
+- `case_id` (CASCADE);
+- `document_id`, `ai_query_id`, `created_by` (each SET NULL);
+- `document_filename`, `created_at`, `prompt_version`;
+- `settings_json`;
+- `result_json` (title, sections, open points, `needs_source_count`, `removed_source_ids_count`);
+- `sources_json`;
+- `case_documents_fingerprint`.
+
+Indexes on `(case_id, created_at desc)` and `document_id`.
+
+**Tests** (no OpenAI, embedding, vector search or storage call; SQLite):
+- `tests/test_draft_generation_api.py` (39):
+  - **rights**: 403 for Viewer, Shareholder and User without access, with nothing run or stored; an editor User may start; 404; five 422 cases;
+  - **the stored result**:
+    - document fields and the role `draft`, the generation row, the audit with S sources and `used_in_output`;
+    - the uploaded DOCX, opened with python-docx: the label in the header and footer, citations, the missing-source mark, "Offene Punkte";
+    - the prompt input;
+  - **order**: `enqueue` sees the committed document, generation and Completed audit row, and a Pending job exists afterwards; a failing `enqueue` keeps the draft;
+  - **failures**:
+    - six failure kinds, each with the fixed 502 and nothing stored;
+    - a database failure after the upload: the object is deleted, and the audit row has no output (proof of the single commit);
+    - a failing delete;
+  - **validation in the response**: `needs_source`, invalid ids removed, no paragraph dropped, counts;
+  - **GET latest**: null, newest, three view roles, live status, same as the POST response;
+  - **freshness**: both reasons, and another draft does not make it "Veraltet";
+  - **3.9 marking**;
+  - **guards**:
+    - the search: query texts, limits, merge, at most 40;
+    - `merge_evidence_hits` on its own;
+    - an earlier draft never among the sources, the audit or the prompt;
+    - the Sachverhalt fingerprint unchanged after a generation.
+- `tests/test_schema_consistency.py` (+3): `draft_generations` columns, NOT NULL, FK targets and ON DELETE against the model; the empty-list default of `sources_json`. The column check is now one function shared with `draft_reviews`.
+- **Old code** (scratch copy of HEAD, without .env):
+  - the API file errors on import;
+  - the three new schema tests fail; the six existing ones pass.
+- **Single-rule check**: in the same scratch copy, the new code was broken one rule at a time, and each break fails at least one test:
+  - no delete after the upload;
+  - no draft exclusion;
+  - exception text in the 502;
+  - `enqueue` before the commit;
+  - a separate completion commit;
+  - the role not set to draft.
+- Backend 741 → 783 passing; frontend unchanged (545).
+
 ### Sessions
 
 1. **Backend core: done (2 December).** Storage upload, DOCX, prompt, schemas, validation, and the two test files above.
-2. **Backend endpoints: open.**
-   - `POST /cases/:id/draft-generations` (`require_case_edit`, audit row, evidence search, AI call, validation, DOCX upload, then in one commit the `Document` with role `draft`, the `draft_generations` row and the completed audit row; `enqueue` after the commit; best-effort delete of the upload on failure; fixed 502 text).
-   - `GET …/draft-generations/latest` (view rights, freshness on read, 3.9 marking).
-   - The evidence search with a merge helper shared with `retrieve_draft_evidence` (no change in behaviour); `models.DraftGeneration`, `sql/draft_generations.sql`.
-   - Tests: `test_draft_generation_api.py` and the schema tests.
+2. **Backend endpoints: done (2 December).** POST and GET latest, the evidence search with the shared merge, `models.DraftGeneration` and `sql/draft_generations.sql`, freshness, and the tests above.
 3. **Frontend tab p. 10: open.** `DraftCreateTab.tsx`, `services/draftCreate.ts`, strategy prefill hook shared with `DraftReviewTab.tsx`, tab registration, polling of the document status; tests.
 4. **Loop: open.** "Zur Schriftsatzprüfung" with `?entwurf=<id>` (preselect and strategy prefill on p. 9); "Zu Entwurf erstellen" on p. 9 with `?aus_pruefung=<id>` (editors only); README p. 10 built; the two open Schriftsatz prüfen decisions on drafts from Entwurf erstellen (role `draft` automatically: yes, set at creation) and on "Zu Entwurf erstellen" closed.
 
@@ -1352,10 +1445,11 @@ Nine checks for Schriftsatz prüfen (section "Schriftsatz prüfen tab"):
 - [ ] Time and cost per review at 5, 15 and 30 pages, within the 120 s analysis timeout and the hosting function limit; the run time of the up to 31 vector searches.
 - [ ] Edit rights with real roles (Manager, User with and without `can_edit`, Shareholder). The audit row shows the draft (D) and the case sources (S).
 
-Eight checks for Entwurf erstellen (section "Entwurf erstellen tab"; they apply once sessions 2–4 are built):
+Nine checks for Entwurf erstellen (section "Entwurf erstellen tab"; the backend checks apply now, the tab checks once sessions 3–4 are built):
 
-- [ ] Apply `sql/draft_generations.sql` before deploying.
-- [ ] The server-side upload to the bucket works (`upload_object` with the service key).
+- [ ] Apply `sql/draft_generations.sql` before deploying (after `document_role.sql`; order in `docs/staging_setup.md`, section 3.2).
+- [ ] The server-side upload to the bucket works (`upload_object` with the service key, under `documents/generated/`), and the generated document is then picked up by the worker.
+- [ ] Failure paths on staging: after a forced failure the uploaded object is gone from the bucket and the audit row is Failed. If queueing fails after the commit, the draft stays "Uploaded" on Dokumente and "Verarbeitung erneut starten" processes it.
 - [ ] Generate drafts for five real cases: time and cost within the 300 s frontend timeout and the hosting limit. A lawyer rates each draft: are the facts sourced, are there no acknowledgements, is the tone right, is the share of "[Fundstelle fehlt – prüfen]" acceptable?
 - [ ] The DOCX opens in Word; citations are readable; the label in the header is visible.
 - [ ] A generated draft becomes Ready on staging (how long does the worker take?), then Schriftsatz prüfen on it: "Abs. n" matches the Word paragraphs.

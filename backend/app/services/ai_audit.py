@@ -165,12 +165,15 @@ def mark_ai_query_completed(
     query_id: int,
     result: schemas.CaseAssistantModelAnswer | BaseModel,
     used_source_ids: set[str] | None = None,
+    commit: bool = True,
 ) -> None:
     """Mark the query Completed and flag the sources used in the output.
 
     ``used_source_ids`` is given by results that are not a
     CaseAssistantModelAnswer (draft review); otherwise the ids are read from
-    the assistant answer as before.
+    the assistant answer as before. With ``commit=False`` the change is only
+    flushed, so the caller commits it together with its own rows (draft
+    generation).
     """
     query = db.get(models.AIQueryLog, query_id)
     if query is None:
@@ -185,7 +188,10 @@ def mark_ai_query_completed(
     query.completed_at = _utc_now()
     query.error_message = None
     db.add(query)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 def mark_ai_query_failed(

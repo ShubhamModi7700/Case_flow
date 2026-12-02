@@ -208,28 +208,61 @@ def _sql_table_columns(sql: str, table: str) -> dict[str, str]:
     return columns
 
 
+def _assert_table_matches_model(case: unittest.TestCase, sql_file: Path, model) -> dict[str, str]:
+    """Columns, NOT NULL, FK targets and ON DELETE of the SQL file equal the model."""
+    table = model.__table__
+    sql_columns = _sql_table_columns(sql_file.read_text(encoding="utf-8"), table.name)
+    case.assertEqual(set(sql_columns), {column.name for column in table.columns})
+
+    for column in table.columns:
+        definition = sql_columns[column.name]
+        with case.subTest(column=column.name):
+            required = "NOT NULL" in definition or "PRIMARY KEY" in definition
+            case.assertEqual(required, not column.nullable)
+            [fk] = list(column.foreign_keys) or [None]
+            reference = re.search(r"REFERENCES\s+PUBLIC\.(\w+)\((\w+)\)(?:\s+ON\s+DELETE\s+(SET NULL|CASCADE))?", definition)
+            if fk is None:
+                case.assertIsNone(reference)
+            else:
+                case.assertIsNotNone(reference)
+                case.assertEqual(reference.group(1).lower(), fk.column.table.name)
+                case.assertEqual(reference.group(2).lower(), fk.column.name)
+                case.assertEqual(reference.group(3), (fk.ondelete or "").upper() or None)
+    return sql_columns
+
+
 class DraftReviewsTableTests(unittest.TestCase):
     """sql/draft_reviews.sql matches models.DraftReview."""
 
     def test_columns_nullability_and_foreign_keys_match(self):
-        sql_columns = _sql_table_columns(DRAFT_REVIEWS_SQL_FILE.read_text(encoding="utf-8"), "draft_reviews")
-        table = models.DraftReview.__table__
-        self.assertEqual(set(sql_columns), {column.name for column in table.columns})
+        _assert_table_matches_model(self, DRAFT_REVIEWS_SQL_FILE, models.DraftReview)
 
-        for column in table.columns:
-            definition = sql_columns[column.name]
-            with self.subTest(column=column.name):
-                required = "NOT NULL" in definition or "PRIMARY KEY" in definition
-                self.assertEqual(required, not column.nullable)
-                [fk] = list(column.foreign_keys) or [None]
-                reference = re.search(r"REFERENCES\s+PUBLIC\.(\w+)\((\w+)\)(?:\s+ON\s+DELETE\s+(SET NULL|CASCADE))?", definition)
-                if fk is None:
-                    self.assertIsNone(reference)
-                else:
-                    self.assertIsNotNone(reference)
-                    self.assertEqual(reference.group(1).lower(), fk.column.table.name)
-                    self.assertEqual(reference.group(2).lower(), fk.column.name)
-                    self.assertEqual(reference.group(3), (fk.ondelete or "").upper() or None)
+
+DRAFT_GENERATIONS_SQL_FILE = BACKEND_DIR / "sql" / "draft_generations.sql"
+
+
+class DraftGenerationsTableTests(unittest.TestCase):
+    """sql/draft_generations.sql matches models.DraftGeneration."""
+
+    def test_columns_nullability_and_foreign_keys_match(self):
+        _assert_table_matches_model(self, DRAFT_GENERATIONS_SQL_FILE, models.DraftGeneration)
+
+    def test_on_delete_rules(self):
+        # The case owns its generations; a deleted document or user only unlinks them.
+        rules = {
+            column.name: next(iter(column.foreign_keys)).ondelete
+            for column in models.DraftGeneration.__table__.columns
+            if column.foreign_keys
+        }
+        self.assertEqual(rules, {"case_id": "CASCADE", "document_id": "SET NULL",
+                                 "ai_query_id": "SET NULL", "created_by": "SET NULL"})
+
+    def test_sources_default_to_an_empty_list(self):
+        columns = _assert_table_matches_model(self, DRAFT_GENERATIONS_SQL_FILE, models.DraftGeneration)
+        self.assertIn("DEFAULT '[]'::JSONB", columns["sources_json"])
+        default = models.DraftGeneration.__table__.c.sources_json.default
+        self.assertTrue(default.is_callable)
+        self.assertEqual(default.arg(None), [])
 
 
 if __name__ == "__main__":

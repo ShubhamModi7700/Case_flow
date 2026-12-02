@@ -159,10 +159,11 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
    | 9 | `optional_case_fields.sql` | Makes `cases.company` nullable |
    | 10 | `document_role.sql` | Column `documents.document_role` (`evidence` by default, or `draft`) and the check `documents_document_role_check` |
    | 11 | `draft_reviews.sql` | Table `draft_reviews` (stored Schriftsatz-prüfen reviews) and its indexes |
+   | 12 | `draft_generations.sql` | Table `draft_generations` (generated drafts of Entwurf erstellen) and its indexes |
 
    All files use `if not exists` or drop-then-add, so running one twice does no harm. Order matters in two places: `ai_rag.sql` before `ai_rag_improvements.sql`, and `case_routing_events.sql` before `routing_correction_fix.sql`.
 
-   **Apply `document_role.sql` before the backend is deployed.** From commit 4062e76 on, every evidence query (case search, Sachverhalt and Risiken, summaries, document analysis) reads `documents.document_role`; without the column these fail on a database that existed before. Apply `draft_reviews.sql` in the same step: the Schriftsatz-prüfen endpoints read and write that table. On a new staging database, step 3 already creates both from the models; the files then add only what the models do not declare (for example the role check constraint, which the model lacks). Run them anyway, so that staging matches production. No document in the repo records the order used for production. This order is worked out from the file contents; confirm it with whoever set up production (open question).
+   **Apply `document_role.sql` before the backend is deployed.** From commit 4062e76 on, every evidence query (case search, Sachverhalt and Risiken, summaries, document analysis) reads `documents.document_role`; without the column these fail on a database that existed before. Apply `draft_reviews.sql` and `draft_generations.sql` in the same step: the Schriftsatz-prüfen and Entwurf-erstellen endpoints read and write these tables. On a new staging database, step 3 already creates them from the models; the files then add only what the models do not declare (for example the role check constraint, which the model lacks). Run them anyway, so that staging matches production. No document in the repo records the order used for production. This order is worked out from the file contents; confirm it with whoever set up production (open question).
 
    Because step 3 already created `document_chunks` from the model, `ai_rag.sql` does not re-create it. The model has the same unique constraint (`document_chunks_document_id_chunk_index_key`), so the check below must still find it.
 
@@ -170,7 +171,7 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
    - Repo level: `python -m pytest tests/test_schema_consistency.py -q` (from `backend/`, with `requirements-dev.txt`). These tests do **not** connect to a database. They check that every `processing_status` the code writes is allowed by the check in `ai_rag_improvements.sql`, and that the chunk model has the unique constraint. They prove that the repo is consistent, not that staging is.
    - Staging database: run these read-only queries in the SQL editor and compare with the expected result.
      ```sql
-     -- 1. Every table from app/models.py exists (expect 19 rows).
+     -- 1. Every table from app/models.py exists (expect 20 rows).
      select table_name from information_schema.tables
      where table_schema = 'public' and table_name in (
        'users','cases','case_access','tasks','documents',
@@ -178,7 +179,7 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
        'document_case_routing_events','document_processing_jobs','history',
        'document_chunks','ai_queries','ai_query_sources','case_embeddings',
        'ai_document_suggestions','case_intelligence_snapshots',
-       'case_ai_summaries','assistant_chat_messages','draft_reviews')
+       'case_ai_summaries','assistant_chat_messages','draft_reviews','draft_generations')
      order by 1;
 
      -- 2. Status check allows exactly the values the code writes

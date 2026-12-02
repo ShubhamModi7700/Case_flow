@@ -1,10 +1,13 @@
-"""Draft generation (Entwurf erstellen): validation of the model answer.
+"""Draft generation (Entwurf erstellen): evidence, AI call, validation, freshness.
 
 Unlike ``case_qa.validate_answer_sources``, no paragraph is ever dropped for
 a missing source: a ``fact`` without a valid source is kept and marked
 ``needs_source`` (shown in the DOCX as "[Fundstelle fehlt – prüfen]").
 Legal argument, requests and formal parts may stand without a source.
 Title and headings carry no [Sn] markers.
+
+No draft is ever a source: ``retrieve_chunks`` leaves out every document
+with the role "draft", and the search drops draft documents by id as well.
 """
 
 from __future__ import annotations
@@ -13,8 +16,29 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from app import schemas
-from app.services.case_qa import _remove_invalid_inline_citations, _valid_source_ids
+from sqlalchemy.orm import Session
+
+from app import models, schemas
+from app.prompts.draft_generation import (
+    DRAFT_GENERATION_SYSTEM_PROMPT,
+    build_draft_generation_user_content,
+)
+from app.services.ai_provider import get_ai_provider
+from app.services.case_qa import (
+    EVIDENCE_SEARCH_TEXTS,
+    _remove_invalid_inline_citations,
+    _valid_source_ids,
+    build_evidence_context,
+)
+from app.services.document_roles import draft_document_ids
+from app.services.draft_review import case_documents_fingerprint, evidence_documents
+from app.services.embeddings import create_query_embedding
+from app.services.retrieval import merge_evidence_hits, retrieve_chunks
+
+HITS_PER_QUERY = 10
+EVIDENCE_THRESHOLD = 0.30
+MAX_EVIDENCE_CHUNKS = 40
+MAX_QUERY_TEXT_CHARS = 2000
 
 _INLINE_ID = re.compile(r"\[(S\d+)\]")
 # "[S1, S2]" or "[S1; S2]": several ids in one bracket.
@@ -33,6 +57,8 @@ class DraftGenerationOutcome:
     open_issues: list[str]
     needs_source_count: int
     removed_source_ids_count: int
+    # The model answer before validation, kept in the audit row (as for p. 9).
+    raw: schemas.DraftGenerationModelAnswer | None = None
 
     def used_source_ids(self) -> set[str]:
         return {
@@ -125,4 +151,113 @@ def validate_draft_generation(
         open_issues=open_issues,
         needs_source_count=sum(p.needs_source for s in sections for p in s.paragraphs),
         removed_source_ids_count=removed_total,
+        raw=answer,
+    )
+
+
+# --- Case evidence -------------------------------------------------------
+
+
+def generation_query_texts(request: schemas.DraftGenerationRequest) -> list[str]:
+    """The strategy; strategy + Dokumenttyp + Adressat; the additional
+    instruction (if set); the three fixed evidence angles."""
+    texts = [
+        request.strategy,
+        f"{request.strategy}\n{request.document_type}\n{request.recipient}",
+    ]
+    if request.additional_instructions:
+        texts.append(request.additional_instructions)
+    texts.extend(EVIDENCE_SEARCH_TEXTS)
+    return [text[:MAX_QUERY_TEXT_CHARS] for text in texts]
+
+
+def retrieve_generation_evidence(
+    *,
+    db: Session,
+    user: models.User,
+    case_id: int,
+    request: schemas.DraftGenerationRequest,
+) -> list[dict[str, Any]]:
+    """Case chunks for the draft: top HITS_PER_QUERY per query text, merged
+    by ``merge_evidence_hits`` (at most MAX_EVIDENCE_CHUNKS), drafts left out."""
+    hit_lists = [
+        retrieve_chunks(
+            db=db, user=user, query_embedding=create_query_embedding(text), case_id=case_id,
+            threshold=EVIDENCE_THRESHOLD, limit=HITS_PER_QUERY,
+        )
+        for text in generation_query_texts(request)
+    ]
+    # retrieve_chunks never returns a draft; the exclusion by id is a second guard.
+    return merge_evidence_hits(
+        hit_lists, limit=MAX_EVIDENCE_CHUNKS, exclude_document_ids=draft_document_ids(db, case_id),
+    )
+
+
+# --- AI call -------------------------------------------------------------
+
+
+def generate_draft(
+    *,
+    request: schemas.DraftGenerationRequest,
+    case_facts: str,
+    sources: list[dict[str, Any]],
+) -> DraftGenerationOutcome:
+    response = get_ai_provider().structured_parse(
+        input=[
+            {"role": "system", "content": DRAFT_GENERATION_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": build_draft_generation_user_content(
+                    document_type=request.document_type,
+                    recipient=request.recipient,
+                    strategy=request.strategy,
+                    tone=request.tone,
+                    additional_instructions=request.additional_instructions,
+                    case_facts=case_facts,
+                    evidence_context=build_evidence_context(sources),
+                ),
+            },
+        ],
+        text_format=schemas.DraftGenerationModelAnswer,
+    )
+    if response.output_parsed is None:
+        raise RuntimeError("Die strukturierte KI-Antwort konnte nicht gelesen werden.")
+    return validate_draft_generation(response.output_parsed, sources)
+
+
+# --- Stored result and freshness ----------------------------------------
+
+
+def generation_freshness(db: Session, generation: models.DraftGeneration) -> schemas.DraftGenerationFreshness:
+    reasons: list[str] = []
+    document = db.get(models.Document, generation.document_id) if generation.document_id is not None else None
+    if document is None or document.case_id != generation.case_id:
+        reasons.append("document_deleted")
+    if case_documents_fingerprint(evidence_documents(db, generation.case_id)) != generation.case_documents_fingerprint:
+        reasons.append("case_documents_changed")
+    return schemas.DraftGenerationFreshness(status="outdated" if reasons else "current", reasons=reasons)
+
+
+def generation_response(db: Session, generation: models.DraftGeneration) -> schemas.DraftGenerationResponse:
+    result = generation.result_json or {}
+    document = db.get(models.Document, generation.document_id) if generation.document_id is not None else None
+    if document is not None and document.case_id != generation.case_id:
+        document = None
+    return schemas.DraftGenerationResponse(
+        id=generation.id,
+        case_id=generation.case_id,
+        document_id=generation.document_id,
+        document_filename=generation.document_filename,
+        document_processing_status=document.processing_status if document is not None else None,
+        embedding_status=document.embedding_status if document is not None else None,
+        created_at=generation.created_at,
+        created_by=generation.created_by,
+        prompt_version=generation.prompt_version,
+        settings=schemas.DraftGenerationSettings.model_validate(generation.settings_json or {}),
+        title=result.get("title") or "",
+        sections=[schemas.DraftGenerationSection.model_validate(item) for item in result.get("sections", [])],
+        open_issues=list(result.get("open_issues") or []),
+        needs_source_count=int(result.get("needs_source_count") or 0),
+        sources=[schemas.AssistantSource.model_validate(item) for item in (generation.sources_json or [])],
+        freshness=generation_freshness(db, generation),
     )

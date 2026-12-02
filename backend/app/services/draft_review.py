@@ -27,7 +27,7 @@ from app.services.case_qa import build_evidence_context
 from app.services.document_roles import evidence_only
 from app.services.draft_text import DraftPassageText
 from app.services.embeddings import create_query_embedding
-from app.services.retrieval import retrieve_chunks
+from app.services.retrieval import merge_evidence_hits, retrieve_chunks
 
 MAX_QUERY_CHUNKS = 30
 HITS_PER_QUERY = 6
@@ -71,7 +71,8 @@ def retrieve_draft_evidence(
 
     Queries: the stored embeddings of at most MAX_QUERY_CHUNKS draft chunks,
     spread over the draft, plus one new embedding of the strategy. Hits are
-    merged by highest similarity and taken in turns per document.
+    merged by ``retrieval.merge_evidence_hits`` (highest similarity, taken in
+    turns per document).
     """
     vectors = [
         vector
@@ -81,36 +82,17 @@ def retrieve_draft_evidence(
     queries = spread_evenly(vectors, MAX_QUERY_CHUNKS)
     queries.append(create_query_embedding(strategy[:2000]))
 
-    candidates: dict[int, dict[str, Any]] = {}
-    for vector in queries:
-        for hit in retrieve_chunks(
+    hit_lists = [
+        retrieve_chunks(
             db=db, user=user, query_embedding=vector, case_id=case_id,
             threshold=EVIDENCE_THRESHOLD, limit=HITS_PER_QUERY,
-        ):
-            # retrieve_chunks never returns a draft; the check by id is a second guard.
-            if int(hit["document_id"]) == draft_document_id:
-                continue
-            key = int(hit["chunk_id"])
-            previous = candidates.get(key)
-            if previous is None or float(hit["similarity"]) > float(previous["similarity"]):
-                candidates[key] = hit
-
-    by_document: dict[int, list[dict[str, Any]]] = {}
-    for hit in candidates.values():
-        by_document.setdefault(int(hit["document_id"]), []).append(hit)
-    for rows in by_document.values():
-        rows.sort(key=lambda row: (-float(row["similarity"]), int(row["chunk_id"])))
-    order = sorted(by_document, key=lambda doc: (-float(by_document[doc][0]["similarity"]), doc))
-
-    selected: list[dict[str, Any]] = []
-    while order and len(selected) < MAX_EVIDENCE_CHUNKS:
-        for document_id in list(order):
-            if len(selected) >= MAX_EVIDENCE_CHUNKS:
-                break
-            selected.append(by_document[document_id].pop(0))
-            if not by_document[document_id]:
-                order.remove(document_id)
-    return selected
+        )
+        for vector in queries
+    ]
+    # retrieve_chunks never returns a draft; the exclusion by id is a second guard.
+    return merge_evidence_hits(
+        hit_lists, limit=MAX_EVIDENCE_CHUNKS, exclude_document_ids={draft_document_id},
+    )
 
 
 def draft_sources(document: models.Document, draft_chunks: list[Any]) -> list[dict[str, Any]]:

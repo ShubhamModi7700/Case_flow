@@ -15,6 +15,14 @@ from app.prompts.case_assistant import CASE_ASSISTANT_PROMPT_VERSION, BASE_SYSTE
 
 TaskType = Literal["question", "chronology", "evidence", "entities", "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence", "report"]
 
+# The three fixed angles of the "evidence" search; also used by Entwurf
+# erstellen (services/draft_generation.py).
+EVIDENCE_SEARCH_TEXTS = (
+    "Vertrag Angebot Rechnung Zahlung Ablöse Betrag Kosten Vereinbarung",
+    "E-Mail Korrespondenz Bestätigung Forderung Termin Kündigung Abholung",
+    "Nachweis Dokument Beleg Schreiben Widerspruch Sachverhalt",
+)
+
 def retrieval_question(question: str, task_type: TaskType) -> str:
     if task_type == "chronology":
         return (
@@ -52,13 +60,8 @@ def retrieve_case_evidence(
 ) -> list[dict[str, Any]]:
 
     if task_type == "evidence":
-        search_texts = (
-            "Vertrag Angebot Rechnung Zahlung Ablöse Betrag Kosten Vereinbarung",
-            "E-Mail Korrespondenz Bestätigung Forderung Termin Kündigung Abholung",
-            "Nachweis Dokument Beleg Schreiben Widerspruch Sachverhalt",
-        )
         candidates: dict[int, dict[str, Any]] = {}
-        for search_text in search_texts:
+        for search_text in EVIDENCE_SEARCH_TEXTS:
             embedding = create_query_embedding(search_text)
             for chunk in retrieve_chunks(
                 db=db, user=user, query_embedding=embedding,

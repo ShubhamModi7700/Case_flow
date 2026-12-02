@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Iterable
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -150,6 +150,48 @@ def retrieve_chunks(
     )
 
     return [dict(row._mapping) for row in result]
+
+
+def merge_evidence_hits(
+    hit_lists: Iterable[Iterable[dict[str, Any]]],
+    *,
+    limit: int,
+    exclude_document_ids: Iterable[int] = (),
+) -> list[dict[str, Any]]:
+    """Merge the hits of several ``retrieve_chunks`` searches.
+
+    Shared by Schriftsatz prüfen and Entwurf erstellen. Hits of excluded
+    documents are dropped. Each chunk keeps its highest similarity (the first
+    hit on a tie). Hits are then taken in turns per document, documents
+    ordered by their best similarity, at most ``limit``.
+    """
+    excluded = {int(document_id) for document_id in exclude_document_ids}
+    candidates: dict[int, dict[str, Any]] = {}
+    for hits in hit_lists:
+        for hit in hits:
+            if int(hit["document_id"]) in excluded:
+                continue
+            key = int(hit["chunk_id"])
+            previous = candidates.get(key)
+            if previous is None or float(hit["similarity"]) > float(previous["similarity"]):
+                candidates[key] = hit
+
+    by_document: dict[int, list[dict[str, Any]]] = {}
+    for hit in candidates.values():
+        by_document.setdefault(int(hit["document_id"]), []).append(hit)
+    for rows in by_document.values():
+        rows.sort(key=lambda row: (-float(row["similarity"]), int(row["chunk_id"])))
+    order = sorted(by_document, key=lambda doc: (-float(by_document[doc][0]["similarity"]), doc))
+
+    selected: list[dict[str, Any]] = []
+    while order and len(selected) < limit:
+        for document_id in list(order):
+            if len(selected) >= limit:
+                break
+            selected.append(by_document[document_id].pop(0))
+            if not by_document[document_id]:
+                order.remove(document_id)
+    return selected
 
 
 def match_cases(

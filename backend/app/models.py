@@ -601,3 +601,28 @@ class DraftReview(Base):
     case_documents_fingerprint = Column(String(64), nullable=False)
     result_json = Column(JSONB, nullable=False)
     sources_json = Column(JSONB, nullable=False, default=list)
+
+
+class DraftGeneration(Base):
+    """A generated draft (Entwurf erstellen, sql/draft_generations.sql).
+
+    The DOCX itself is a Document with the role "draft"; this row keeps the
+    settings, the validated result and the case sources. Freshness is
+    computed on read: the document still exists, and the fingerprint of the
+    case's evidence documents is unchanged.
+    """
+
+    __tablename__ = "draft_generations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(Integer, ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    document_id = Column(Integer, ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    document_filename = Column(String(255), nullable=False)
+    ai_query_id = Column(Integer, ForeignKey("ai_queries.id", ondelete="SET NULL"), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    prompt_version = Column(String(80), nullable=False)
+    settings_json = Column(JSONB, nullable=False)
+    case_documents_fingerprint = Column(String(64), nullable=False)
+    result_json = Column(JSONB, nullable=False)
+    sources_json = Column(JSONB, nullable=False, default=list)
