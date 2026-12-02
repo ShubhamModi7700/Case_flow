@@ -1281,3 +1281,89 @@ class DraftReviewResponse(BaseModel):
     sources: list[AssistantSource] = Field(default_factory=list)
     unsupported_points: int = 0
     freshness: DraftReviewFreshness
+
+
+# --- Entwurf erstellen: draft generation (prompts/draft_generation.py) ---
+
+DraftGenerationTone = Literal[
+    "Sachlich und bestimmt", "Sachlich und verbindlich", "Deeskalierend", "Nachdrücklich"
+]
+DraftParagraphKind = Literal["fact", "argument", "request", "formal"]
+
+
+class DraftGenerationModelParagraph(BaseModel):
+    """One paragraph as returned by the model (structured output)."""
+
+    kind: DraftParagraphKind
+    text: str
+    source_ids: list[str] = Field(default_factory=list)
+
+
+class DraftGenerationModelSection(BaseModel):
+    heading: str
+    paragraphs: list[DraftGenerationModelParagraph] = Field(default_factory=list)
+
+
+class DraftGenerationModelAnswer(BaseModel):
+    title: str
+    sections: list[DraftGenerationModelSection] = Field(default_factory=list)
+    open_issues: list[str] = Field(default_factory=list)
+
+
+class DraftGenerationRequest(BaseModel):
+    """Start a draft generation. Dokumenttyp and Adressat are free text (the
+    frontend offers fixed values plus "Andere …"); the tone is a fixed value."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    document_type: str = Field(min_length=1, max_length=200)
+    recipient: str = Field(min_length=1, max_length=200)
+    strategy: str = Field(min_length=2, max_length=3000)
+    tone: DraftGenerationTone
+    additional_instructions: str | None = Field(default=None, max_length=3000)
+
+
+class DraftGenerationParagraph(DraftGenerationModelParagraph):
+    """A paragraph after validation: only valid case source ids. A ``fact``
+    without a valid source is kept and marked ``needs_source``."""
+
+    needs_source: bool = False
+
+
+class DraftGenerationSection(BaseModel):
+    heading: str
+    paragraphs: list[DraftGenerationParagraph] = Field(default_factory=list)
+
+
+class DraftGenerationSettings(BaseModel):
+    document_type: str
+    recipient: str
+    strategy: str
+    tone: str
+    additional_instructions: str | None = None
+
+
+class DraftGenerationFreshness(BaseModel):
+    status: Literal["current", "outdated"]
+    reasons: list[Literal["document_deleted", "case_documents_changed"]] = Field(default_factory=list)
+
+
+class DraftGenerationResponse(BaseModel):
+    id: int
+    case_id: int
+    document_id: int | None = None
+    document_filename: str
+    # Read live from the generated document; None once it is deleted.
+    document_processing_status: str | None = None
+    embedding_status: str | None = None
+    created_at: datetime
+    created_by: int | None = None
+    prompt_version: str
+    settings: DraftGenerationSettings
+    title: str
+    sections: list[DraftGenerationSection] = Field(default_factory=list)
+    open_issues: list[str] = Field(default_factory=list)
+    needs_source_count: int = 0
+    # Case sources only; a draft is never among them.
+    sources: list[AssistantSource] = Field(default_factory=list)
+    freshness: DraftGenerationFreshness

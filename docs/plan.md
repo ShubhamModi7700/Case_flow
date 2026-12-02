@@ -100,7 +100,7 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Risiken & Widersprüche (p. 7) | `contradictions`, `evidence_map`, `information_gaps`, `unresolved_issues` from the stored case-intelligence snapshot | New | **Done in code (frontend).** Tab "Risiken & Widersprüche" (`/cases/:id/risiken`) between Was ist zu tun? and Dokumente. Details in "Risiken & Widersprüche tab" below. Visual pass against p. 7 on 1 December (section "Risiken and Dokumente compared with p. 7 and p. 8"): icon per kind, title, description and sources one line each with the full text in `title`, type label as a badge at the top right, card "Einordnung" on the right. Layout not checked in a browser. Tests: `tests/RisksTab.test.tsx` (36). |
 | Dokumente (p. 8) | `DocumentsTab.tsx` | Adapt | **Done in code (backend and frontend).** Tab "Dokumente" (`/cases/:id/dokumente`, URL unchanged) with heading "Dokumente der Fallakte", count, and one row per document with tag "Neuer Eingang" and "Hochgeladen am … · Beschreibung". Kernbeleg, Prüfpunkt and Second Review have no data (decision list). Details in "Dokumente tab" below. Visual pass against p. 8 on 1 December (section "Risiken and Dokumente compared with p. 7 and p. 8"): one card per document with an icon tile, file name, date · note and detail line one line each with the full text in `title`, "Neuer Eingang" as a wide tag box at the right. Layout not checked in a browser. Tests: `tests/test_case_document_new_incoming.py` (12), `tests/DocumentsTab.test.tsx` (26). |
 | Schriftsatz prüfen (p. 9) | New: `POST /cases/:id/draft-reviews`, `GET …/draft-reviews/latest` | New | **Done in code (2 December): backend and frontend tab.** Tab "Schriftsatz prüfen" (`schriftsatz-pruefen`) after Dokumente: start panel for editors (DOCX/PDF draft, required strategy prefilled from the approved recommendation, notes), draft excerpt with the highlighted quote at the left, points with icon, impact badge and source line at the right; "Zu Entwurf erstellen" left out. Tests: `tests/DraftReviewTab.test.tsx` (37). Not built on `brief_review`: that mode never sees a draft, it reviews the Auftrag (Mandant, Ziel, Rolle …) against the whole case, and stays in the KI-Assistent unchanged until the phase 3 cleanup. The new review reads the draft's own text (rebuilt from its stored chunks, passages "Abs. n" / "S. n"), checks it against the case evidence and a required strategy, and stores the result. A document chosen as a draft gets the role `draft` and is no longer evidence for any other AI function. Details in "Schriftsatz prüfen tab" below. Tests: `tests/test_draft_review_api.py` (28), `tests/test_draft_text.py` (8), `tests/test_document_role.py` (10), `tests/test_draft_review_prompt.py` (6), `tests/test_schema_consistency.py` (+4). |
-| Entwurf erstellen (p. 10) | `brief_evidence`, `brief_outline`, `brief_draft` modes and their form in `CaseAssistant.tsx` | Adapt | Own tab. Dokumentart, Adressat, Ziel and Hinweise already exist as fields; "Ton" is missing. |
+| Entwurf erstellen (p. 10) | New task `draft_generation` (not `brief_evidence` / `brief_outline` / `brief_draft`, which stay unchanged in the KI-Assistent) | New | **Session 1 of 4 done in code (2 December): backend core** (storage upload, DOCX, prompt, schemas, validation; no endpoint, table or tab yet). The brief functions cannot carry the tab honestly: they drop paragraphs without a source, let viewers start the run, store nothing and produce no DOCX. The new task writes a DOCX with the role `draft` into the case file, which Schriftsatz prüfen then reviews. Details in "Entwurf erstellen tab" below. Tests: `tests/test_draft_docx.py` (25), `tests/test_draft_generation_prompt.py` (43). |
 | Unterlagen hinzufügen, Mehrfach-Upload (p. 1) | `DocumentsPage.tsx`, upload batches, AI case routing, `.eml` / `.msg` / PDF / Word / Excel | Reuse | Link from the home page. This already works, although the simulation lists it as concept only. **Page restyled (frontend), 2 December:** design of Alle Vorgänge, every function kept; section "Dokumente page". |
 | Search "In diesem Fall suchen" | `retrieval.py`, case Q&A | New | Backend exists; the results view is new. |
 | Einstellungen | `Users.tsx` (managers only) | New | Content is not defined in the simulation. **Done in code (frontend), 1 December:** two sections with a section bar (`components/settings/SettingsNav.tsx`): Benutzer (`/users`, the existing user administration, unchanged) and Dokumentverarbeitung (`/einstellungen/verarbeitung`, section "Monitoring of document processing"). Managers only. |
@@ -731,6 +731,115 @@ Unchanged on purpose: case routing (`suggest_case_for_document`, `suggest_for_in
 
 Changed: `tests/caseTabs.test.tsx` (+1), `tests/CaseDetailTabs.test.tsx` (+4: URL, read-only, document reload only, tab bar to KI-Assistent). Old code (scratch copy of HEAD): all 45 new or changed tests fail; the 47 others in these files pass. Frontend 451 → 493 passing; backend unchanged at 673. Not checked in a browser.
 
+## Entwurf erstellen tab
+
+p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the form, then reviewed against the file*). It is built as a new task `draft_generation` in four sessions. **Session 1 (backend core) is done in code on 2 December**; sessions 2–4 are open (status below).
+
+**Why not `brief_evidence` / `brief_outline` / `brief_draft`.** Checked in code:
+- `validate_answer_sources` drops every paragraph without a valid S-id. Legal argument, transitions and requests usually cite nothing, so they vanish and the draft has holes that nobody sees.
+- `POST …/assistant/query` needs view rights only, so a Viewer can start the paid run.
+- Nothing is stored except the audit row, and the output is plain text for the clipboard. There is no DOCX and no case document, so Schriftsatz prüfen cannot review it.
+- The three steps are not chained (the outline never gets the evidence package).
+- Changing `brief_draft` in place would change the KI-Assistent.
+
+`brief_*`, `TASK_PROMPTS`, `CASE_ASSISTANT_PROMPT_VERSION` and the KI-Assistent stay unchanged; a test guards all four brief prompts and the version.
+
+| p. 10 element | Data | Built in |
+| --- | --- | --- |
+| Tab "Entwurf erstellen", subline "Vorgaben und Quellen vor Generierung festlegen" | – | Session 3: tab `draft_create`, URL `entwurf-erstellen`, after Schriftsatz prüfen, before KI-Assistent |
+| Dokumenttyp "Stellungnahme" | Free text, 1–200 characters | Schema now. Session 3: dropdown Stellungnahme · Schreiben an Gegenseite · Klageerwiderung · Schriftsatz · Andere … (free text) |
+| Adressat "Gegenseite" | Free text, 1–200 characters | Schema now. Session 3: dropdown Gegenseite · Gericht · Mandant · Behörde · Andere … |
+| Strategie "Forderung bestreiten" | Required, 2–3,000 characters | Schema now. Session 3: prefill shared with Schriftsatz prüfen (approved summary → approved suggestion → `cases.next_action`) |
+| Ton "Sachlich und bestimmt" | Fixed: Sachlich und bestimmt · Sachlich und verbindlich · Deeskalierend · Nachdrücklich | Schema now (other values 422); one prompt line per tone |
+| Zusätzliche Vorgabe | Optional, at most 3,000 characters | Schema and prompt now |
+| Grundlage "Fallakte mit n Dokumenten" | Evidence documents (drafts left out) | Session 3 |
+| "Kaufvertrag und Korrespondenz" / sources | Before the run nobody knows the sources | Session 3: before the run the fixed sentence "Belege werden bei der Erstellung aus der Fallakte gesucht." (Q3); after it, the documents cited in the latest draft |
+| "Vorgaben und offene Prüfpunkte" | Before the run: Risiken snapshot (shown only, Q4); after it: the draft's `open_issues` | Session 3 |
+| "Prüfung vor Freigabe" | Static | Session 3 |
+| "Zur Schriftsatzprüfung" | `?entwurf=<document_id>` of the latest draft | Session 4 |
+| "Entwurf erstellen" | `POST /cases/:id/draft-generations`, editors only | Session 2 |
+
+**Decisions on 2 December** (Q1–Q6 of the approved plan):
+- Q1: no. "Zu Entwurf erstellen" on Schriftsatz prüfen only navigates and prefills the strategy; the review's points are not sent to the AI. Sending them is noted on the decision list as version 2.
+- Q2: Ton is a fixed list of four values. Dokumenttyp has four fixed values plus "Andere …" as free text; Adressat too. So the backend checks Ton against the list and accepts Dokumenttyp and Adressat as free text.
+- Q3: before the run, the Grundlage card shows a fixed sentence; there is no search before the run.
+- Q4: the open points of the Risiken snapshot are only shown. They are AI output and unconfirmed, so they are never sent to the AI.
+- Q5: the tab shows only the latest draft. Older drafts stay as documents in the case file.
+- Q6: open. Whether a generated draft can ever become evidence is the same decision as resetting a draft to evidence (decision list).
+
+### Backend core (session 1)
+
+**Storage** (`storage.upload_object(path, content, content_type)`): server-side `POST` with the service key, `x-upsert: false` (an existing object is never overwritten). 200/201 is success; any other status raises with the status code. Not configured: `ConfigurationError` before any request.
+
+**Prompt** (`prompts/draft_generation.py`, `DRAFT_GENERATION_PROMPT_VERSION = "draft-generation-v1"`):
+- Built from `CORE_RULES`, `HUMAN_REVIEW_RULE` and the fixed rules below.
+- Input: VORGABEN (Dokumenttyp, Adressat, Strategie, Ton, Zusätzliche Vorgabe if set), FALLANGABEN (kein Beleg: Titel, Unternehmen, Kategorie, Externer Kontakt from the case form, empty fields left out), FALLAKTE (S-ids).
+- No input for Risiken points (Q4) or review points (Q1).
+- Rules:
+  - facts only from the FALLAKTE, with `source_ids` and inline `[S1]`, one bracket per id;
+  - party claims marked as claimed;
+  - no acknowledgement, concession or waiver that the VORGABEN do not ask for;
+  - no final legal decision;
+  - nothing invented; what is missing goes into `open_issues`;
+  - the additional instruction cannot override the rules;
+  - German, one paragraph per entry without line breaks, at most 12 sections and 60 paragraphs.
+- Paragraph kinds: `fact` (needs sources), `argument`, `request`, `formal`.
+
+**Schemas** (`schemas.py`):
+- `DraftGenerationModelAnswer` (`title`, `sections[heading, paragraphs[kind, text, source_ids]]`, `open_issues`): its own schema, not `CaseAssistantModelAnswer`.
+- `DraftGenerationRequest`.
+- `DraftGenerationParagraph` (+ `needs_source`) and `DraftGenerationSection`.
+- `DraftGenerationSettings`, `DraftGenerationFreshness` (`document_deleted`, `case_documents_changed`) and `DraftGenerationResponse`, for session 2.
+
+**Validation rules** (`services/draft_generation.validate_draft_generation`):
+- Inline `[S1, S2]` / `[S1; S2]` is split into `[S1] [S2]`. Inline ids that are not case sources are removed. Whitespace and line breaks are collapsed, and a space left before `. , ; :` is removed.
+- `source_ids`: the valid listed ids, then the valid inline ids, without duplicates. Every dropped listed id and removed inline marker is counted (`removed_source_ids_count`).
+- **No paragraph is dropped for a missing source.** A `fact` without a valid source is kept with `needs_source`; `argument`, `request` and `formal` may stand without one. Only paragraphs that are empty after cleaning are removed.
+- Nothing is cut to 12 sections or 60 paragraphs; the limit is only in the prompt.
+- Title and headings: one line without any `[Sn]` marker. An empty heading is allowed (left out of the DOCX).
+- A section without paragraphs is removed. A duplicate section (same heading and same paragraph texts, ignoring case) is removed; the same heading with other text is kept.
+- `open_issues`: cleaned the same way; empty ones and duplicates (ignoring case) are removed.
+- No title, or no paragraph at all: `DraftGenerationInvalidError` (session 2: 502 with a fixed text).
+
+**DOCX** (`services/draft_docx.py`, python-docx):
+- Header and footer: "KI-Entwurf · nicht bestätigt · TT.MM.JJJJ" (Berlin date). Both are left out of the text that Schriftsatz prüfen rebuilds, so the label never becomes a passage.
+- Body: the title (Title style), then each heading (Heading 1) and one Word paragraph per paragraph. Last comes "Offene Punkte" with one bullet per point, left out when there are none. Every text is one line, so each Word paragraph comes back as exactly one "Abs. n".
+- Citations:
+  - `[Sn]` becomes "(Fundstelle: Datei, S. n)"; without a page "(Fundstelle: Datei vom TT.MM.JJJJ)" (from an email Date header or an ISO date); otherwise "(Fundstelle: Datei)".
+  - Adjacent markers become one bracket separated by "; ".
+  - Sources of a paragraph that are not cited inline are added at its end.
+  - `needs_source` adds "[Fundstelle fehlt – prüfen]".
+- Document properties: title, author "Case Flow".
+- File name (display): `KI-Entwurf_<Dokumenttyp>_<YYYY-MM-DD_HHMM>.docx` in Berlin time. Characters not allowed in Windows file names are removed and spaces become `_`; at most 60 characters for the type, "Entwurf" if nothing is left. The storage path (`documents/generated/<uuid>_…`, ASCII through the existing `_safe_storage_filename`) follows in session 2.
+
+**Tests** (no OpenAI or Supabase call; storage uses a fake `httpx.Client`):
+- `tests/test_draft_docx.py` (25):
+  - **round trip**: a draft cut into several overlapping chunks goes through the real `prepare_document_chunks` / `split_text` (tiktoken and its fallback) and `build_draft_text`. Every Word paragraph comes back 1:1 as "Abs. 1…n" with `overlap_uncertain` false; header and footer chunks exist, but no passage contains the label;
+  - header and footer with the Berlin date (CET, CEST, naive = UTC);
+  - body order and styles; "Offene Punkte" and an empty heading left out; line breaks collapsed; document properties;
+  - every citation form, merged markers, appended sources, the missing-source mark, an unknown marker;
+  - file name (format, Berlin time, cleaning, length, empty type);
+  - `upload_object`: request, error status, missing configuration with no request.
+- `tests/test_draft_generation_prompt.py` (43):
+  - version and limits; every prompt rule, kind and tone; schema tones and kinds equal the prompt's lists; no Risiken or review input;
+  - user content (order, Zusätzliche Vorgabe only if set, no sources, no case facts) and `build_case_facts`;
+  - request (free Dokumenttyp and Adressat, every tone, nine refused values, inclusive limits);
+  - one test per validation rule;
+  - guard that `brief_evidence`, `brief_outline`, `brief_draft`, `brief_review` and `CASE_ASSISTANT_PROMPT_VERSION` are unchanged.
+- Old code (scratch copy of HEAD, without .env): both files error on import. With the new modules but the old `storage.py`, the three `upload_object` tests fail. As with p. 9, the brief guard errors there only because its file imports the new module; by design it would pass on the old code.
+- Backend 673 → 741 passing; frontend unchanged (545).
+
+### Sessions
+
+1. **Backend core: done (2 December).** Storage upload, DOCX, prompt, schemas, validation, and the two test files above.
+2. **Backend endpoints: open.**
+   - `POST /cases/:id/draft-generations` (`require_case_edit`, audit row, evidence search, AI call, validation, DOCX upload, then in one commit the `Document` with role `draft`, the `draft_generations` row and the completed audit row; `enqueue` after the commit; best-effort delete of the upload on failure; fixed 502 text).
+   - `GET …/draft-generations/latest` (view rights, freshness on read, 3.9 marking).
+   - The evidence search with a merge helper shared with `retrieve_draft_evidence` (no change in behaviour); `models.DraftGeneration`, `sql/draft_generations.sql`.
+   - Tests: `test_draft_generation_api.py` and the schema tests.
+3. **Frontend tab p. 10: open.** `DraftCreateTab.tsx`, `services/draftCreate.ts`, strategy prefill hook shared with `DraftReviewTab.tsx`, tab registration, polling of the document status; tests.
+4. **Loop: open.** "Zur Schriftsatzprüfung" with `?entwurf=<id>` (preselect and strategy prefill on p. 9); "Zu Entwurf erstellen" on p. 9 with `?aus_pruefung=<id>` (editors only); README p. 10 built; the two open Schriftsatz prüfen decisions on drafts from Entwurf erstellen (role `draft` automatically: yes, set at creation) and on "Zu Entwurf erstellen" closed.
+
 ## Case page: load failures
 
 Frontend only. The case page loaded the case, its tasks, documents and timeline in one request batch; if any one failed, the whole page was replaced by "Die Falldetails konnten nicht geladen werden. Prüfen Sie die Backend-Routen und die ausgewählte Fall-ID." Now only the case itself blocks the page, every other part fails on its own, and no text names routes, IDs or status codes (those go to the console only).
@@ -1243,6 +1352,17 @@ Nine checks for Schriftsatz prüfen (section "Schriftsatz prüfen tab"):
 - [ ] Time and cost per review at 5, 15 and 30 pages, within the 120 s analysis timeout and the hosting function limit; the run time of the up to 31 vector searches.
 - [ ] Edit rights with real roles (Manager, User with and without `can_edit`, Shareholder). The audit row shows the draft (D) and the case sources (S).
 
+Eight checks for Entwurf erstellen (section "Entwurf erstellen tab"; they apply once sessions 2–4 are built):
+
+- [ ] Apply `sql/draft_generations.sql` before deploying.
+- [ ] The server-side upload to the bucket works (`upload_object` with the service key).
+- [ ] Generate drafts for five real cases: time and cost within the 300 s frontend timeout and the hosting limit. A lawyer rates each draft: are the facts sourced, are there no acknowledgements, is the tone right, is the share of "[Fundstelle fehlt – prüfen]" acceptable?
+- [ ] The DOCX opens in Word; citations are readable; the label in the header is visible.
+- [ ] A generated draft becomes Ready on staging (how long does the worker take?), then Schriftsatz prüfen on it: "Abs. n" matches the Word paragraphs.
+- [ ] The draft never appears as a source in chat, Sachverhalt, Risiken or the summary, and Sachverhalt stays "Aktuell".
+- [ ] Edit rights with real roles; the audit row shows the S sources.
+- [ ] The tab against p. 10 at 1280 / 1024 px.
+
 ## Open follow-ups from the audit work
 
 Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data".
@@ -1312,6 +1432,16 @@ Schriftsatz prüfen (p. 9), decided on 2 December for the backend:
 * [ ] Document date on Dokumente: the row shows the upload date. Should a document date be stored, either the email `Date` header (today only in the chunk metadata) or a date entered on upload?
 * [ ] "Neuer Eingang" means "uploaded on the last 3 Berlin days", in the ranking and on Dokumente. Should a "gesehen" attribute per document replace it, so that a read document is no longer new?
 * [ ] Whether a failed automatic case suggestion should be shown to the user in the routing history. Today it leaves no trace outside the server log.
+
+Entwurf erstellen (p. 10), decided on 2 December (section "Entwurf erstellen tab"):
+
+* [x] Q1: "Zu Entwurf erstellen" on Schriftsatz prüfen only navigates and prefills the strategy; the review's points are not sent to the AI in v1.
+* [ ] Version 2: send the points of a review (title and explanation) as "zu behebende Prüfpunkte" to the generation, as a revision loop?
+* [x] Q2: Ton from four fixed values (Sachlich und bestimmt, Sachlich und verbindlich, Deeskalierend, Nachdrücklich). Dokumenttyp from four fixed values (Stellungnahme, Schreiben an Gegenseite, Klageerwiderung, Schriftsatz) plus "Andere …" as free text; Adressat likewise with "Andere …".
+* [x] Q3: Grundlage card before the run: a fixed sentence, no search before the run.
+* [x] Q4: the open points of the Risiken snapshot are shown only, never sent to the AI.
+* [x] Q5: the tab shows only the latest draft; older drafts stay as documents.
+* [ ] Q6: can a generated draft ever become evidence? Same decision as "Reset a draft to evidence" above.
 * [ ] Whether notes about skipped logos and signature files should be visible in the Dokumente tab.
 * [ ] 3.9 option B (keep chunk ids for unchanged text) or C (keep old chunk versions) later? Today (option A) a source cited before a document was processed again is shown as "Quelle nicht mehr verfügbar – Dokument wurde neu verarbeitet"; the cited passage itself can no longer be shown.
 * [ ] Should text removed by tracked changes be viewable as a separately labelled section? Today a DOCX's tracked deletions are left out of the text; their number is kept in the metadata (`tracked_deletion_count`) and as a processing note ("Dokument enthält n nachverfolgte Löschungen; der gelöschte Text wurde nicht übernommen.").

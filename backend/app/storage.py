@@ -119,6 +119,24 @@ def delete_object(path: str) -> None:
         )
 
 
+def upload_object(path: str, content: bytes, content_type: str) -> None:
+    """Upload a file the backend created itself (e.g. a generated draft).
+
+    Server-side with the service key; ``x-upsert: false`` so an existing
+    object is never overwritten.
+    """
+    headers = _headers(content_type)
+    headers["x-upsert"] = "false"
+    with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) as client:
+        response = client.post(_object_url(path), content=content, headers=headers)
+
+    if response.status_code not in {200, 201}:
+        raise RuntimeError(
+            f"Supabase Storage upload failed ({response.status_code}): "
+            f"{response.text[:1000]}"
+        )
+
+
 def download_object(path: str) -> bytes:
     """Download a private object for backend processing."""
     timeout = httpx.Timeout(connect=15.0, read=180.0, write=30.0, pool=30.0)
