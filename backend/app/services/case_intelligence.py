@@ -11,6 +11,7 @@ from app.services.case_intelligence_persistence import (
     response_from_snapshot,
 )
 from app.services.case_qa import CASE_ASSISTANT_PROMPT_VERSION, build_sources, public_sources
+from app.services.document_roles import evidence_only
 from app.services.evidence_coverage import mark_incomplete_sources
 from app.services.intelligence_batches import load_case_chunks, analyze_batches
 from app.services.case_access import require_case_view
@@ -31,9 +32,10 @@ def _case_inputs(db: Session, *, case_id: int) -> tuple[list[models.Task], list[
         .order_by(models.Task.due_date.asc(), models.Task.created_at.desc())
         .all()
     )
+    # Evidence documents only: a draft under review is not part of the
+    # analysis, its scope text or its fingerprint (document_roles.py).
     documents = (
-        db.query(models.Document)
-        .filter(models.Document.case_id == case_id)
+        evidence_only(db.query(models.Document).filter(models.Document.case_id == case_id))
         .order_by(models.Document.id.asc())
         .all()
     )

@@ -6,6 +6,7 @@ from app import models, schemas
 from app.auth import get_current_user
 from app.database import get_db
 from app.services.case_access import require_case_edit, require_case_view
+from app.services.document_roles import evidence_only
 from app.services.evidence_coverage import mark_incomplete_sources, select_prompt_chunks, summarize_coverage
 from app.services.ai_audit import (
     create_ai_query_log,
@@ -158,7 +159,8 @@ def query_case_assistant(
             task_type=payload.task_type,
         )
         chunks = select_prompt_chunks(chunks, payload.task_type)
-        documents = db.query(models.Document).filter(models.Document.case_id == case_id).order_by(models.Document.id).all()
+        # Evidence documents only: a draft is not "omitted evidence" (document_roles.py).
+        documents = evidence_only(db.query(models.Document).filter(models.Document.case_id == case_id)).order_by(models.Document.id).all()
         coverage = summarize_coverage(documents, chunks)
         sources = mark_incomplete_sources(build_sources(chunks), documents)
 

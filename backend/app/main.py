@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import models 
-from app.routes import ai, assistant, auth, cases, dashboard, documents, history, monitoring, tasks, users
+from app.routes import ai, assistant, auth, cases, dashboard, documents, draft_review, history, monitoring, tasks, users
 from app.routes.timeline import router as timeline_router
 from app.routes.cron_processing import router as cron_processing_router
 
@@ -104,6 +104,7 @@ app.include_router(users.router)
 app.include_router(monitoring.router)
 app.include_router(ai.router)
 app.include_router(assistant.router)
+app.include_router(draft_review.router)
 app.include_router(cron_processing_router)
 
 

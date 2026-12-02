@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; two SQL files to apply before deploying). Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
 
 | Audit package | Findings | Status |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ Most of what the simulation shows already exists as a function; it sits in a dif
 | Was ist zu tun? (p. 6) | Approved management summary or suggestion; tasks (formerly `RecommendedActionTab.tsx`, `TasksTab.tsx`, `TaskList.tsx`) | Adapt | **Done in code (frontend).** Tab "Was ist zu tun?" (`/cases/:id/was-ist-zu-tun`, URL unchanged) as a numbered list with badge, reasoning and source. Details in "Was ist zu tun? tab" below. Visual pass against p. 6 on 1 December (same section as p. 5): title and reasoning one line each with the full text in `title`, badge at the top right in the header badge shape, plain sources, tighter cards. Layout not checked in a browser. Tests: `tests/TodoTab.test.tsx` (30). |
 | Risiken & Widersprüche (p. 7) | `contradictions`, `evidence_map`, `information_gaps`, `unresolved_issues` from the stored case-intelligence snapshot | New | **Done in code (frontend).** Tab "Risiken & Widersprüche" (`/cases/:id/risiken`) between Was ist zu tun? and Dokumente. Details in "Risiken & Widersprüche tab" below. Visual pass against p. 7 on 1 December (section "Risiken and Dokumente compared with p. 7 and p. 8"): icon per kind, title, description and sources one line each with the full text in `title`, type label as a badge at the top right, card "Einordnung" on the right. Layout not checked in a browser. Tests: `tests/RisksTab.test.tsx` (36). |
 | Dokumente (p. 8) | `DocumentsTab.tsx` | Adapt | **Done in code (backend and frontend).** Tab "Dokumente" (`/cases/:id/dokumente`, URL unchanged) with heading "Dokumente der Fallakte", count, and one row per document with tag "Neuer Eingang" and "Hochgeladen am … · Beschreibung". Kernbeleg, Prüfpunkt and Second Review have no data (decision list). Details in "Dokumente tab" below. Visual pass against p. 8 on 1 December (section "Risiken and Dokumente compared with p. 7 and p. 8"): one card per document with an icon tile, file name, date · note and detail line one line each with the full text in `title`, "Neuer Eingang" as a wide tag box at the right. Layout not checked in a browser. Tests: `tests/test_case_document_new_incoming.py` (12), `tests/DocumentsTab.test.tsx` (26). |
-| Schriftsatz prüfen (p. 9) | `brief_review` mode, `BriefReviewView` | Adapt | Own tab. The draft excerpt with the highlighted passage next to the findings is new. |
+| Schriftsatz prüfen (p. 9) | New: `POST /cases/:id/draft-reviews`, `GET …/draft-reviews/latest` | New | **Backend done in code (2 December); frontend tab is session 2.** Not built on `brief_review`: that mode never sees a draft, it reviews the Auftrag (Mandant, Ziel, Rolle …) against the whole case, and stays in the KI-Assistent unchanged until the phase 3 cleanup. The new review reads the draft's own text (rebuilt from its stored chunks, passages "Abs. n" / "S. n"), checks it against the case evidence and a required strategy, and stores the result. A document chosen as a draft gets the role `draft` and is no longer evidence for any other AI function. Details in "Schriftsatz prüfen tab" below. Tests: `tests/test_draft_review_api.py` (28), `tests/test_draft_text.py` (8), `tests/test_document_role.py` (10), `tests/test_draft_review_prompt.py` (6), `tests/test_schema_consistency.py` (+4). |
 | Entwurf erstellen (p. 10) | `brief_evidence`, `brief_outline`, `brief_draft` modes and their form in `CaseAssistant.tsx` | Adapt | Own tab. Dokumentart, Adressat, Ziel and Hinweise already exist as fields; "Ton" is missing. |
 | Unterlagen hinzufügen, Mehrfach-Upload (p. 1) | `DocumentsPage.tsx`, upload batches, AI case routing, `.eml` / `.msg` / PDF / Word / Excel | Reuse | Link from the home page. This already works, although the simulation lists it as concept only. |
 | Search "In diesem Fall suchen" | `retrieval.py`, case Q&A | New | Backend exists; the results view is new. |
@@ -545,6 +545,74 @@ The tab (`/cases/:id/dokumente`, URL unchanged) shows the case's documents as on
   - `tests/ProcessingWarnings.test.tsx`: the removed prop only; the tests pass unchanged.
   - `tests/caseTabs.test.tsx` is unchanged (URL `dokumente`).
 - Backend 590 → 602 passing, frontend 234 → 255, type check clean. Layout not checked in a browser.
+
+## Schriftsatz prüfen tab
+
+Session 1 (backend) is done in code on 2 December. Session 2 builds the frontend tab (`DraftReviewTab.tsx`, URL `schriftsatz-pruefen`, after Dokumente) and marks p. 9 as built in `docs/simulation/README.md`.
+
+**Why not `brief_review`.** `brief_review` in the KI-Assistent gets a fixed sentence and the Auftrag (Mandant, Dokumentart, Ziel, Rolle, Adressat, Hinweise). It searches the whole case and writes a counter-review of the *planned* brief; it never sees a draft. A tab built on it would look like a draft review without being one. `brief_review`, `CASE_ASSISTANT_PROMPT_VERSION` and the KI-Assistent are unchanged (a test guards both); `brief_review` stays there until the phase 3 cleanup.
+
+| p. 9 element | Data | Backend |
+| --- | --- | --- |
+| Choose draft, strategy, start (not drawn) | Case documents (`GET /cases/:id/documents`, now with `document_role`); strategy is free text, required | `POST /cases/:id/draft-reviews` |
+| File name | `document_filename` (kept if the draft is deleted) | Stored with the review |
+| "Auszug · Absatz 3" with the highlighted passage | `passages` (each cited passage and the one before it), `draft_quote` per point | `services/draft_text.py`; quote checked against the passage |
+| "3 Punkte zur Prüfung", icon, title, line | `points`: `kind`, `title`, `explanation`, `impact` | `services/draft_review.py` |
+| "FUNDSTELLE Entwurf, Abs. 3", case sources | `draft_passage_id`; `supporting_source_ids`, `contradicting_source_ids` → `sources` | Source ids checked; 3.9 marking on read |
+| "Kaufvertrag, Ziff. 4.2" | File and page only | No clause data (decision list) |
+| "Zu Entwurf erstellen" | – | Left out (decision list) |
+| Label "KI-Prüfung · nicht bestätigt", "Veraltet" | `created_at`, `freshness` | Computed on read |
+
+**Draft text.** `services/draft_text.py` rebuilds the draft from its stored chunks: no storage download, no OCR, exactly the text the case search sees.
+- Chunks in `chunk_index` order are grouped by section (page, sheet, email section, `docx_part`).
+- The overlap that `split_text` adds (100 tokens) is removed: the longest suffix of one chunk that equals a prefix of the next, at least 20 characters. Without a match the chunks are joined with a line break and `draft_text_uncertain` is set.
+- DOCX: one passage per body line (= paragraph), "Abs. n"; header and footer are left out. A paragraph with a manual line break counts as two (staging check). PDF: one passage per page, "S. n"; no paragraph within the page.
+- Ids E1…En. Above 60,000 characters: 422 "Der Entwurf ist zu lang für die Prüfung."
+
+**Case evidence.** The stored embeddings of at most 30 draft chunks (spread evenly over the draft) plus one new embedding of the strategy are searched with `retrieve_chunks(case_id=…)`, top 6 each, threshold 0.30. Hits are merged by highest similarity and taken in turns per document, at most 40. The draft is excluded by its role (below); a hit from the draft's own id would also be dropped.
+
+**Prompt** (`prompts/draft_review.py`, `DRAFT_REVIEW_PROMPT_VERSION = "draft-review-v1"`): `CORE_RULES` and `HUMAN_REVIEW_RULE`. Input: STRATEGIE, optional ZUSÄTZLICHE HINWEISE, ENTWURF (kein Beleg, E-ids), FALLAKTE (S-ids). At most 10 points, most important first. Each point names one passage, quotes it verbatim (at most 300 characters) and cites S-ids. Five kinds: `contradiction`, `missing_evidence`, `strategy_conflict`, `legal_risk`, `wording_risk`. Impact `Hoch` / `Mittel` / `Niedrig` / `Unklar`. No final legal decision.
+
+**Validation rules** (`validate_draft_review`):
+- Unknown passage id, or no title: the point is unsupported and not shown.
+- Quote not verbatim in its passage (whitespace and quote characters normalised): the point is kept, `draft_quote` is null (no highlight).
+- Source ids that are not case sources are dropped. A `contradiction` without a valid contradicting source is unsupported.
+- Duplicates (kind, passage, title) are removed; at most 10 points are kept.
+- `unsupported_points` counts the removed points.
+
+**Endpoints** (`routes/draft_review.py`):
+- `POST /cases/:id/draft-reviews` `{document_id, strategy, additional_instructions?}`: `require_case_edit`, then case 404; document not in this case 404; not DOCX/PDF 422; not Ready/Partial with embeddings Ready and chunks 409 "Der Entwurf ist noch nicht verarbeitet."; too long 422. Only then is the document set to `draft`, committed with the `ai_queries` row (`task_type = "draft_review"`). The audit row records the case sources (S…) and the draft chunks (D…), so it shows that the draft was sent; D sources are marked used, S sources only when a point cites them (`mark_ai_query_completed` has a new optional `used_source_ids`; the existing calls are unchanged). On failure: 502 with a fixed German text, no exception text, `log_failure`, query Failed, nothing stored; the document stays a draft.
+- `GET /cases/:id/draft-reviews/latest`: view rights; the newest stored review or `null`; no AI call, no write; sources 3.9-marked.
+
+**Storage**: table `draft_reviews` (`models.DraftReview`, `sql/draft_reviews.sql`, not run). Freshness, computed on read, is "outdated" with one or more reasons:
+- `draft_reprocessed`: the draft's `processed_at` differs from the one reviewed;
+- `draft_deleted`: the draft is gone or no longer in the case;
+- `case_documents_changed`: the fingerprint of the case's evidence documents (ids and `processed_at`; drafts excluded) differs.
+The stored passages keep showing what was reviewed.
+
+**Response** (`schemas.DraftReviewResponse`): `id`, `case_id`, `document_id`, `document_filename`, `created_at`, `created_by`, `prompt_version`, `strategy`, `additional_instructions`, `draft_incomplete` (draft was Partial), `draft_text_uncertain`, `points` (`kind`, `title`, `explanation`, `impact`, `draft_passage_id`, `draft_quote`, `supporting_source_ids`, `contradicting_source_ids`), `passages` (`passage_id`, `paragraph`, `page_number`, `text`), `sources` (case sources only), `unsupported_points`, `freshness` (`status`, `reasons`).
+
+**Document role: drafts are not evidence.** `documents.document_role` is `evidence` (default) or `draft` (`services/document_roles.py`, `sql/document_role.sql`, not run). A document becomes `draft` when it is chosen for a draft review. Changed paths:
+
+| # | Path | Used by | Change |
+| --- | --- | --- | --- |
+| 1 | `retrieval.retrieve_chunks` (pgvector SQL) | every KI-Assistent task (question / chat, chronology, evidence, entities, brief_evidence / outline / draft / review, report), document analysis, management summary, acceptance scripts | `d.document_role <> 'draft'` in the WHERE clause |
+| 2 | `intelligence_batches.load_case_chunks` | Sachverhalt and Risiken | drafts left out |
+| 3 | `case_intelligence._case_inputs` | analysis scope ("x von y Dokumenten", "Nicht analysierte Dokumente"), fingerprint | evidence documents only; choosing a draft makes an older analysis "Veraltet" (it may have used the draft). Cases without drafts keep their fingerprint |
+| 4 | `assistant.query_case_assistant` | coverage | evidence documents only (a draft is not "omitted evidence") |
+| 5 | `ai._create_management_summary_record` | management summary (also after approving a suggestion) | evidence documents only (per-document search, newest document's chunks, "DOKUMENTE DES FALLS"); confirmed suggestions of drafts left out |
+| 6 | `ai.analyze_document` | Dokument analysieren | a draft gets 409 "Entwürfe werden nicht als Beleg analysiert."; confirmed suggestions of drafts left out of the context |
+
+Unchanged on purpose: case routing (`suggest_case_for_document`, `suggest_for_indexed_document`) decides which case a document belongs to, not what the case contains; `case_embeddings` and `risk.py` use case fields only; preview and warning endpoints are not AI. Suggestions already approved from a draft before it became one have changed case fields; that is not undone. There is no way back to `evidence` yet (decision list).
+
+**Tests** (OpenAI, embeddings and vector search mocked; SQLite):
+- `tests/test_draft_review_api.py` (28): 403 for three view-only users with no AI call, row or role change; the refused documents (other case, unknown, XLSX, not processed, too long) change nothing; strategy required; a stored and audited review (D and S sources, `used_in_output`, role already `draft` at search time, draft not a source); every validation rule; at most 10 points; AI failure; evidence search (31 queries, merge, turns, cap, draft hit dropped); GET latest (null, newest, view rights, no AI); the three freshness reasons, another draft not changing it; 3.9 marking.
+- `tests/test_draft_text.py` (8): a long text cut by the real `split_text` (tiktoken and its fallback) comes back as its paragraphs; PDF per page; header and footer left out; missing overlap flagged; a short accidental match not taken; length limit; header only.
+- `tests/test_document_role.py` (10): one test per path 1–6 (path 6 twice), the default role, `document_role` in `GET /cases/:id/documents`.
+- `tests/test_draft_review_prompt.py` (6): version, rules, kinds and impacts, user content, length limit, guard that `brief_review` and `CASE_ASSISTANT_PROMPT_VERSION` are unchanged.
+- `tests/test_schema_consistency.py` (+4): role check values and default against the code, every role written in code allowed, `draft_reviews` columns, NOT NULL and ON DELETE against the model.
+- Old code (scratch copy of HEAD): every new test fails or errors; the two existing schema tests pass. The guard for `brief_review` errors there only because its file imports the new prompt module; by design it would pass on the old code. With only the role column, role constants and response field added to the old code, each of the 8 path tests fails on its own.
+- Backend 617 → 673 passing; frontend unchanged.
 
 ## Navigation shell and design tokens
 
@@ -1000,6 +1068,15 @@ One check for the chat prompt consolidation (phase 3):
 
 - [ ] Chat prompt consolidation: a fixed set of about ten typical lawyer questions on real cases, answered before and after, compared side by side.
 
+Six checks for Schriftsatz prüfen (section "Schriftsatz prüfen tab"):
+
+- [ ] The team applies `sql/document_role.sql` **before** deploying the backend (every document query now reads `document_role`), and `sql/draft_reviews.sql`.
+- [ ] The role predicate in `retrieve_chunks` works on PostgreSQL with pgvector. After choosing a draft, it never appears as a source in chat, the KI-Assistent tasks, Sachverhalt / Risiken or the management summary, and "Dokument analysieren" refuses it.
+- [ ] Rebuild the text of real indexed drafts (DOCX of 5, 15 and 30 pages, a text PDF, a scanned PDF): the paragraphs match the document, with no duplicates or gaps from the overlap, and `draft_text_uncertain` stays false. Check how paragraphs with manual line breaks and tables are numbered.
+- [ ] Review five real drafts against their cases. For each point, the passage and quote are correct, the cited case sources say what is claimed, and the share of quotes that pass the verbatim check is recorded. A lawyer rates each point as useful or wrong.
+- [ ] Time and cost per review at 5, 15 and 30 pages, within the 120 s analysis timeout and the hosting function limit; the run time of the up to 31 vector searches.
+- [ ] Edit rights with real roles (Manager, User with and without `can_edit`, Shareholder). The audit row shows the draft (D) and the case sources (S).
+
 ## Open follow-ups from the audit work
 
 Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data".
@@ -1050,7 +1127,22 @@ Needed during phase 1:
 * [ ] Priority badge on Risiken & Widersprüche (p. 7 shows "Hoch", "Prüfen"): the case analysis has no field for it. Either the analysis gets a severity per item (prompt and schema change; older snapshots have none), or a fixed rule sets it (e.g. every Widerspruch "Hoch", everything else "Prüfen"). Until then no badge is shown. Since 1 December each card has the icon of p. 7; its colour follows the kind (red triangle for Widerspruch and fehlender Beleg, blue magnifier for Offene Frage), not a severity. Should it change colour once a severity exists?
 * [x] Type labels on Risiken & Widersprüche. Decided on 30 November, following the kinds as on p. 7: a Widerspruch with an available source is "Belegte Tatsache"; a Widerspruch without one and every fehlender Beleg (from `evidence_map` or `information_gaps`) is "KI-Einschätzung"; an offene Frage (`unresolved_issues`) is "Offene Frage". Information gaps were "Offene Frage" before.
 * [ ] "Behauptete Teilzahlung" in the Fallangaben of the Sachverhalt tab (p. 5): no case field holds a claimed or disputed payment. Add a field to the case form (or take it from the analysis), or leave the row out? Until then it is not shown.
-* [ ] Document tags on Dokumente (p. 8): "Kernbeleg", "Prüfpunkt" and "Second Review" need a role attribute per document, and a decision on who sets it (by hand, or proposed by the AI and approved). Until then only "Neuer Eingang" is shown.
+* [ ] Document tags on Dokumente (p. 8): "Kernbeleg", "Prüfpunkt" and "Second Review" need a role attribute per document, and a decision on who sets it (by hand, or proposed by the AI and approved). Until then only "Neuer Eingang" is shown. Since 2 December `documents.document_role` exists (`evidence` / `draft`, section "Schriftsatz prüfen tab"); these tags could become further values or a separate attribute.
+
+Schriftsatz prüfen (p. 9), decided on 2 December for the backend:
+
+* [x] Drafts in the case file: a draft is not evidence. `documents.document_role` (`evidence` default, `draft`) is set to `draft` when a document is chosen for a draft review; drafts are left out of retrieval and case analysis for every other AI function (Sachverhalt, Risiken, chat, brief functions, report, management summary, document analysis).
+* [x] Strategy: free text, required per review; the frontend will prefill it later (e.g. from the approved recommendation). No Mandant, Rolle or Adressat fields.
+* [x] Reviews are stored in the new table `draft_reviews`; the tab shows the latest one.
+* [x] Draft length limit: 60,000 characters.
+* [x] PDF positions: page only ("S. n"); DOCX: paragraph ("Abs. n").
+* [x] Point kinds: `contradiction`, `missing_evidence`, `strategy_conflict`, `legal_risk`, `wording_risk`. The impact Hoch / Mittel / Niedrig / Unklar is returned; the frontend shows it as a badge.
+* [x] A quote that is not verbatim: the point is kept, the quote is null (no highlight).
+* [x] No "Zu Entwurf erstellen" button and no return link from the upload page.
+* [ ] Reset a draft to evidence: today a document stays `draft` once chosen, also when the review failed. Is a way back needed, and who may use it (editors, Manager only)?
+* [ ] Drafts created later from Entwurf erstellen (p. 10): should they get the role `draft` automatically when saved as a document?
+* [ ] "Zu Entwurf erstellen" on p. 9: build once Entwurf erstellen (p. 10) exists, linking the review to the draft form?
+* [ ] Clause references ("Ziff. 4.2") for the case sources of a review: same decision as the clause-level sources above.
 * [ ] Document date on Dokumente: the row shows the upload date. Should a document date be stored, either the email `Date` header (today only in the chunk metadata) or a date entered on upload?
 * [ ] "Neuer Eingang" means "uploaded on the last 3 Berlin days", in the ranking and on Dokumente. Should a "gesehen" attribute per document replace it, so that a read document is no longer new?
 * [ ] Whether a failed automatic case suggestion should be shown to the user in the routing history. Today it leaves no trace outside the server log.

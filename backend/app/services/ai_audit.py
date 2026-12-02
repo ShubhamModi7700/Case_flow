@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app import models, schemas
@@ -162,13 +163,20 @@ def mark_ai_query_completed(
     *,
     db: Session,
     query_id: int,
-    result: schemas.CaseAssistantModelAnswer,
+    result: schemas.CaseAssistantModelAnswer | BaseModel,
+    used_source_ids: set[str] | None = None,
 ) -> None:
+    """Mark the query Completed and flag the sources used in the output.
+
+    ``used_source_ids`` is given by results that are not a
+    CaseAssistantModelAnswer (draft review); otherwise the ids are read from
+    the assistant answer as before.
+    """
     query = db.get(models.AIQueryLog, query_id)
     if query is None:
         raise RuntimeError(f"AI audit query {query_id} no longer exists.")
 
-    used_ids = referenced_source_ids(result)
+    used_ids = used_source_ids if used_source_ids is not None else referenced_source_ids(result)
     for source in query.sources:
         source.used_in_output = source.source_id in used_ids
 

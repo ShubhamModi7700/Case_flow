@@ -3,6 +3,7 @@ from sqlalchemy import and_, or_
 from app import models, schemas
 from app.services.case_access import require_case_view
 from app.services.case_qa import answer_case_question, validate_answer_sources
+from app.services.document_roles import DRAFT
 from app.services.issue_consolidation import consolidate_issues
 from app.services.semantic_consolidation import semantic_group, propose_groups
 
@@ -14,6 +15,8 @@ def load_case_chunks(db, user, case_id):
                      c.sheet_name, c.email_section, c.metadata_json)
             .join(d, d.id == c.document_id)
             .filter(d.case_id == case_id, c.case_id == case_id,
+                    # A draft under review is not case evidence (document_roles.py).
+                    d.document_role != DRAFT,
                     or_(d.processing_status == 'Ready',
                         and_(d.processing_status == 'Partial', d.embedding_status == 'Ready')))
             .order_by(c.document_id, c.chunk_index, c.id).all())

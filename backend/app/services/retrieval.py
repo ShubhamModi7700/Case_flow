@@ -58,6 +58,9 @@ def retrieve_chunks(
     Phase 5A applies authorization before vector results exist. The ACL predicate
     is part of the SQL vector query itself; inaccessible chunks cannot become
     retrieval candidates and therefore cannot be sent to OpenAI.
+
+    Documents with the role "draft" are never returned: a draft is not case
+    evidence for any caller (services/document_roles.py).
     """
     if case_id is not None:
         require_case_view(db, user, case_id)
@@ -95,6 +98,8 @@ def retrieve_chunks(
         from public.document_chunks dc
         join public.documents d on d.id = dc.document_id
         where dc.embedding is not null
+          -- A draft under review is never case evidence (document_roles.py).
+          and d.document_role <> 'draft'
           and (
                 exists (
                     select 1

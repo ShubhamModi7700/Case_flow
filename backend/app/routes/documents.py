@@ -139,6 +139,7 @@ def _serialize_document(document: models.Document) -> schemas.DocumentResponse:
         processed_at=document.processed_at,
         company=document.case.company if document.case else None,
         department=document.case.department if document.case else None,
+        document_role=getattr(document, "document_role", None) or "evidence",
     )
 
 

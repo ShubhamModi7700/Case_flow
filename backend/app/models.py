@@ -256,6 +256,9 @@ class Document(Base):
     embedding_status = Column(String(40), nullable=False, default="Pending")
     chunk_count = Column(Integer, nullable=False, default=0)
     processed_at = Column(DateTime(timezone=True), nullable=True)
+    # "evidence" (default) or "draft" (services/document_roles.py). A draft
+    # is never case evidence for any AI function (sql/document_role.sql).
+    document_role = Column(String(20), nullable=False, default="evidence", server_default="evidence")
 
     case = relationship(
         "Case",
@@ -571,3 +574,30 @@ class AssistantChatMessage(Base):
     content = Column(Text, nullable=False)
     response_json = Column(JSONB, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class DraftReview(Base):
+    """A stored draft review (Schriftsatz prüfen, sql/draft_reviews.sql).
+
+    The draft's passages that were reviewed are kept in result_json, so the
+    review still shows what was reviewed after the draft changes. Freshness
+    is computed on read from draft_processed_at and the fingerprint of the
+    case's evidence documents.
+    """
+
+    __tablename__ = "draft_reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(Integer, ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    document_id = Column(Integer, ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    document_filename = Column(String(255), nullable=False)
+    ai_query_id = Column(Integer, ForeignKey("ai_queries.id", ondelete="SET NULL"), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    prompt_version = Column(String(80), nullable=False)
+    strategy_json = Column(JSONB, nullable=False)
+    draft_processed_at = Column(DateTime(timezone=True), nullable=True)
+    draft_incomplete = Column(Boolean, nullable=False, default=False)
+    case_documents_fingerprint = Column(String(64), nullable=False)
+    result_json = Column(JSONB, nullable=False)
+    sources_json = Column(JSONB, nullable=False, default=list)

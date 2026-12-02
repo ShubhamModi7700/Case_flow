@@ -442,6 +442,8 @@ class DocumentResponse(BaseModel):
     processed_at: datetime | None = None
     company: str | None = None
     department: str | None = None
+    # "evidence" or "draft" (services/document_roles.py).
+    document_role: str = "evidence"
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -1202,3 +1204,80 @@ class DocumentProcessingMonitoring(BaseModel):
     rates: list[ProcessingRateWindow]
     stuck_jobs: StuckProcessingJobs
     turnaround: ProcessingTurnaround
+
+
+# --- Schriftsatz prüfen: draft review (prompts/draft_review.py) ---
+
+DraftReviewKind = Literal[
+    "contradiction", "missing_evidence", "strategy_conflict", "legal_risk", "wording_risk"
+]
+DraftReviewImpact = Literal["Hoch", "Mittel", "Niedrig", "Unklar"]
+
+
+class DraftReviewModelPoint(BaseModel):
+    """One review point as returned by the model (structured output)."""
+
+    kind: DraftReviewKind
+    title: str
+    explanation: str
+    impact: DraftReviewImpact = "Unklar"
+    draft_passage_id: str
+    draft_quote: str | None = None
+    supporting_source_ids: list[str] = Field(default_factory=list)
+    contradicting_source_ids: list[str] = Field(default_factory=list)
+
+
+class DraftReviewModelAnswer(BaseModel):
+    points: list[DraftReviewModelPoint] = Field(default_factory=list)
+
+
+class DraftReviewRequest(BaseModel):
+    """Start a draft review. The strategy is free text and required."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    document_id: int
+    strategy: str = Field(min_length=2, max_length=3000)
+    additional_instructions: str | None = Field(default=None, max_length=3000)
+
+
+class DraftPassage(BaseModel):
+    """A passage of the reviewed draft: "Abs. n" (DOCX) or "S. n" (PDF)."""
+
+    passage_id: str
+    paragraph: int | None = None
+    page_number: int | None = None
+    text: str
+
+
+class DraftReviewPoint(DraftReviewModelPoint):
+    """A point after validation: passage id known, quote verbatim or null,
+    only valid case source ids."""
+
+
+class DraftReviewFreshness(BaseModel):
+    status: Literal["current", "outdated"]
+    reasons: list[Literal["draft_reprocessed", "draft_deleted", "case_documents_changed"]] = Field(default_factory=list)
+
+
+class DraftReviewResponse(BaseModel):
+    id: int
+    case_id: int
+    document_id: int | None = None
+    document_filename: str
+    created_at: datetime
+    created_by: int | None = None
+    prompt_version: str
+    strategy: str
+    additional_instructions: str | None = None
+    # The draft was Partial: only its readable content was reviewed.
+    draft_incomplete: bool = False
+    # The overlap between two chunks of the draft could not be removed exactly.
+    draft_text_uncertain: bool = False
+    points: list[DraftReviewPoint] = Field(default_factory=list)
+    # The cited passages and the passage before each, in draft order.
+    passages: list[DraftPassage] = Field(default_factory=list)
+    # Case sources only; the draft is never among them.
+    sources: list[AssistantSource] = Field(default_factory=list)
+    unsupported_points: int = 0
+    freshness: DraftReviewFreshness

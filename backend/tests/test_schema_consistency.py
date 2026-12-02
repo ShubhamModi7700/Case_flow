@@ -119,5 +119,118 @@ class DocumentChunkConstraintTests(unittest.TestCase):
         )
 
 
+ROLE_SQL_FILE = BACKEND_DIR / "sql" / "document_role.sql"
+DRAFT_REVIEWS_SQL_FILE = BACKEND_DIR / "sql" / "draft_reviews.sql"
+
+
+def _role_values_written(tree: ast.AST, names: dict[str, str]) -> list[tuple[str, int]]:
+    """(value, line) for every value written to document_role.
+
+    A written name (e.g. DRAFT) is resolved from services/document_roles.py;
+    an unknown name is reported as "<unresolved NAME>".
+    """
+    found: list[tuple[str, int]] = []
+
+    def collect(value: ast.AST) -> None:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            found.append((value.value, value.lineno))
+        elif isinstance(value, ast.Name):
+            found.append((names.get(value.id, f"<unresolved {value.id}>"), value.lineno))
+        elif isinstance(value, ast.Attribute):
+            found.append((names.get(value.attr, f"<unresolved {value.attr}>"), value.lineno))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            if any(isinstance(t, ast.Attribute) and t.attr == "document_role" for t in node.targets):
+                collect(node.value)
+        elif isinstance(node, ast.keyword) and node.arg == "document_role":
+            collect(node.value)
+    return found
+
+
+class DocumentRoleConstraintTests(unittest.TestCase):
+    """documents.document_role: model, code and sql/document_role.sql agree."""
+
+    def _sql(self) -> str:
+        return ROLE_SQL_FILE.read_text(encoding="utf-8")
+
+    def test_check_constraint_values_equal_the_code_roles(self):
+        from app.services import document_roles
+
+        match = re.search(
+            r"constraint\s+documents_document_role_check\s+check\s*\(\s*document_role\s+in\s*\((.*?)\)",
+            self._sql(), re.IGNORECASE | re.DOTALL,
+        )
+        self.assertIsNotNone(match, f"documents_document_role_check not found in {ROLE_SQL_FILE.name}")
+        self.assertEqual(set(re.findall(r"'([^']*)'", match.group(1))), set(document_roles.DOCUMENT_ROLES))
+
+    def test_column_default_matches_the_model(self):
+        match = re.search(
+            r"add\s+column\s+if\s+not\s+exists\s+document_role\s+varchar\((\d+)\)\s+not\s+null\s+default\s+'(\w+)'",
+            self._sql(), re.IGNORECASE,
+        )
+        self.assertIsNotNone(match)
+        column = models.Document.__table__.c.document_role
+        self.assertEqual(int(match.group(1)), column.type.length)
+        self.assertFalse(column.nullable)
+        self.assertEqual(match.group(2), column.default.arg)
+        self.assertEqual(match.group(2), column.server_default.arg)
+
+    def test_written_document_roles_are_allowed(self):
+        from app.services import document_roles
+
+        names = {"DRAFT": document_roles.DRAFT, "EVIDENCE": document_roles.EVIDENCE}
+        written: dict[str, list[str]] = {}
+        for directory in SCANNED_DIRS:
+            for path in sorted(directory.rglob("*.py")):
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                for value, line in _role_values_written(tree, names):
+                    written.setdefault(value, []).append(f"{path.relative_to(BACKEND_DIR)}:{line}")
+
+        self.assertIn("draft", written)  # guard against a broken scanner
+        missing = {v: loc for v, loc in written.items() if v not in document_roles.DOCUMENT_ROLES}
+        self.assertEqual(missing, {}, "document_role values written in code but not allowed by the SQL check")
+
+
+def _sql_table_columns(sql: str, table: str) -> dict[str, str]:
+    match = re.search(
+        rf"create\s+table\s+if\s+not\s+exists\s+public\.{table}\s*\((.*?)\);",
+        sql, re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        raise AssertionError(f"create table {table} not found")
+    columns = {}
+    for line in match.group(1).splitlines():
+        line = line.strip().rstrip(",")
+        if line:
+            name, definition = line.split(None, 1)
+            columns[name] = definition.upper()
+    return columns
+
+
+class DraftReviewsTableTests(unittest.TestCase):
+    """sql/draft_reviews.sql matches models.DraftReview."""
+
+    def test_columns_nullability_and_foreign_keys_match(self):
+        sql_columns = _sql_table_columns(DRAFT_REVIEWS_SQL_FILE.read_text(encoding="utf-8"), "draft_reviews")
+        table = models.DraftReview.__table__
+        self.assertEqual(set(sql_columns), {column.name for column in table.columns})
+
+        for column in table.columns:
+            definition = sql_columns[column.name]
+            with self.subTest(column=column.name):
+                required = "NOT NULL" in definition or "PRIMARY KEY" in definition
+                self.assertEqual(required, not column.nullable)
+                [fk] = list(column.foreign_keys) or [None]
+                reference = re.search(r"REFERENCES\s+PUBLIC\.(\w+)\((\w+)\)(?:\s+ON\s+DELETE\s+(SET NULL|CASCADE))?", definition)
+                if fk is None:
+                    self.assertIsNone(reference)
+                else:
+                    self.assertIsNotNone(reference)
+                    self.assertEqual(reference.group(1).lower(), fk.column.table.name)
+                    self.assertEqual(reference.group(2).lower(), fk.column.name)
+                    self.assertEqual(reference.group(3), (fk.ondelete or "").upper() or None)
+
+
 if __name__ == "__main__":
     unittest.main()

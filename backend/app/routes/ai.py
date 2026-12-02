@@ -13,6 +13,7 @@ from app.services.case_access import require_case_edit, require_case_view
 from app.models import utc_now
 from app.services.ai_analysis import analyze_document_context
 from app.services.case_embeddings import refresh_case_embedding
+from app.services.document_roles import DRAFT, evidence_only, is_draft
 from app.services.chunk_references import (
     suggestion_response,
     suggestion_responses,
@@ -243,6 +244,15 @@ def _document(document_id: int, db: Session) -> models.Document:
     return value
 
 
+def _draft_document_ids_query(db: Session):
+    """Ids of draft documents: their analyses are not case evidence."""
+    return (
+        db.query(models.Document.id)
+        .filter(models.Document.document_role == DRAFT)
+        .scalar_subquery()
+    )
+
+
 def _case(case_id: int, db: Session) -> models.Case:
     value = db.query(models.Case).filter(models.Case.id == case_id).first()
     if value is None:
@@ -416,6 +426,10 @@ def analyze_document(
     current_user: models.User = Depends(require_editor),
 ):
     document = _document(document_id, db)
+    if is_draft(document):
+        # A draft is not evidence: its analysis would turn its claims into
+        # case suggestions (document_roles.py).
+        raise HTTPException(409, "Entwürfe werden nicht als Beleg analysiert.")
     if document.embedding_status != "Ready":
         raise HTTPException(
             409,
@@ -477,6 +491,9 @@ def analyze_document(
             .filter(
                 models.AIDocumentSuggestion.current_case_id == current_case.id,
                 models.AIDocumentSuggestion.document_id != document.id,
+                models.AIDocumentSuggestion.document_id.notin_(
+                    _draft_document_ids_query(db)
+                ),
                 models.AIDocumentSuggestion.status.in_(
                     ["Approved", "EditedAndApproved"]
                 ),
@@ -848,9 +865,10 @@ def _create_management_summary_record(
         item for item in history_candidates if _is_meaningful_history(item)
     ][:12]
 
+    # Evidence documents only: this list drives the per-document retrieval,
+    # the newest document's chunks and "DOKUMENTE DES FALLS" (document_roles.py).
     documents = (
-        db.query(models.Document)
-        .filter(models.Document.case_id == case.id)
+        evidence_only(db.query(models.Document).filter(models.Document.case_id == case.id))
         .order_by(models.Document.uploaded_at.desc(), models.Document.id.desc())
         .all()
     )
@@ -860,6 +878,7 @@ def _create_management_summary_record(
         .filter(
             (models.AIDocumentSuggestion.current_case_id == case.id)
             | (models.AIDocumentSuggestion.suggested_case_id == case.id),
+            models.AIDocumentSuggestion.document_id.notin_(_draft_document_ids_query(db)),
             models.AIDocumentSuggestion.status.in_(["Approved", "EditedAndApproved"]),
         )
         .order_by(models.AIDocumentSuggestion.reviewed_at.desc().nullslast(), models.AIDocumentSuggestion.id.desc())
