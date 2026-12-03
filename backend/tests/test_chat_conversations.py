@@ -27,6 +27,7 @@ from app import models, schemas
 from app.auth import get_current_user
 from app.database import Base, get_db
 from app.routes import assistant
+from app.services import case_qa
 
 
 @compiles(JSONB, "sqlite")
@@ -184,6 +185,20 @@ def test_messages_of_one_conversation_only(env):
     ]
 
 
+def test_messages_returns_the_newest_200_in_chronological_order(env):
+    with env.factory() as db:
+        db.add(models.AssistantChatConversation(id=5, case_id=1, user_id=1, title="Langes Gespräch",
+                                                created_at=_at(1), updated_at=_at(6)))
+        for mid in range(1001, 1206):  # 205 messages
+            db.add(models.AssistantChatMessage(id=mid, conversation_id=5, case_id=1, user_id=1,
+                                               role="user" if mid % 2 else "assistant",
+                                               content=f"Nachricht {mid}", created_at=_at(1)))
+        db.commit()
+    response = env.client.get("/cases/1/assistant/conversations/5/messages")
+    assert response.status_code == 200, response.text
+    assert [row["id"] for row in response.json()] == list(range(1006, 1206))
+
+
 @pytest.mark.parametrize("path", [
     "/cases/1/assistant/conversations/3/messages",    # another user's
     "/cases/1/assistant/conversations/4/messages",    # own, but of case 2
@@ -265,6 +280,29 @@ def test_follow_up_uses_only_its_own_conversation(env):
         assert "Rechnung" not in question and "Nordwerk" not in question
         assert "geheim" not in question  # never another user's messages
         assert question.endswith("Aktuelle Frage: Und warum?")
+
+
+def test_follow_up_search_text_includes_the_previous_question_of_the_conversation(env, monkeypatch):
+    # The real retrieval; only the embedding and the vector search are stand-ins.
+    search_texts = []
+
+    def embed(text):
+        search_texts.append(text)
+        return [0.0]
+
+    monkeypatch.setattr(assistant, "retrieve_case_evidence", case_qa.retrieve_case_evidence)
+    monkeypatch.setattr(case_qa, "create_query_embedding", embed)
+    monkeypatch.setattr(case_qa, "retrieve_chunks", lambda **kwargs: [])
+
+    follow_up = "Und was bedeutet das für die Verjährung?"
+    response = env.client.post("/cases/1/assistant/chat", json={"message": follow_up, "conversation_id": 1})
+    assert response.status_code == 200, response.text
+
+    search_text = search_texts[0]
+    assert search_text.startswith(follow_up)
+    assert "Vorherige Nutzerfrage: Wann ist die Lieferfrist?" in search_text
+    assert "Rechnung" not in search_text and "geheim" not in search_text
+    assert "\\n" not in env.calls["answer"][-1]  # real line breaks, no literal backslash-n
 
 
 def test_follow_up_in_a_new_conversation_has_no_earlier_context(env):

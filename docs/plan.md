@@ -1700,13 +1700,13 @@ New nullable column `assistant_chat_messages.conversation_id`, with `ON DELETE C
 | Endpoint | Does |
 | --- | --- |
 | `GET /cases/{id}/assistant/conversations?q=` | Own conversations of the case, newest activity first (`updated_at desc, id desc`). With `q`, every word must appear in the title or in a message of the conversation (question or answer). Case is ignored; `%`, `_` and `\` count literally. |
-| `GET /cases/{id}/assistant/conversations/{cid}/messages` | The messages of one conversation, as the old chat GET: marked sources (audit 3.9), `created_at` with UTC offset, oldest first, at most 200. |
+| `GET /cases/{id}/assistant/conversations/{cid}/messages` | The messages of one conversation, as the old chat GET: marked sources (audit 3.9), `created_at` with UTC offset; the newest 200, oldest first (since the fix in "KI-Chat: follow-up search text and newest 200 messages"). |
 | `POST /cases/{id}/assistant/chat` | Body `{message, conversation_id}`. A given id is checked before the AI call (404 costs no AI query). Without an id, a new conversation is created after a successful answer. Its title is the first question on one line, at most 80 characters, cut at a word and ended with "…". The answer now also carries `conversation_id`. A failed AI call creates nothing. |
 | `DELETE /cases/{id}/assistant/conversations/{cid}` | Deletes one own conversation with its messages. |
 
 Removed: `GET` and `DELETE /cases/{id}/assistant/chat` (whole history).
 
-**Follow-up context and search text.** These are built from the last 16 messages of the **current conversation only**. In a new conversation the question is sent alone. `build_chat_context` is unchanged.
+**Follow-up context and search text.** These are built from the last 16 messages of the **current conversation only**. In a new conversation the question is sent alone. `build_chat_context` was unchanged here; its line breaks were fixed later (section "KI-Chat: follow-up search text and newest 200 messages").
 
 **Frontend.**
 - **Header.** The KI-Chat header has two icon buttons. The clock opens "Gespräche"; its badge is the number of conversations, and it is hidden while loading and when there is none. Next to it is "Neues Gespräch" (chat bubble with plus). It is disabled while an answer is being written and when the chat is already a new, empty conversation.
@@ -1831,6 +1831,22 @@ Counts: backend 918 → 946 passing, frontend 662 unchanged, type check clean.
 
 Not checked locally: real embedding similarities. Whether the 6 October confirmation ranks among the top hits of the acceptance search shows only on production (staging check below).
 
+## KI-Chat: follow-up search text and newest 200 messages
+
+Done in code on 3 December. Backend only (`routes/assistant.py`).
+
+**Follow-up search text.** A follow-up such as „Und was bedeutet das für die Verjährung?“ is meant to be searched together with the previous user question of its conversation (`retrieval_question` in `services/case_qa.py` adds "Vorherige Nutzerfrage: …"). `build_chat_context` joined the dialog with a literal `\n` (backslash and n) instead of a line break, so the whole dialog was one line. `retrieval_question` then found no line starting with `user:`, and the search ran on the follow-up alone. The AI also saw the literal `\n` characters in the dialog. Fixed: real line breaks. Nothing else in the context changes (same selection, budget and labels).
+
+**Newest 200 messages.** `GET /cases/{id}/assistant/conversations/{cid}/messages` returned the oldest 200 messages of a conversation, so from message 201 on the newest turns were missing (follow-up from the history list). It now takes the newest 200 (`id desc, limit 200`) and returns them oldest first, as before. Older messages beyond 200 are not shown; there is no paging.
+
+Tests in `backend/tests/test_chat_conversations.py` (27 → 29):
+- Follow-up end to end: chat route, `build_chat_context` and the real `retrieve_case_evidence`; only the embedding and the vector search are stand-ins. The first search text is the follow-up plus "Vorherige Nutzerfrage: Wann ist die Lieferfrist?" from the same conversation, with nothing from another conversation or user. The question sent to the AI contains no literal `\n`.
+- 205 messages in one conversation: the newest 200 (ids 1006–1205), in ascending order.
+
+Old-code check on a scratch copy of HEAD 845daca with only the new test file: both new tests fail. The follow-up test fails because the search text was the bare follow-up; the messages test fails because it got ids 1001–1200. All other tests pass there.
+
+Counts: backend 976 → 978 passing, frontend 691 (unchanged), type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -1898,7 +1914,7 @@ Nine checks for Entwurf erstellen (section "Entwurf erstellen tab"; the backend 
 
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December, a fifteenth from the KI-Chat history list (last two rows; the last one now applies per conversation).
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row). A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages".
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -1915,7 +1931,6 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
 | `DATABASE_URL` without `+psycopg` | The backend fails at start with an import error for psycopg2, which is hard to read (the cause of the incident on 3 December). Proposed: a startup check in `get_database_url` (`app/database.py`) that refuses a `postgresql://` or `postgres://` URL with a clear message that the URL must start with `postgresql+psycopg://`. Regression test: such a URL raises that message instead of the import error (fails on the current code). |
-| KI-Chat conversation with more than 200 messages (noted 3 December) | Since the conversations ("KI-Chat: Gespräche"), the limit applies per conversation: `GET /cases/{id}/assistant/conversations/{cid}/messages` returns the **oldest** 200 messages of the conversation (`order_by id asc, limit 200`). From message 201 on, the newest turns are missing from the chat and from the search hits under the open conversation. Most likely to occur in "Bisheriger Verlauf", which holds the whole earlier history. Proposed: take the newest 200 (`desc`, then reverse). Not changed with the conversations. |
 
 ## Decisions and support needed
 

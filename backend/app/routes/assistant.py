@@ -290,7 +290,8 @@ def get_chat_conversation_messages(
     conversation = _own_conversation(db, current_user, case_id, conversation_id)
     rows = (db.query(models.AssistantChatMessage)
             .filter_by(case_id=case_id, user_id=current_user.id, conversation_id=conversation.id)
-            .order_by(models.AssistantChatMessage.id.asc()).limit(200).all())
+            .order_by(models.AssistantChatMessage.id.desc()).limit(200).all())
+    rows.reverse()  # the newest 200, oldest first
     # Stored answers can cite chunks of a document re-processed since (audit 3.9).
     responses = mark_chat_responses(db, [r.response_json for r in rows])
     return [schemas.ChatMessagePublic(
@@ -353,10 +354,10 @@ def build_chat_context(message: str, previous: list) -> str:
             break
     if not selected:
         return current
-    context = "\\n".join(reversed(selected))
+    context = "\n".join(reversed(selected))
     return (
         "Bisheriger Dialog (nur zum Verständnis von Verweisen, keine "
-        "Tatsachenbelege):\\n" + context + "\\n\\nAktuelle Frage: " + current
+        "Tatsachenbelege):\n" + context + "\n\nAktuelle Frage: " + current
     )
 
 
