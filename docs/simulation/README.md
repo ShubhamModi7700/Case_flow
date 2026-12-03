@@ -13,8 +13,8 @@ Use these images instead of reading the PDF: one page costs far less.
 | p06.png | Fall: Was ist zu tun? | Built (phase 2) |
 | p07.png | Fall: Risiken & Widersprüche | Built (phase 2) |
 | p08.png | Fall: Dokumente der Fallakte (shown over the Fallübersicht) | Built (phase 2) |
-| p09.png | Fall: Schriftsatz prüfen | Built (phase 3, 2 December; "Zu Entwurf erstellen" waits for p10) |
-| p10.png | Fall: Entwurf erstellen | Phase 3 |
+| p09.png | Fall: Schriftsatz prüfen | Built (phase 3, 2 December; "Zu Entwurf erstellen" 3 December) |
+| p10.png | Fall: Entwurf erstellen | Built (phase 3, 3 December) |
 | p11–p19.png | "Fallvorschau" of the other demo cases | Demo placeholder: the simulation only worked out one case in full. Not a screen to build |
 | p20–p22.png | Demo notes, demo overview, feedback form | Demo only. Not to build |
 

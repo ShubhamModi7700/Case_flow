@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { AssistantSource } from "../../services/ai";
+import { getLatestDraftGeneration } from "../../services/draftCreate";
 import {
   type DraftPassage,
   type DraftReview,
@@ -16,8 +17,10 @@ import type { CaseItem, DocumentItem } from "../../types";
 import { DocumentIcon, WarningIcon } from "../shell/ShellIcons";
 import { badgeClass } from "./Badges";
 import { formatGeneratedAt, sourceText } from "./caseIntelligenceParts";
+import { caseTabUrl } from "./caseTabs";
 import { processingChip } from "./DocumentsTab";
-import { STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
+import { useOnceSearchParam } from "./useOnceSearchParam";
+import { type PreferredStrategy, STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
 
 // Schriftsatz prüfen (UX simulation V5.2, p. 9).
 //
@@ -27,8 +30,13 @@ import { STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
 // longer evidence for the other AI functions (docs/plan.md, section
 // "Schriftsatz prüfen tab"). Layout as on p. 9: the draft excerpt at the left,
 // the points at the right; clicking a point shows its passage. Long texts are
-// clamped, the full text is in a title attribute. "Zu Entwurf erstellen" is
-// left out until Entwurf erstellen exists.
+// clamped, the full text is in a title attribute.
+//
+// The loop with Entwurf erstellen (docs/plan.md, "Loop (session 4)"):
+// ?entwurf=<document_id> opens the start panel for editors, preselects that
+// document if it can be reviewed and prefills the strategy of the matching
+// generation (GET …/draft-generations/latest). "Zu Entwurf erstellen" in the
+// header opens Entwurf erstellen with ?aus_pruefung=<review_id>.
 
 type LoadState = "loading" | "error" | "ready";
 
@@ -45,6 +53,8 @@ export const SHOWN_RUN_DETAILS = [
   "Der Entwurf ist zu lang für die Prüfung.",
   "Als Entwurf können nur DOCX- und PDF-Dokumente geprüft werden.",
 ];
+
+export const PREFILL_FROM_DRAFT = "Vorbelegt mit der Strategie des KI-Entwurfs. Bitte prüfen und anpassen.";
 
 export const DRAFT_NOTICE =
   "Das gewählte Dokument wird als Entwurf markiert. Sachverhalt, Risiken, KI-Assistent und Zusammenfassungen verwenden es danach nicht mehr als Beleg. Das lässt sich derzeit nicht rückgängig machen.";
@@ -524,29 +534,38 @@ function runErrorText(requestError: unknown): string {
 function DraftReviewStartPanel({
   caseItem,
   documents,
+  initialDocumentId,
+  preferredStrategy,
   onCancel,
   onReviewed,
 }: {
   caseItem: CaseItem;
   documents: DocumentItem[];
+  /** From ?entwurf: chosen at the start if it can be reviewed. */
+  initialDocumentId: number | null;
+  preferredStrategy: PreferredStrategy | undefined;
   onCancel: (() => void) | null;
   onReviewed: (review: DraftReview) => void;
 }) {
   const documentId = useId();
   const strategyId = useId();
   const notesId = useId();
-  const [selectedDocument, setSelectedDocument] = useState("");
+  const [selectedDocument, setSelectedDocument] = useState(() => {
+    const initial = documents.find((document) => document.id === initialDocumentId);
+    return initial && isDraftFileType(initial) && draftBlockReason(initial) === null ? String(initial.id) : "";
+  });
   const [notes, setNotes] = useState("");
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState("");
 
   // Same rule as the Fallübersicht (shared with Entwurf erstellen). Read only.
+  // A strategy of the generation the user came from wins.
   const {
     strategy,
     setStrategy,
     touched: strategyTouched,
-    prefilled,
-  } = useStrategyPrefill(caseItem);
+    prefillSource,
+  } = useStrategyPrefill(caseItem, preferredStrategy);
 
   const candidates = documents.filter(isDraftFileType);
   const canStart = selectedDocument !== "" && strategy.trim().length >= 2 && !running;
@@ -642,9 +661,11 @@ function DraftReviewStartPanel({
               onChange={(event) => setStrategy(event.target.value)}
               className="mt-2 w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink"
             />
-            {prefilled && !strategyTouched && (
+            {prefillSource && !strategyTouched && (
               <p className="mt-1 text-xs text-muted">
-                Vorbelegt mit der Empfehlung aus der Fallübersicht. Bitte prüfen und anpassen.
+                {prefillSource === "preferred"
+                  ? PREFILL_FROM_DRAFT
+                  : "Vorbelegt mit der Empfehlung aus der Fallübersicht. Bitte prüfen und anpassen."}
               </p>
             )}
           </div>
@@ -707,6 +728,52 @@ export default function DraftReviewTab({
   const [reloadKey, setReloadKey] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
 
+  // ?entwurf=<document_id> (from Entwurf erstellen). Read once and removed
+  // from the URL. Used only by editors and only for a DOCX / PDF of this
+  // case; any other id is ignored. Cleared when the panel closes, so a later
+  // "Neue Prüfung" starts empty.
+  const requestedDraftId = useOnceSearchParam("entwurf");
+  const [pendingDraftId, setPendingDraftId] = useState<number | null>(() =>
+    canEdit &&
+    requestedDraftId !== null &&
+    documents.some((document) => document.id === requestedDraftId && isDraftFileType(document))
+      ? requestedDraftId
+      : null,
+  );
+  const [preferredStrategy, setPreferredStrategy] = useState<PreferredStrategy | undefined>(() =>
+    pendingDraftId !== null ? { loading: true, strategy: null } : undefined,
+  );
+  const panelOpenedForRequest = useRef(false);
+
+  // Read only: the strategy of the generation that created this document.
+  useEffect(() => {
+    if (pendingDraftId === null) return;
+    let active = true;
+    getLatestDraftGeneration(caseItem.id)
+      .then((generation) => {
+        if (!active) return;
+        setPreferredStrategy({
+          loading: false,
+          strategy: generation && generation.document_id === pendingDraftId ? generation.settings.strategy : null,
+        });
+      })
+      .catch((requestError: unknown) => {
+        if (!active) return;
+        console.error("Strategie des KI-Entwurfs konnte nicht geladen werden:", requestError);
+        setPreferredStrategy({ loading: false, strategy: null });
+      });
+    return () => {
+      active = false;
+    };
+    // Only the id read from the URL at mount; clearing it later does not refetch.
+  }, []);
+
+  function closePanel(): void {
+    setPanelOpen(false);
+    setPendingDraftId(null);
+    setPreferredStrategy(undefined);
+  }
+
   // Read only. Never starts a review.
   useEffect(() => {
     let active = true;
@@ -727,6 +794,14 @@ export default function DraftReviewTab({
     };
   }, [caseItem.id, reloadKey]);
 
+  // Coming from Entwurf erstellen: open the start panel once, also over a
+  // stored review (as "Neue Prüfung").
+  useEffect(() => {
+    if (pendingDraftId === null || loadState !== "ready" || panelOpenedForRequest.current) return;
+    panelOpenedForRequest.current = true;
+    setPanelOpen(true);
+  }, [pendingDraftId, loadState]);
+
   const showPanel = canEdit && loadState === "ready" && (review === null || panelOpen);
 
   return (
@@ -739,10 +814,21 @@ export default function DraftReviewTab({
           </p>
           {loadState === "ready" && review && <ReviewLabel review={review} />}
         </div>
-        {canEdit && loadState === "ready" && review && !panelOpen && (
-          <button type="button" onClick={() => setPanelOpen(true)} className={SECONDARY_BUTTON}>
-            Neue Prüfung
-          </button>
+        {canEdit && loadState === "ready" && review && (
+          <div className="flex flex-wrap gap-3">
+            {/* Navigates only; nothing from the review is sent to the AI (Q1). */}
+            <Link
+              to={caseTabUrl(caseItem.id, "draft_create", { aus_pruefung: review.id })}
+              className={SECONDARY_BUTTON}
+            >
+              Zu Entwurf erstellen
+            </Link>
+            {!panelOpen && (
+              <button type="button" onClick={() => setPanelOpen(true)} className={SECONDARY_BUTTON}>
+                Neue Prüfung
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -775,10 +861,12 @@ export default function DraftReviewTab({
         <DraftReviewStartPanel
           caseItem={caseItem}
           documents={documents}
-          onCancel={review ? () => setPanelOpen(false) : null}
+          initialDocumentId={pendingDraftId}
+          preferredStrategy={preferredStrategy}
+          onCancel={review ? closePanel : null}
           onReviewed={(result) => {
             setReview(result);
-            setPanelOpen(false);
+            closePanel();
             void onDocumentsChanged();
           }}
         />

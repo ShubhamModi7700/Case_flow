@@ -32,6 +32,14 @@ describe("case tab URL names", () => {
     expect(caseTabUrl(12, "activity")).toBe("/cases/12/aktivitaeten");
   });
 
+  it("append query parameters when given (loop between Schriftsatz prüfen and Entwurf erstellen)", () => {
+    expect(caseTabUrl(12, "draft_review", { entwurf: 21 })).toBe("/cases/12/schriftsatz-pruefen?entwurf=21");
+    expect(caseTabUrl(12, "draft_create", { aus_pruefung: 3 })).toBe("/cases/12/entwurf-erstellen?aus_pruefung=3");
+    expect(caseTabUrl(12, "draft_review", { a: "x y", b: 1 })).toBe("/cases/12/schriftsatz-pruefen?a=x+y&b=1");
+    expect(caseTabUrl(12, "draft_review", {})).toBe("/cases/12/schriftsatz-pruefen");
+    expect(caseTabUrl(12, "draft_review", undefined)).toBe("/cases/12/schriftsatz-pruefen");
+  });
+
   it("resolve sachverhalt to the Sachverhalt tab without redirect", () => {
     expect(resolveCaseTab("sachverhalt")).toEqual({ tab: "facts", canonical: true });
   });

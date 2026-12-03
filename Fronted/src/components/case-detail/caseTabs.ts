@@ -53,8 +53,17 @@ export const FORMER_CASE_TAB_URL_NAMES: Readonly<Record<string, TabName>> = {
   "ki-vorschlaege": "review",
 };
 
-export function caseTabUrl(caseId: number | string, tab: TabName): string {
-  return `/cases/${caseId}/${CASE_TAB_URL_NAMES[tab]}`;
+export function caseTabUrl(
+  caseId: number | string,
+  tab: TabName,
+  params?: Readonly<Record<string, string | number>>,
+): string {
+  const path = `/cases/${caseId}/${CASE_TAB_URL_NAMES[tab]}`;
+  if (!params) return path;
+  const query = new URLSearchParams(
+    Object.entries(params).map(([name, value]) => [name, String(value)]),
+  ).toString();
+  return query ? `${path}?${query}` : path;
 }
 
 export interface ResolvedCaseTab {

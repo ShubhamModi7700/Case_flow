@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { type InitialEntry, MemoryRouter } from "react-router-dom";
 
 import { api } from "../src/api";
 import DraftReviewTab, {
   DRAFT_NOTICE,
+  PREFILL_FROM_DRAFT,
   RUN_ERROR,
   findQuote,
   splitAtQuote,
 } from "../src/components/case-detail/DraftReviewTab";
 import type { AssistantSource } from "../src/services/ai";
+import type { DraftGeneration } from "../src/services/draftCreate";
+import { LocationProbe, probedNavigation, probedState, probedUrl } from "./locationProbe";
 import type { DraftReview, DraftReviewPoint } from "../src/services/draftReview";
 import type { CaseItem, DocumentItem } from "../src/types";
 
@@ -130,20 +133,24 @@ function renderTab({
   documents = DOCUMENTS,
   caseItem = CASE,
   onDocumentsChanged = vi.fn(),
+  entries,
 }: {
   canEdit?: boolean;
   documents?: DocumentItem[];
   caseItem?: CaseItem;
   onDocumentsChanged?: () => void;
+  /** Router history; the last entry is the current URL. */
+  entries?: InitialEntry[];
 } = {}) {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={entries}>
       <DraftReviewTab
         caseItem={caseItem}
         documents={documents}
         canEdit={canEdit}
         onDocumentsChanged={onDocumentsChanged}
       />
+      {entries && <LocationProbe />}
     </MemoryRouter>,
   );
   return { onDocumentsChanged };
@@ -599,5 +606,209 @@ describe("quote placement", () => {
     expect(parts.before.length).toBeLessThan(100);
     const short = splitAtQuote("Kurz ZITAT", findQuote("Kurz ZITAT", "ZITAT")!);
     expect(short.before).toBe("Kurz ");
+  });
+});
+
+// --------------------------------------- loop with Entwurf erstellen (session 4)
+
+const GENERATION_LATEST = "/cases/1/draft-generations/latest";
+const REVIEW_URL = "/cases/1/schriftsatz-pruefen";
+const GENERATION_STRATEGY = "Forderung bestreiten, keine Anerkenntnisse.";
+
+function generationFor(documentId: number, strategy = GENERATION_STRATEGY): DraftGeneration {
+  return {
+    id: 4, case_id: 1, document_id: documentId, document_filename: "KI-Entwurf.docx",
+    document_processing_status: "Ready", embedding_status: "Ready",
+    created_at: "2026-12-03T08:30:00Z", created_by: 7, prompt_version: "draft-generation-v1",
+    settings: {
+      document_type: "Stellungnahme", recipient: "Gegenseite", strategy,
+      tone: "Sachlich und bestimmt", additional_instructions: null,
+    },
+    title: "Stellungnahme", sections: [], open_issues: [], needs_source_count: 0, sources: [],
+    freshness: { status: "current", reasons: [] },
+  };
+}
+
+function fromDraft(id: string): InitialEntry[] {
+  return [`${REVIEW_URL}?entwurf=${id}`];
+}
+
+function picker(): HTMLSelectElement {
+  return panel().getByRole("combobox", { name: "Entwurf (DOCX oder PDF)" }) as HTMLSelectElement;
+}
+
+function strategyField(): HTMLTextAreaElement {
+  return panel().getByRole("textbox", { name: "Strategie (Pflichtfeld)" }) as HTMLTextAreaElement;
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function findPanel(): Promise<void> {
+  await screen.findByRole("region", { name: "Prüfung starten" });
+}
+
+describe("opened from Entwurf erstellen (?entwurf)", () => {
+  it("opens the panel, preselects the draft and prefills the generation's strategy", async () => {
+    responses[GENERATION_LATEST] = generationFor(11);
+    responses[APPROVED_SUMMARY] = { next_required_action: "Empfehlung aus der Übersicht", action_justification: "x" };
+    renderTab({ entries: fromDraft("11") });
+    await findPanel();
+    expect(picker().value).toBe("11");
+    await waitFor(() => expect(strategyField().value).toBe(GENERATION_STRATEGY));
+    expect(panel().getByText(PREFILL_FROM_DRAFT)).toBeTruthy();
+    expect((panel().getByRole("button", { name: "Prüfung starten" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(getUrls().filter((url) => url === GENERATION_LATEST)).toHaveLength(1);
+    await waitFor(() => expect(probedUrl()).toBe(REVIEW_URL));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("opens the panel over a stored review; Abbrechen closes it and a later Neue Prüfung starts empty", async () => {
+    responses[LATEST] = review();
+    responses[GENERATION_LATEST] = generationFor(11);
+    renderTab({ entries: fromDraft("11") });
+    await findPanel();
+    expect(screen.getByText("KI-Prüfung · nicht bestätigt")).toBeTruthy();
+    expect(picker().value).toBe("11");
+    await waitFor(() => expect(strategyField().value).toBe(GENERATION_STRATEGY));
+
+    await userEvent.click(panel().getByRole("button", { name: "Abbrechen" }));
+    await settle();
+    expect(screen.queryByRole("region", { name: "Prüfung starten" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Neue Prüfung" }));
+    expect(picker().value).toBe("");
+    await settle();
+    expect(strategyField().value).toBe("");
+    expect(screen.queryByText(PREFILL_FROM_DRAFT)).toBeNull();
+    expect(getUrls().filter((url) => url === GENERATION_LATEST)).toHaveLength(1);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("opens the panel without a selection when the draft is not processed yet", async () => {
+    responses[GENERATION_LATEST] = generationFor(14);
+    renderTab({ entries: fromDraft("14") });
+    await findPanel();
+    expect(picker().value).toBe("");
+    const option = within(picker()).getByRole("option", { name: /^Neu\.docx/ }) as HTMLOptionElement;
+    expect(option.disabled).toBe(true);
+    expect(option.textContent).toBe("Neu.docx – In Verarbeitung");
+    await waitFor(() => expect(strategyField().value).toBe(GENERATION_STRATEGY));
+    expect((panel().getByRole("button", { name: "Prüfung starten" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it.each([
+    ["the latest draft is another document", generationFor(18)],
+    ["no draft was generated", null],
+    ["the draft cannot be loaded", new Error("offline")],
+  ])("falls back to the normal prefill when %s", async (_label, value) => {
+    responses[GENERATION_LATEST] = value;
+    responses[APPROVED_SUMMARY] = { next_required_action: "Teilzahlung bestreiten.", action_justification: "x" };
+    renderTab({ entries: fromDraft("11") });
+    await findPanel();
+    expect(picker().value).toBe("11");
+    await waitFor(() => expect(strategyField().value).toBe("Teilzahlung bestreiten."));
+    expect(panel().getByText("Vorbelegt mit der Empfehlung aus der Fallübersicht. Bitte prüfen und anpassen.")).toBeTruthy();
+    expect(panel().queryByText(PREFILL_FROM_DRAFT)).toBeNull();
+  });
+
+  it("never replaces typed text with the generation's strategy", async () => {
+    let resolveGeneration: (value: unknown) => void = () => undefined;
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url === GENERATION_LATEST) return new Promise((resolve) => { resolveGeneration = resolve; });
+      return Promise.resolve({ data: responses[url] });
+    });
+    renderTab({ entries: fromDraft("11") });
+    await findPanel();
+    await userEvent.type(strategyField(), "Eigene Strategie");
+    resolveGeneration({ data: generationFor(11) });
+    await settle();
+    // The generation was read, and its strategy still did not replace the text.
+    expect(getUrls()).toContain(GENERATION_LATEST);
+    expect(strategyField().value).toBe("Eigene Strategie");
+    expect(screen.queryByText(PREFILL_FROM_DRAFT)).toBeNull();
+  });
+
+  it.each([
+    ["an id not in this case", "99"],
+    ["a document that is no DOCX or PDF", "13"],
+    ["a value that is not a number", "abc"],
+    ["zero", "0"],
+    ["an empty value", ""],
+  ])("ignores %s but removes it from the URL", async (_label, id) => {
+    responses[LATEST] = review();
+    renderTab({ entries: fromDraft(id) });
+    await screen.findByText("KI-Prüfung · nicht bestätigt");
+    await waitFor(() => expect(probedUrl()).toBe(REVIEW_URL));
+    await settle();
+    expect(screen.queryByRole("region", { name: "Prüfung starten" })).toBeNull();
+    expect(getUrls()).not.toContain(GENERATION_LATEST);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("ignores an unknown id without a stored review: the panel starts without a selection", async () => {
+    renderTab({ entries: fromDraft("99") });
+    await findPanel();
+    expect(picker().value).toBe("");
+    await waitFor(() => expect(probedUrl()).toBe(REVIEW_URL));
+    expect(getUrls()).not.toContain(GENERATION_LATEST);
+  });
+
+  it.each([
+    ["with a stored review", true],
+    ["without a review", false],
+  ])("changes nothing for viewers %s, but removes the parameter", async (_label, withReview) => {
+    if (withReview) responses[LATEST] = review();
+    responses[GENERATION_LATEST] = generationFor(11);
+    renderTab({ canEdit: false, entries: fromDraft("11") });
+    await screen.findByText(withReview ? "KI-Prüfung · nicht bestätigt" : "Noch keine Prüfung vorhanden.");
+    await waitFor(() => expect(probedUrl()).toBe(REVIEW_URL));
+    await settle();
+    expect(screen.queryByRole("region", { name: "Prüfung starten" })).toBeNull();
+    expect(getUrls()).toEqual([LATEST]);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("removes the parameter with replace, keeping other parameters and the router state", async () => {
+    responses[GENERATION_LATEST] = generationFor(11);
+    renderTab({
+      entries: [
+        "/cases/1/dokumente",
+        { pathname: REVIEW_URL, search: "?ansicht=kurz&entwurf=11", state: { from: "documents" } },
+      ],
+    });
+    await findPanel();
+    await waitFor(() => expect(probedUrl()).toBe(`${REVIEW_URL}?ansicht=kurz`));
+    expect(probedNavigation()).toBe("REPLACE");
+    expect(probedState()).toBe(JSON.stringify({ from: "documents" }));
+    expect(picker().value).toBe("11");
+    // No new history entry: one step back is the page before.
+    await userEvent.click(screen.getByTestId("probe-back"));
+    await waitFor(() => expect(probedUrl()).toBe("/cases/1/dokumente"));
+  });
+});
+
+describe("Zu Entwurf erstellen", () => {
+  it("links editors from a stored review to Entwurf erstellen with the review id", async () => {
+    await openResult();
+    const link = screen.getByRole("link", { name: "Zu Entwurf erstellen" });
+    expect(link.getAttribute("href")).toBe("/cases/1/entwurf-erstellen?aus_pruefung=3");
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("is shown to editors with a review only: not to viewers, nor without a review", async () => {
+    await openResult();
+    expect(screen.getByRole("link", { name: "Zu Entwurf erstellen" })).toBeTruthy();
+    cleanup();
+    await openResult({}, { canEdit: false });
+    expect(screen.queryByRole("link", { name: "Zu Entwurf erstellen" })).toBeNull();
+    cleanup();
+    responses[LATEST] = null;
+    renderTab();
+    await findPanel();
+    expect(screen.queryByRole("link", { name: "Zu Entwurf erstellen" })).toBeNull();
   });
 });

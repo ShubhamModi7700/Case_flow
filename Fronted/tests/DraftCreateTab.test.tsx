@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { type InitialEntry, MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
 
 import { api } from "../src/api";
@@ -11,9 +11,12 @@ import DraftCreateTab, {
   GENERATION_FAILED,
   POLL_INTERVAL_MS,
   POLL_MAX_READS,
+  PREFILL_FROM_REVIEW,
 } from "../src/components/case-detail/DraftCreateTab";
 import type { AssistantSource } from "../src/services/ai";
 import type { DraftGeneration } from "../src/services/draftCreate";
+import type { DraftReview } from "../src/services/draftReview";
+import { LocationProbe, probedNavigation, probedState, probedUrl } from "./locationProbe";
 import type { CaseItem, DocumentItem } from "../src/types";
 
 // Entwurf erstellen (UX simulation V5.2, p. 10). services/*.ts use the default
@@ -143,6 +146,8 @@ type TabProps = {
   documentsNote?: ReactNode;
   caseItem?: CaseItem;
   onDocumentsChanged?: () => void;
+  /** Router history; the last entry is the current URL. */
+  entries?: InitialEntry[];
 };
 
 function tree({
@@ -151,9 +156,10 @@ function tree({
   documentsNote = null,
   caseItem = CASE,
   onDocumentsChanged = vi.fn(),
+  entries,
 }: TabProps) {
   return (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={entries}>
       <DraftCreateTab
         caseItem={caseItem}
         documents={documents}
@@ -161,6 +167,7 @@ function tree({
         canEdit={canEdit}
         onDocumentsChanged={onDocumentsChanged}
       />
+      {entries && <LocationProbe />}
     </MemoryRouter>
   );
 }
@@ -719,7 +726,8 @@ describe("Grundlage card", () => {
     expect(basis().getByText("2 offene Punkte im Entwurf")).toBeTruthy();
     expect(basis().getByText("Zahlungsbehauptung und Zuordnung prüfen")).toBeTruthy();
     expect(getUrls()).not.toContain(INTELLIGENCE);
-    expect(basis().getByRole("link", { name: "Zur Schriftsatzprüfung" }).getAttribute("href")).toBe("/cases/1/schriftsatz-pruefen");
+    // The latest draft's document id (session 4).
+    expect(basis().getByRole("link", { name: "Zur Schriftsatzprüfung" }).getAttribute("href")).toBe("/cases/1/schriftsatz-pruefen?entwurf=21");
     expect(basis().queryByRole("button", { name: "Entwurf erstellen" })).toBeNull();
   });
 
@@ -750,5 +758,225 @@ describe("Grundlage card", () => {
     expect([...grid.children].map((child) => child.getAttribute("aria-label"))).toEqual([
       "Vorgaben für den Entwurf", "Grundlage für den Entwurf",
     ]);
+  });
+});
+
+// --------------------------------------- loop with Schriftsatz prüfen (session 4)
+
+const REVIEW_LATEST = "/cases/1/draft-reviews/latest";
+const CREATE_URL = "/cases/1/entwurf-erstellen";
+const REVIEW_STRATEGY = "Teilzahlung bestreiten, Aufrechnung vorbehalten.";
+
+function storedReview(extra: Partial<DraftReview> = {}): DraftReview {
+  return {
+    id: 3, case_id: 1, document_id: 21, document_filename: "KI-Entwurf.docx",
+    created_at: "2026-12-03T09:30:00Z", created_by: 7, prompt_version: "draft-review-v1",
+    strategy: REVIEW_STRATEGY, additional_instructions: "Nur ein Hinweis zur Prüfung",
+    draft_incomplete: false, draft_text_uncertain: false,
+    points: [{
+      kind: "contradiction", title: "Mögliches Teilanerkenntnis", explanation: "Zahlung als feststehend dargestellt.",
+      impact: "Hoch", draft_passage_id: "E1", draft_quote: null, supporting_source_ids: [], contradicting_source_ids: [],
+    }],
+    passages: [], sources: [], unsupported_points: 0,
+    freshness: { status: "current", reasons: [] },
+    ...extra,
+  };
+}
+
+function fromReview(id: string): InitialEntry[] {
+  return [`${CREATE_URL}?aus_pruefung=${id}`];
+}
+
+function strategyValue(): string {
+  return (form().getByRole("textbox", { name: "Strategie (Pflichtfeld)" }) as HTMLTextAreaElement).value;
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+describe("Zur Schriftsatzprüfung with the latest draft (?entwurf)", () => {
+  it("links to the latest draft also from the form behind Neuen Entwurf erstellen", async () => {
+    await openResult();
+    await userEvent.click(result().getByRole("button", { name: "Neuen Entwurf erstellen" }));
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    expect(basis().getByRole("link", { name: "Zur Schriftsatzprüfung" }).getAttribute("href")).toBe(
+      "/cases/1/schriftsatz-pruefen?entwurf=21",
+    );
+  });
+
+  it.each([
+    ["the document link is gone", { document_id: null }],
+    ["the document was deleted", { freshness: { status: "outdated" as const, reasons: ["document_deleted" as const] } }],
+  ])("is a plain link when %s", async (_label, extra) => {
+    await openResult();
+    expect(basis().getByRole("link", { name: "Zur Schriftsatzprüfung" }).getAttribute("href")).toBe(
+      "/cases/1/schriftsatz-pruefen?entwurf=21",
+    );
+    cleanup();
+    await openResult(extra);
+    expect(basis().getByRole("link", { name: "Zur Schriftsatzprüfung" }).getAttribute("href")).toBe(
+      "/cases/1/schriftsatz-pruefen",
+    );
+  });
+
+  it("gives viewers the same link", async () => {
+    await openResult({}, { canEdit: false });
+    expect(basis().getByRole("link", { name: "Zur Schriftsatzprüfung" }).getAttribute("href")).toBe(
+      "/cases/1/schriftsatz-pruefen?entwurf=21",
+    );
+  });
+});
+
+describe("opened from Schriftsatz prüfen (?aus_pruefung)", () => {
+  it("prefills the review's strategy and removes the parameter", async () => {
+    responses[REVIEW_LATEST] = storedReview();
+    responses[APPROVED_SUMMARY] = { next_required_action: "Empfehlung aus der Übersicht", action_justification: "x" };
+    renderTab({ entries: fromReview("3") });
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await waitFor(() => expect(strategyValue()).toBe(REVIEW_STRATEGY));
+    expect(form().getByText(PREFILL_FROM_REVIEW)).toBeTruthy();
+    expect(getUrls().filter((url) => url === REVIEW_LATEST)).toHaveLength(1);
+    await waitFor(() => expect(probedUrl()).toBe(CREATE_URL));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("opens the form over a stored draft; Abbrechen closes it and a later new draft uses the normal prefill", async () => {
+    responses[LATEST] = generation();
+    responses[REVIEW_LATEST] = storedReview();
+    renderTab({ entries: fromReview("3") });
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await waitFor(() => expect(strategyValue()).toBe(REVIEW_STRATEGY));
+    expect(screen.queryByRole("region", { name: "KI-Entwurf" })).toBeNull();
+
+    await userEvent.click(basis().getByRole("button", { name: "Abbrechen" }));
+    await settle();
+    expect(screen.queryByRole("region", { name: "Vorgaben für den Entwurf" })).toBeNull();
+    expect(screen.getByRole("region", { name: "KI-Entwurf" })).toBeTruthy();
+
+    await userEvent.click(result().getByRole("button", { name: "Neuen Entwurf erstellen" }));
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await settle();
+    expect(strategyValue()).toBe("");
+    expect(screen.queryByText(PREFILL_FROM_REVIEW)).toBeNull();
+    expect(getUrls().filter((url) => url === REVIEW_LATEST)).toHaveLength(1);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another review is the latest", storedReview({ id: 5 })],
+    ["the case has no review", null],
+    ["the review cannot be loaded", new Error("offline")],
+  ])("leaves a stored draft shown when %s", async (_label, value) => {
+    responses[LATEST] = generation();
+    responses[REVIEW_LATEST] = value;
+    renderTab({ entries: fromReview("3") });
+    await screen.findByRole("region", { name: "KI-Entwurf" });
+    await waitFor(() => expect(getUrls()).toContain(REVIEW_LATEST));
+    await settle();
+    expect(screen.queryByRole("region", { name: "Vorgaben für den Entwurf" })).toBeNull();
+    expect(probedUrl()).toBe(CREATE_URL);
+  });
+
+  it.each([
+    ["another review is the latest", storedReview({ id: 5 })],
+    ["the case has no review", null],
+    ["the review cannot be loaded", new Error("offline")],
+  ])("falls back to the normal prefill when %s", async (_label, value) => {
+    responses[REVIEW_LATEST] = value;
+    responses[APPROVED_SUMMARY] = { next_required_action: "Teilzahlung prüfen.", action_justification: "x" };
+    renderTab({ entries: fromReview("3") });
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await waitFor(() => expect(strategyValue()).toBe("Teilzahlung prüfen."));
+    expect(form().getByText("Vorbelegt mit der Empfehlung aus der Fallübersicht. Bitte prüfen und anpassen.")).toBeTruthy();
+    expect(form().queryByText(PREFILL_FROM_REVIEW)).toBeNull();
+  });
+
+  it("never replaces typed text with the review's strategy", async () => {
+    let resolveReview: (value: unknown) => void = () => undefined;
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url === REVIEW_LATEST) return new Promise((resolve) => { resolveReview = resolve; });
+      return Promise.resolve({ data: responses[url] });
+    });
+    renderTab({ entries: fromReview("3") });
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await typeStrategy("Eigene Strategie");
+    resolveReview({ data: storedReview() });
+    await settle();
+    // The review was read, and its strategy still did not replace the text.
+    expect(getUrls()).toContain(REVIEW_LATEST);
+    expect(strategyValue()).toBe("Eigene Strategie");
+    expect(screen.queryByText(PREFILL_FROM_REVIEW)).toBeNull();
+  });
+
+  it.each([
+    ["a value that is not a number", "abc"],
+    ["zero", "0"],
+    ["an empty value", ""],
+  ])("ignores %s without reading the review, but removes it", async (_label, id) => {
+    responses[REVIEW_LATEST] = storedReview();
+    renderTab({ entries: fromReview(id) });
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await waitFor(() => expect(probedUrl()).toBe(CREATE_URL));
+    await settle();
+    expect(getUrls()).not.toContain(REVIEW_LATEST);
+  });
+
+  it.each([
+    ["with a stored draft", true],
+    ["without a draft", false],
+  ])("changes nothing for viewers %s, but removes the parameter", async (_label, withDraft) => {
+    if (withDraft) responses[LATEST] = generation();
+    responses[REVIEW_LATEST] = storedReview();
+    renderTab({ canEdit: false, entries: fromReview("3") });
+    if (withDraft) await screen.findByRole("region", { name: "KI-Entwurf" });
+    else await screen.findByText("Noch kein Entwurf vorhanden.");
+    await waitFor(() => expect(probedUrl()).toBe(CREATE_URL));
+    await settle();
+    expect(screen.queryByRole("region", { name: "Vorgaben für den Entwurf" })).toBeNull();
+    expect(getUrls()).toEqual([LATEST]);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("removes the parameter with replace, keeping other parameters and the router state", async () => {
+    responses[REVIEW_LATEST] = storedReview();
+    renderTab({
+      entries: [
+        "/cases/1/schriftsatz-pruefen",
+        { pathname: CREATE_URL, search: "?aus_pruefung=3&ansicht=kurz", state: { from: "draft_review" } },
+      ],
+    });
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await waitFor(() => expect(probedUrl()).toBe(`${CREATE_URL}?ansicht=kurz`));
+    expect(probedNavigation()).toBe("REPLACE");
+    expect(probedState()).toBe(JSON.stringify({ from: "draft_review" }));
+    await waitFor(() => expect(strategyValue()).toBe(REVIEW_STRATEGY));
+    // No new history entry: one step back is the page before.
+    await userEvent.click(screen.getByTestId("probe-back"));
+    await waitFor(() => expect(probedUrl()).toBe("/cases/1/schriftsatz-pruefen"));
+  });
+
+  it("sends only the form's settings; nothing else from the review reaches the AI", async () => {
+    responses[REVIEW_LATEST] = storedReview();
+    vi.mocked(api.post).mockResolvedValue({ data: generation() });
+    renderTab({ entries: fromReview("3") });
+    await screen.findByRole("region", { name: "Vorgaben für den Entwurf" });
+    await waitFor(() => expect(strategyValue()).toBe(REVIEW_STRATEGY));
+    await userEvent.click(createButton());
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.post).mock.calls[0][0]).toBe(RUN);
+    const payload = vi.mocked(api.post).mock.calls[0][1];
+    expect(payload).toEqual({
+      document_type: "Stellungnahme",
+      recipient: "Gegenseite",
+      strategy: REVIEW_STRATEGY,
+      tone: "Sachlich und bestimmt",
+      additional_instructions: null,
+    });
+    const sent = JSON.stringify(payload);
+    expect(sent).not.toContain("Teilanerkenntnis");
+    expect(sent).not.toContain("Nur ein Hinweis zur Prüfung");
   });
 });

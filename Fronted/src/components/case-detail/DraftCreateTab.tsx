@@ -10,13 +10,15 @@ import {
   getLatestDraftGeneration,
   runDraftGeneration,
 } from "../../services/draftCreate";
+import { getLatestDraftReview } from "../../services/draftReview";
 import type { CaseItem, DocumentItem } from "../../types";
 import { useDocumentFileActions } from "../documents/useDocumentFileActions";
 import { formatGeneratedAt, sourceText, sourcesByIdOf, useLatestCaseIntelligence } from "./caseIntelligenceParts";
 import { caseTabUrl } from "./caseTabs";
 import { formatBerlinDate, processingChip } from "./DocumentsTab";
 import { riskItems } from "./RisksTab";
-import { STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
+import { useOnceSearchParam } from "./useOnceSearchParam";
+import { type PreferredStrategy, STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
 
 // Entwurf erstellen (UX simulation V5.2, p. 10).
 //
@@ -26,6 +28,12 @@ import { STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
 // backend stores it as a DOCX with the role "draft" (docs/plan.md, section
 // "Entwurf erstellen tab"). Layout as on p. 10: Vorgaben (or the result) at
 // the left, Grundlage at the right with the two buttons.
+//
+// The loop with Schriftsatz prüfen (docs/plan.md, "Loop (session 4)"):
+// "Zur Schriftsatzprüfung" carries ?entwurf=<document_id> of the latest draft.
+// ?aus_pruefung=<review_id> opens the form for editors and prefills the
+// strategy of that review (GET …/draft-reviews/latest). Nothing else from
+// the review is sent to the AI (Q1).
 
 type LoadState = "loading" | "error" | "ready";
 
@@ -288,9 +296,20 @@ function BasisCard({
   );
 }
 
-function ReviewLink({ caseId }: { caseId: number }) {
+export const PREFILL_FROM_REVIEW = "Vorbelegt mit der Strategie der Schriftsatzprüfung. Bitte prüfen und anpassen.";
+
+/** The latest draft's document, unless it is gone: Schriftsatz prüfen preselects it. */
+function reviewableDocumentId(generation: DraftGeneration | null, documents: DocumentItem[]): number | null {
+  if (!generation || generation.document_id === null) return null;
+  return draftDocumentStatus(generation, documents).deleted ? null : generation.document_id;
+}
+
+function ReviewLink({ caseId, documentId }: { caseId: number; documentId: number | null }) {
   return (
-    <Link to={caseTabUrl(caseId, "draft_review")} className={LINK_BUTTON}>
+    <Link
+      to={caseTabUrl(caseId, "draft_review", documentId !== null ? { entwurf: documentId } : undefined)}
+      className={LINK_BUTTON}
+    >
       Zur Schriftsatzprüfung
     </Link>
   );
@@ -360,12 +379,18 @@ function DraftForm({
   caseItem,
   documents,
   documentsNote,
+  latestGeneration,
+  preferredStrategy,
   onCancel,
   onCreated,
 }: {
   caseItem: CaseItem;
   documents: DocumentItem[];
   documentsNote: ReactNode;
+  /** The stored draft behind the form ("Neuen Entwurf erstellen"), for the link. */
+  latestGeneration: DraftGeneration | null;
+  /** The strategy of the review the user came from (?aus_pruefung). */
+  preferredStrategy: PreferredStrategy | undefined;
   onCancel: (() => void) | null;
   onCreated: (generation: DraftGeneration) => void;
 }) {
@@ -380,7 +405,7 @@ function DraftForm({
   const [extra, setExtra] = useState("");
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState("");
-  const { strategy, setStrategy, touched, prefilled } = useStrategyPrefill(caseItem);
+  const { strategy, setStrategy, touched, prefillSource } = useStrategyPrefill(caseItem, preferredStrategy);
 
   const documentTypeValue = choiceValue(documentType, documentTypeOther);
   const recipientValue = choiceValue(recipient, recipientOther);
@@ -444,9 +469,11 @@ function DraftForm({
               onChange={(event) => setStrategy(event.target.value)}
               className={FIELD}
             />
-            {prefilled && !touched && (
+            {prefillSource && !touched && (
               <p className="mt-1 text-xs text-muted">
-                Vorbelegt mit der Empfehlung aus der Fallübersicht. Bitte prüfen und anpassen.
+                {prefillSource === "preferred"
+                  ? PREFILL_FROM_REVIEW
+                  : "Vorbelegt mit der Empfehlung aus der Fallübersicht. Bitte prüfen und anpassen."}
               </p>
             )}
           </div>
@@ -503,7 +530,7 @@ function DraftForm({
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-3">
-              <ReviewLink caseId={caseItem.id} />
+              <ReviewLink caseId={caseItem.id} documentId={reviewableDocumentId(latestGeneration, documents)} />
               {onCancel && (
                 <button type="button" onClick={onCancel} disabled={running} className={SECONDARY_BUTTON}>
                   Abbrechen
@@ -678,7 +705,7 @@ function ResultView({
         generation={generation}
         actions={
           <div className="flex flex-wrap justify-end gap-3">
-            <ReviewLink caseId={caseItem.id} />
+            <ReviewLink caseId={caseItem.id} documentId={reviewableDocumentId(generation, documents)} />
           </div>
         }
       />
@@ -711,6 +738,53 @@ export default function DraftCreateTab({
   const [generation, setGeneration] = useState<DraftGeneration | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
+
+  // ?aus_pruefung=<review_id> (from Schriftsatz prüfen). Read once and removed
+  // from the URL. Editors only; used only if it is the case's latest review
+  // (the only review the backend serves), any other id is ignored.
+  const requestedReviewId = useOnceSearchParam("aus_pruefung");
+  const [reviewRequest] = useState<number | null>(() =>
+    canEdit && requestedReviewId !== null ? requestedReviewId : null,
+  );
+  const [preferredStrategy, setPreferredStrategy] = useState<PreferredStrategy | undefined>(() =>
+    reviewRequest !== null ? { loading: true, strategy: null } : undefined,
+  );
+  const [reviewMatched, setReviewMatched] = useState(false);
+  const formOpenedForReview = useRef(false);
+
+  // Read only: the strategy of the review the user came from.
+  useEffect(() => {
+    if (reviewRequest === null) return;
+    let active = true;
+    getLatestDraftReview(caseItem.id)
+      .then((review) => {
+        if (!active) return;
+        const matched = review !== null && review.id === reviewRequest;
+        setReviewMatched(matched);
+        setPreferredStrategy({ loading: false, strategy: matched ? review.strategy : null });
+      })
+      .catch((requestError: unknown) => {
+        if (!active) return;
+        console.error("Strategie der Schriftsatzprüfung konnte nicht geladen werden:", requestError);
+        setPreferredStrategy({ loading: false, strategy: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [caseItem.id, reviewRequest]);
+
+  // Coming from a review: open the form once, also over a stored draft.
+  useEffect(() => {
+    if (!reviewMatched || loadState !== "ready" || formOpenedForReview.current) return;
+    formOpenedForReview.current = true;
+    setFormOpen(true);
+  }, [reviewMatched, loadState]);
+
+  function closeForm(): void {
+    setFormOpen(false);
+    // A later "Neuen Entwurf erstellen" uses the normal prefill.
+    setPreferredStrategy(undefined);
+  }
 
   // Read only. Never starts a generation.
   useEffect(() => {
@@ -767,10 +841,12 @@ export default function DraftCreateTab({
           caseItem={caseItem}
           documents={documents}
           documentsNote={documentsNote}
-          onCancel={generation ? () => setFormOpen(false) : null}
+          latestGeneration={generation}
+          preferredStrategy={preferredStrategy}
+          onCancel={generation ? closeForm : null}
           onCreated={(result) => {
             setGeneration(result);
-            setFormOpen(false);
+            closeForm();
             void onDocumentsChanged();
           }}
         />
