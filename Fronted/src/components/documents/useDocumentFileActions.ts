@@ -60,7 +60,9 @@ export function useDocumentFileActions(onError: (message: string) => void) {
     }
   }
 
-  async function downloadDocument(document: DocumentItem): Promise<void> {
+  async function downloadDocument(
+    document: Pick<DocumentItem, "id" | "file_name">,
+  ): Promise<void> {
     try {
       setDownloadingId(document.id);
       onError("");

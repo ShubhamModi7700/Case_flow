@@ -11,6 +11,7 @@ export type TabName =
   | "risks"
   | "documents"
   | "draft_review"
+  | "draft_create"
   | "assistant"
   | "review"
   | "activity";

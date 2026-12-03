@@ -733,7 +733,7 @@ Changed: `tests/caseTabs.test.tsx` (+1), `tests/CaseDetailTabs.test.tsx` (+4: UR
 
 ## Entwurf erstellen tab
 
-p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the form, then reviewed against the file*). It is built as a new task `draft_generation` in four sessions. **Sessions 1 (backend core) and 2 (backend endpoints) are done in code on 2 December**; sessions 3–4 are open (status below).
+p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the form, then reviewed against the file*). It is built as a new task `draft_generation` in four sessions. **Sessions 1 (backend core) and 2 (backend endpoints) are done in code on 2 December, session 3 (frontend tab) on 3 December**; session 4 (the loop with Schriftsatz prüfen) is open (status below).
 
 **Why not `brief_evidence` / `brief_outline` / `brief_draft`.** Checked in code:
 - `validate_answer_sources` drops every paragraph without a valid S-id. Legal argument, transitions and requests usually cite nothing, so they vanish and the draft has holes that nobody sees.
@@ -746,7 +746,7 @@ p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the
 
 | p. 10 element | Data | Built in |
 | --- | --- | --- |
-| Tab "Entwurf erstellen", subline "Vorgaben und Quellen vor Generierung festlegen" | – | Session 3: tab `draft_create`, URL `entwurf-erstellen`, after Schriftsatz prüfen, before KI-Assistent |
+| Tab "Entwurf erstellen", subline "Vorgaben und Quellen vor Generierung festlegen" | – | Session 3 (done): tab `draft_create`, URL `entwurf-erstellen`, after Schriftsatz prüfen, before KI-Assistent |
 | Dokumenttyp "Stellungnahme" | Free text, 1–200 characters | Schema now. Session 3: dropdown Stellungnahme · Schreiben an Gegenseite · Klageerwiderung · Schriftsatz · Andere … (free text) |
 | Adressat "Gegenseite" | Free text, 1–200 characters | Schema now. Session 3: dropdown Gegenseite · Gericht · Mandant · Behörde · Andere … |
 | Strategie "Forderung bestreiten" | Required, 2–3,000 characters | Schema now. Session 3: prefill shared with Schriftsatz prüfen (approved summary → approved suggestion → `cases.next_action`) |
@@ -926,11 +926,64 @@ Indexes on `(case_id, created_at desc)` and `document_id`.
   - the role not set to draft.
 - Backend 741 → 783 passing; frontend unchanged (545).
 
+### Frontend (session 3)
+
+`components/case-detail/DraftCreateTab.tsx`, `services/draftCreate.ts`. Tab "Entwurf erstellen" (`draft_create`, URL `entwurf-erstellen`) after Schriftsatz prüfen and before KI-Assistent; KI-Assistent stays last and unchanged. `CaseDetail.tsx` passes the case, its documents, `canEdit`, `reloadDocuments` (only `GET /cases/:id/documents`) and, when the documents failed to load, the page's documents note. The tab is shown in that case too.
+
+**Shared strategy prefill** (`case-detail/useStrategyPrefill.ts`): the effect of the Schriftsatz prüfen start panel moved unchanged into one hook used by both tabs. The rule: approved summary, then approved suggestion, then `cases.next_action`; at most 3,000 characters; typed text is never replaced. It is mounted only where the form is shown, so viewers send no prefill GETs. `DraftReviewTab` behaviour and its 37 tests are unchanged.
+
+**Layout** (p. 10): heading, subline "Vorgaben und Quellen vor Generierung festlegen", two cards of equal width (`lg:grid-cols-2`). Left: the Vorgaben form or the result. Right: Grundlage, with the buttons at its bottom as on p. 10.
+
+| p. 10 element | Built as |
+| --- | --- |
+| Vorgaben card (editors only) | Dokumenttyp dropdown (Stellungnahme · Schreiben an Gegenseite · Klageerwiderung · Schriftsatz · Andere …) and Adressat dropdown (Gegenseite · Gericht · Mandant · Behörde · Andere …). "Andere …" opens a required free-text field (at most 200 characters). Strategie is required (2–3,000 characters) and prefilled (note "Vorbelegt mit der Empfehlung aus der Fallübersicht …"). Ton: dropdown with the four backend values. Zusätzliche Vorgabe is optional. Defaults: Stellungnahme, Gegenseite, Sachlich und bestimmt |
+| "Fallakte mit n Dokumenten" | Documents with a role other than `draft`; singular "1 Dokument". The page's documents note instead if the list failed to load. Subline "Fundstellen werden im Entwurf eingebunden." |
+| "Kaufvertrag und Korrespondenz" | With the form shown: "Belege aus der Fallakte" with "Belege werden bei der Erstellung aus der Fallakte gesucht." With a result: "Zitierte Dokumente". These are the sources the draft's paragraphs cite, one per document in order of first citation, up to two as "Datei, S. n" / "Datei vom TT.MM.JJJJ" / "Datei", then "+ n weitere". Sources the search found but no paragraph cites are not listed |
+| "Vorgaben und offene Prüfpunkte" | With the form shown: the open points of the Risiken snapshot (`GET …/intelligence/latest`, read only). These are the Prüfpunkte of the Risiken tab (`riskItems`). The row shows "n offene Prüfpunkte aus Risiken & Widersprüche", the first title, and "Veraltet" if the snapshot is outdated. Other cases: no snapshot, no points, or load error. The note "Nur zur Information; wird nicht an die KI übergeben." is shown; the points are never in the payload (Q4). With a result: the number and first entry of the draft's `open_issues` |
+| "Prüfung vor Freigabe" | Static, "Anschließender Second Review erforderlich." |
+| "Zur Schriftsatzprüfung" | A plain link to `schriftsatz-pruefen` for everyone (`?entwurf` follows in session 4) |
+| "Entwurf erstellen" | Editors with the form shown only. Disabled until the strategy has at least 2 characters and every "Andere …" text is filled |
+| Result card (not on p. 10) | Contents, in order: "KI-Entwurf · nicht bestätigt"; "Aktuell" / "Veraltet" · "erstellt am …" with one line per reason (`document_deleted`, `case_documents_changed`); file name (1 line) and draft title; the settings used (Dokumenttyp, Adressat, Ton, Strategie, Zusätzliche Vorgabe if set); "Verarbeitung: …"; "Herunterladen (DOCX)" (existing `GET /documents/:id/download`, hidden once the document is gone); "n Absätze ohne Fundstelle" with the hint on "[Fundstelle fehlt – prüfen]"; "Offene Punkte" as a list; for editors "Neuen Entwurf erstellen" (form with "Abbrechen") |
+
+**Processing status:**
+- Read from the live entry in the case's document list, otherwise from the generation response.
+- "Verarbeitet" (Ready, or Partial with embeddings Ready, shown as "Teilweise verarbeitet"); the Dokumente chip texts; "Indexierung nicht abgeschlossen"; "Dokument gelöscht".
+- **Polling** runs while the document is neither processed nor failed. Every 5 s it calls `reloadDocuments`, which is only a GET of the document list. It stops on processed, failed, unmount, or after 3 min (36 reads); after the time limit "Status aktualisieren" re-reads once. It never re-reads `…/latest` and never posts.
+
+**Run:**
+- Payload: `{document_type, recipient, strategy, tone, additional_instructions}`, trimmed; "Andere …" sends the typed text; an empty instruction is `null`. Timeout 300 s.
+- While it runs, the fields and buttons are disabled, with "KI-Entwurf wird erstellt … Das kann einige Minuten dauern."
+- On success the result is shown and the document list is re-read once, which starts the polling.
+- Run error: the backend's fixed texts are shown only on an exact match: "Der Entwurf konnte nicht erstellt werden. Bitte später erneut versuchen." and the audit text. Anything else shows the first one.
+
+**Requests on opening:** never a POST.
+- Viewers: only `GET …/draft-generations/latest`.
+- Editors with the form shown: also the two prefill GETs and `…/intelligence/latest`.
+- With a result shown: only `…/latest`.
+
+**States:** loading; load error with "Erneut versuchen"; no draft (editors get the form, viewers only "Noch kein Entwurf vorhanden." without the Grundlage card); running; result; run error.
+
+**Tests:**
+- `tests/DraftCreateTab.test.tsx` (53):
+  - states and the requests per role, with no POST on opening;
+  - the dropdowns with "Andere …" (required, length, button rules) and both payloads;
+  - the Risiken points never in the payload;
+  - the five prefill cases;
+  - running, the two fixed texts and four replaced details;
+  - "Neuen Entwurf erstellen" / "Abbrechen";
+  - the result card, Veraltet, the deleted document, download and its error, live status;
+  - polling: interval, stop on processed / failed / time limit / unmount, "Status aktualisieren", none when processed or deleted, start after a run;
+  - the Grundlage card: count, singular, note, Risiken points in five cases, cited documents with "+ n weitere", date, none, link and grid.
+- Changed: `tests/caseTabs.test.tsx` (+1, URL and order) and `tests/CaseDetailTabs.test.tsx` (+5: URL with props, read-only, documents note, document reload only, tab bar; order with Entwurf erstellen).
+- `useDocumentFileActions.downloadDocument` now takes `Pick<DocumentItem, "id" | "file_name">` (type only).
+- Old code (scratch copy of HEAD): `DraftCreateTab.test.tsx` errors on import; the 9 new or changed tab tests fail; the 52 others in these files pass.
+- Frontend 545 → 604 passing; backend unchanged at 783. Not checked in a browser.
+
 ### Sessions
 
 1. **Backend core: done (2 December).** Storage upload, DOCX, prompt, schemas, validation, and the two test files above.
 2. **Backend endpoints: done (2 December).** POST and GET latest, the evidence search with the shared merge, `models.DraftGeneration` and `sql/draft_generations.sql`, freshness, and the tests above.
-3. **Frontend tab p. 10: open.** `DraftCreateTab.tsx`, `services/draftCreate.ts`, strategy prefill hook shared with `DraftReviewTab.tsx`, tab registration, polling of the document status; tests.
+3. **Frontend tab p. 10: done (3 December).** `DraftCreateTab.tsx`, `services/draftCreate.ts`, strategy prefill hook shared with `DraftReviewTab.tsx`, tab registration, polling of the document status; tests (section "Frontend (session 3)").
 4. **Loop: open.** "Zur Schriftsatzprüfung" with `?entwurf=<id>` (preselect and strategy prefill on p. 9); "Zu Entwurf erstellen" on p. 9 with `?aus_pruefung=<id>` (editors only); README p. 10 built; the two open Schriftsatz prüfen decisions on drafts from Entwurf erstellen (role `draft` automatically: yes, set at creation) and on "Zu Entwurf erstellen" closed.
 
 ## Case page: load failures

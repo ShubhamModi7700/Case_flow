@@ -14,6 +14,7 @@ import { StatusBadge } from "../components/case-detail/Badges";
 import DeleteCaseModal from "../components/case-detail/DeleteCaseModal";
 import CaseAssistant from "../components/case-detail/assistant/CaseAssistant";
 import DocumentsTab from "../components/case-detail/DocumentsTab";
+import DraftCreateTab from "../components/case-detail/DraftCreateTab";
 import DraftReviewTab from "../components/case-detail/DraftReviewTab";
 import EditCaseModal from "../components/case-detail/EditCaseModal";
 import KITab from "../components/case-detail/KITab";
@@ -262,7 +263,8 @@ export default function CaseDetail() {
   }
 
   // Documents only, without the page's loading state: a draft review changes
-  // the chosen document's role, and the page must stay mounted meanwhile.
+  // the chosen document's role, a draft generation adds a document whose
+  // processing status Entwurf erstellen polls; the page must stay mounted.
   function reloadDocuments(): Promise<void> {
     return loadDocuments(true);
   }
@@ -649,6 +651,17 @@ export default function CaseDetail() {
           <DraftReviewTab
             caseItem={caseItem}
             documents={documents}
+            canEdit={canEdit}
+            onDocumentsChanged={reloadDocuments}
+          />
+        )}
+
+        {/* Rendered even without documents: the Grundlage card shows the note. */}
+        {activeTab === "draft_create" && (
+          <DraftCreateTab
+            caseItem={caseItem}
+            documents={documents}
+            documentsNote={documentsMissing ? partNote.documents : null}
             canEdit={canEdit}
             onDocumentsChanged={reloadDocuments}
           />

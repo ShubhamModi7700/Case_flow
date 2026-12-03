@@ -14,14 +14,10 @@ import {
 } from "../../services/draftReview";
 import type { CaseItem, DocumentItem } from "../../types";
 import { DocumentIcon, WarningIcon } from "../shell/ShellIcons";
-import {
-  cleanApprovedDisplayText,
-  pickApprovedRecommendation,
-  useApprovedContent,
-} from "./approvedRecommendation";
 import { badgeClass } from "./Badges";
 import { formatGeneratedAt, sourceText } from "./caseIntelligenceParts";
 import { processingChip } from "./DocumentsTab";
+import { STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
 
 // Schriftsatz prüfen (UX simulation V5.2, p. 9).
 //
@@ -73,7 +69,6 @@ export const OUTDATED_REASONS: Record<DraftReviewOutdatedReason, string> = {
   case_documents_changed: "Die Dokumente der Fallakte haben sich seitdem geändert.",
 };
 
-const STRATEGY_MAX = 3000;
 const BRAND_BUTTON =
   "rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
 const SECONDARY_BUTTON =
@@ -541,26 +536,17 @@ function DraftReviewStartPanel({
   const strategyId = useId();
   const notesId = useId();
   const [selectedDocument, setSelectedDocument] = useState("");
-  const [strategy, setStrategy] = useState("");
-  const [strategyTouched, setStrategyTouched] = useState(false);
-  const [prefilled, setPrefilled] = useState(false);
   const [notes, setNotes] = useState("");
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState("");
 
-  // Same rule as the Fallübersicht: the approved recommendation, otherwise
-  // the next action stored on the case. Read only.
-  const approved = useApprovedContent(caseItem.id, caseItem.updated_at);
-  useEffect(() => {
-    if (approved.loadState === "loading" || strategyTouched) return;
-    const action =
-      (approved.loadState === "ready"
-        ? pickApprovedRecommendation(approved.summary, approved.suggestion).action
-        : "") || cleanApprovedDisplayText(caseItem.next_action);
-    setStrategy(action.slice(0, STRATEGY_MAX));
-    setPrefilled(action !== "");
-    // Typed text is never replaced: once touched, the field is left alone.
-  }, [approved.loadState, approved.summary, approved.suggestion, caseItem.next_action, strategyTouched]);
+  // Same rule as the Fallübersicht (shared with Entwurf erstellen). Read only.
+  const {
+    strategy,
+    setStrategy,
+    touched: strategyTouched,
+    prefilled,
+  } = useStrategyPrefill(caseItem);
 
   const candidates = documents.filter(isDraftFileType);
   const canStart = selectedDocument !== "" && strategy.trim().length >= 2 && !running;
@@ -653,10 +639,7 @@ function DraftReviewStartPanel({
               maxLength={STRATEGY_MAX}
               rows={4}
               disabled={running}
-              onChange={(event) => {
-                setStrategyTouched(true);
-                setStrategy(event.target.value);
-              }}
+              onChange={(event) => setStrategy(event.target.value)}
               className="mt-2 w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink"
             />
             {prefilled && !strategyTouched && (

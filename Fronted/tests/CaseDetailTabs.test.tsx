@@ -90,6 +90,26 @@ vi.mock("../src/components/case-detail/DraftReviewTab", () => ({
     </div>
   ),
 }));
+vi.mock("../src/components/case-detail/DraftCreateTab", () => ({
+  default: ({ caseItem, documents, documentsNote, canEdit, onDocumentsChanged }: {
+    caseItem: { id: number };
+    documents: { file_name: string }[];
+    documentsNote: ReactNode;
+    canEdit: boolean;
+    onDocumentsChanged: () => Promise<void>;
+  }) => (
+    <div>
+      <p>
+        Entwurf-Inhalt {caseItem.id} {canEdit ? "bearbeitbar" : "nur-lesen"}{" "}
+        {documents.map((document) => document.file_name).join(",")}
+      </p>
+      {documentsNote && <div data-testid="entwurf-dokumente-hinweis">{documentsNote}</div>}
+      <button type="button" onClick={() => void onDocumentsChanged()}>
+        Entwurfsdokumente neu laden
+      </button>
+    </div>
+  ),
+}));
 vi.mock("../src/components/case-detail/KITab", () => ({
   default: () => <div>KI-Vorschläge-Inhalt</div>,
 }));
@@ -269,7 +289,7 @@ describe("tab bar", () => {
     const labels = tabBar().getAllByRole("button").map((button) => button.textContent);
     expect(labels).toEqual([
       "Fallübersicht", "Sachverhalt", "Was ist zu tun?", "Risiken & Widersprüche", "Dokumente",
-      "Schriftsatz prüfen", "KI-Assistent",
+      "Schriftsatz prüfen", "Entwurf erstellen", "KI-Assistent",
     ]);
     expect(tabBar().getByRole("button", { name: "Fallübersicht" }).getAttribute("aria-current")).toBe("page");
   });
@@ -295,6 +315,52 @@ describe("tab bar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Dokumente neu laden" }));
     expect(await screen.findByText("Schriftsatz-Inhalt 1 bearbeitbar entwurf.docx")).toBeTruthy();
     expect(vi.mocked(api.get).mock.calls.slice(before).map(([url]) => url)).toEqual(["/cases/1/documents"]);
+  });
+
+  it("opens Entwurf erstellen at /cases/1/entwurf-erstellen with the case, its documents and edit right", async () => {
+    open("/cases/1/entwurf-erstellen");
+    expect(await screen.findByText("Entwurf-Inhalt 1 bearbeitbar kaufvertrag.pdf")).toBeTruthy();
+    expect(path()).toBe("/cases/1/entwurf-erstellen");
+    expect(tabBar().getByRole("button", { name: "Entwurf erstellen" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByTestId("entwurf-dokumente-hinweis")).toBeNull();
+  });
+
+  it("passes read-only to Entwurf erstellen without edit rights", async () => {
+    responses["/cases/1"] = { ...CASE, user_can_edit: false };
+    open("/cases/1/entwurf-erstellen");
+    expect(await screen.findByText("Entwurf-Inhalt 1 nur-lesen kaufvertrag.pdf")).toBeTruthy();
+  });
+
+  it("keeps Entwurf erstellen open with the documents note when the documents fail to load", async () => {
+    const original = vi.mocked(api.get).getMockImplementation()!;
+    vi.mocked(api.get).mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === "/cases/1/documents") throw new Error("down");
+      return original(url, ...rest);
+    });
+    open("/cases/1/entwurf-erstellen");
+    expect(await screen.findByText(/Entwurf-Inhalt 1 bearbeitbar/)).toBeTruthy();
+    expect(screen.getByTestId("entwurf-dokumente-hinweis").textContent).toContain("Dokumente");
+  });
+
+  it("reloads only the documents for Entwurf erstellen and keeps the tab mounted", async () => {
+    open("/cases/1/entwurf-erstellen");
+    await screen.findByText(/Entwurf-Inhalt 1/);
+    responses["/cases/1/documents"] = [
+      DOCUMENT,
+      { ...DOCUMENT, id: 6, file_name: "KI-Entwurf.docx", document_role: "draft" },
+    ];
+    const before = vi.mocked(api.get).mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Entwurfsdokumente neu laden" }));
+    expect(await screen.findByText("Entwurf-Inhalt 1 bearbeitbar kaufvertrag.pdf,KI-Entwurf.docx")).toBeTruthy();
+    expect(vi.mocked(api.get).mock.calls.slice(before).map(([url]) => url)).toEqual(["/cases/1/documents"]);
+  });
+
+  it("opens Entwurf erstellen from the tab bar, between Schriftsatz prüfen and KI-Assistent", async () => {
+    open("/cases/1");
+    await screen.findByText("Übersicht-Inhalt");
+    await userEvent.click(tabBar().getByRole("button", { name: "Entwurf erstellen" }));
+    expect(path()).toBe("/cases/1/entwurf-erstellen");
+    expect(await screen.findByText(/Entwurf-Inhalt 1/)).toBeTruthy();
   });
 
   it("opens the tab from the tab bar and keeps KI-Assistent at its URL", async () => {
