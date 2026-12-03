@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import App from "../src/App";
@@ -117,9 +117,49 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// GETs every case view makes on its own: the four case parts and the header
+// badge for open AI suggestions.
+const CASE_GETS = [
+  CASE_URL, TASKS_URL, DOCUMENTS_URL, TIMELINE_URL,
+  "/cases/1/ai-suggestions", "/cases/1/management-summaries",
+];
+// Plus what the overview loads: server date and approved recommendation.
+const OVERVIEW_GETS = [...CASE_GETS, "/dashboard/today", "/cases/1/management-summaries/latest-approved"];
+// Plus the AI analysis the Sachverhalt shows.
+const SACHVERHALT_GETS = [...CASE_GETS, "/cases/1/assistant/intelligence/latest"];
+
 function open(path: string) {
   window.history.replaceState(null, "", path);
   render(<App />);
+}
+
+/**
+ * Opens the page and lets it finish its initial requests: render inside act so
+ * effects and the requests they start run, then wait until every GET in
+ * initialGets has been made and all requests so far have settled.
+ */
+async function openSettled(path: string, initialGets: string[]) {
+  window.history.replaceState(null, "", path);
+  await act(async () => {
+    render(<App />);
+  });
+  await settle(initialGets);
+}
+
+/**
+ * Waits until every URL in expected was requested, then until no request is
+ * pending and none follows (a settled request can start the next one).
+ */
+async function settle(expected: string[] = []) {
+  await waitFor(() => expect(callsSince(0)).toEqual(expect.arrayContaining(expected)));
+  let count: number;
+  do {
+    count = vi.mocked(api.get).mock.calls.length;
+    await act(async () => {
+      await Promise.allSettled(vi.mocked(api.get).mock.results.map((result) => result.value));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  } while (vi.mocked(api.get).mock.calls.length !== count);
 }
 
 function tabBar() {
@@ -134,11 +174,15 @@ function callsSince(before: number): string[] {
   return vi.mocked(api.get).mock.calls.slice(before).map(([url]) => url as string);
 }
 
+// Call only after openSettled, so the page's own initial requests are done
+// and cannot be counted as the retry's.
 async function retry(note: HTMLElement, url: string, expected: string | RegExp) {
   delete failing[url];
+  await settle();
   const before = vi.mocked(api.get).mock.calls.length;
   await userEvent.click(within(note).getByRole("button", { name: "Erneut versuchen" }));
   expect(await screen.findByText(expected)).toBeTruthy();
+  await settle();
   expect(callsSince(before)).toEqual([url]);
 }
 
@@ -221,7 +265,7 @@ describe("tasks fail", () => {
   });
 
   it("overview: Erneut versuchen reloads only the tasks", async () => {
-    open("/cases/1");
+    await openSettled("/cases/1", OVERVIEW_GETS);
     await screen.findByText("Die Aufgaben konnten nicht geladen werden.");
     await retry(alertWith("Die Aufgaben"), TASKS_URL, "Akte prüfen");
     expect(screen.queryByText("Die Aufgaben konnten nicht geladen werden.")).toBeNull();
@@ -229,7 +273,7 @@ describe("tasks fail", () => {
   });
 
   it("Was ist zu tun? shows the note instead of the tab, and retry reloads only the tasks", async () => {
-    open("/cases/1/was-ist-zu-tun");
+    await openSettled("/cases/1/was-ist-zu-tun", CASE_GETS);
     const note = await screen.findByRole("alert");
     expect(note.textContent).toContain("Die Aufgaben konnten nicht geladen werden.");
     expect(screen.queryByText(/Was-ist-zu-tun-Inhalt/)).toBeNull();
@@ -238,7 +282,7 @@ describe("tasks fail", () => {
   });
 
   it("Sachverhalt marks the task dates as missing, with retry", async () => {
-    open("/cases/1/sachverhalt");
+    await openSettled("/cases/1/sachverhalt", SACHVERHALT_GETS);
     expect(await screen.findByText("Termine aus Aufgaben nicht geladen")).toBeTruthy();
     expectNoDeveloperText();
     await retry(alertWith("Die Aufgaben"), TASKS_URL, /Akte prüfen/);
@@ -258,7 +302,7 @@ describe("documents fail", () => {
   });
 
   it("the overview shows no document count but the note", async () => {
-    open("/cases/1");
+    await openSettled("/cases/1", OVERVIEW_GETS);
     await screen.findByRole("heading", { level: 1 });
     const tiles = within(await screen.findByRole("navigation", { name: "Fallbereiche im Überblick" }));
     expect(tiles.getByRole("link", { name: /Dokumente/ }).textContent).toContain("Nicht geladen");
@@ -269,7 +313,7 @@ describe("documents fail", () => {
   });
 
   it("Dokumente shows the note instead of an empty list; retry reloads only the documents", async () => {
-    open("/cases/1/dokumente");
+    await openSettled("/cases/1/dokumente", CASE_GETS);
     const note = await screen.findByRole("alert");
     expect(note.textContent).toContain("Die Dokumente konnten nicht geladen werden.");
     expect(screen.queryByText("Dokumente der Fallakte")).toBeNull();
@@ -279,7 +323,7 @@ describe("documents fail", () => {
   });
 
   it("Schriftsatz prüfen shows the note; retry reloads only the documents", async () => {
-    open("/cases/1/schriftsatz-pruefen");
+    await openSettled("/cases/1/schriftsatz-pruefen", CASE_GETS);
     const note = await screen.findByRole("alert");
     expect(note.textContent).toContain("Die Dokumente konnten nicht geladen werden.");
     expect(screen.queryByText(/Schriftsatz-Inhalt/)).toBeNull();
@@ -288,7 +332,7 @@ describe("documents fail", () => {
   });
 
   it("KI-Vorschläge prüfen shows the note; retry reloads only the documents", async () => {
-    open("/cases/1/ki-pruefung");
+    await openSettled("/cases/1/ki-pruefung", CASE_GETS);
     const note = await screen.findByRole("alert");
     expect(note.textContent).toContain("Die Dokumente konnten nicht geladen werden.");
     expectNoDeveloperText();
@@ -319,7 +363,7 @@ describe("timeline fails", () => {
   });
 
   it("the overview tile shows no count; retry reloads only the timeline", async () => {
-    open("/cases/1");
+    await openSettled("/cases/1", OVERVIEW_GETS);
     await screen.findByRole("heading", { level: 1 });
     const tiles = within(await screen.findByRole("navigation", { name: "Fallbereiche im Überblick" }));
     expect(tiles.getByRole("link", { name: /Verlauf/ }).textContent).toContain("Nicht geladen");
@@ -329,7 +373,7 @@ describe("timeline fails", () => {
   });
 
   it("the Verlauf view shows the note; retry reloads only the timeline", async () => {
-    open("/cases/1/aktivitaeten");
+    await openSettled("/cases/1/aktivitaeten", CASE_GETS);
     const note = await screen.findByRole("alert");
     expect(note.textContent).toContain("Der Verlauf konnte nicht geladen werden.");
     expectNoDeveloperText();
