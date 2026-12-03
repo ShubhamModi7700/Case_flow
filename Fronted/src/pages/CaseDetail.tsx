@@ -492,14 +492,6 @@ export default function CaseDetail() {
             ) : null}
           </Link>
 
-          <Link
-            to={caseTabUrl(caseItem.id, "activity")}
-            state={navigationState}
-            className="px-2 py-2 text-sm font-semibold text-brand hover:underline"
-          >
-            Verlauf anzeigen
-          </Link>
-
           {canEdit && (
           <button
             type="button"

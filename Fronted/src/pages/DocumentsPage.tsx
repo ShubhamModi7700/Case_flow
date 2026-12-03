@@ -178,7 +178,7 @@ function readStatusFilter(value: string | null): "all" | StatusGroup {
 
 // Styles of Alle Vorgänge (CaseList.tsx) and the design tokens in index.css.
 const CONTROL =
-  "rounded-control border border-line bg-surface px-4 py-2.5 text-sm text-ink-soft";
+  "rounded-control border border-line bg-surface px-4 py-2.5 text-sm text-ink-soft disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY_BUTTON =
   "rounded-control bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50";
 const SECONDARY_BUTTON =
@@ -228,6 +228,12 @@ export default function DocumentsPage() {
   const caseFilter = searchParams.get("case_id") || "all";
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  // True once a load succeeded, false after a failed one; not reset when a
+  // load starts, so a reload after an action keeps the filters usable. While
+  // false the chips show no counts and the filters are disabled: a "0" would
+  // read as "no documents" when the list is only missing.
+  const [listLoaded, setListLoaded] = useState(false);
+  const listUnavailable = !listLoaded;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [showUpload, setShowUpload] = useState(false);
@@ -339,9 +345,11 @@ export default function DocumentsPage() {
       }
 
       setDocuments(documentResponse.data);
+      setListLoaded(true);
     } catch (requestError) {
       console.error("Loading documents failed:", requestError);
       setLoadFailed(true);
+      setListLoaded(false);
       setError(
         httpStatus(requestError) === 401
           ? SESSION_EXPIRED
@@ -1231,17 +1239,23 @@ export default function DocumentsPage() {
                 key={chip.value}
                 type="button"
                 aria-pressed={pressed}
+                disabled={listUnavailable}
                 onClick={() =>
                   updateParams({ status: chip.value === "all" ? null : chip.value })
                 }
-                className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
+                className={`rounded-full border px-4 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
                   pressed
                     ? "border-brand bg-brand text-white"
                     : "border-line bg-surface text-ink-soft hover:bg-brand-soft"
                 }`}
               >
-                {chip.label}{" "}
-                <span className="tabular-nums">({statusCounts[chip.value]})</span>
+                {chip.label}
+                {!listUnavailable && (
+                  <>
+                    {" "}
+                    <span className="tabular-nums">({statusCounts[chip.value]})</span>
+                  </>
+                )}
               </button>
             );
           })}
@@ -1257,12 +1271,14 @@ export default function DocumentsPage() {
             }}
             placeholder="Dateiname, Unternehmen, Fall suchen..."
             aria-label="Dokumente suchen"
+            disabled={listUnavailable}
             className={`w-full sm:w-72 ${CONTROL}`}
           />
           <select
             aria-label="Fall filtern"
             value={caseFilter}
             onChange={(event) => changeCaseFilter(event.target.value)}
+            disabled={listUnavailable}
             className={`max-w-56 ${CONTROL}`}
           >
             <option value="all">Alle Fälle</option>
@@ -1273,7 +1289,7 @@ export default function DocumentsPage() {
             {cases.map((item) => <option key={item.id} value={item.id}>{getCaseLabel(item)}</option>)}
           </select>
           {hasActiveFilter && (
-            <button type="button" onClick={resetFilters} className={GHOST_BUTTON}>
+            <button type="button" onClick={resetFilters} disabled={listUnavailable} className={GHOST_BUTTON}>
               Zurücksetzen
             </button>
           )}

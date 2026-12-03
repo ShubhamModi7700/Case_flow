@@ -380,3 +380,19 @@ describe("timeline fails", () => {
     await retry(note, TIMELINE_URL, "Verlauf-Inhalt: Notiz angelegt");
   });
 });
+
+// 3 December: the header link "Verlauf anzeigen" was removed; the real
+// Fallübersicht tile is the way to the Verlauf view.
+describe("Verlauf through the Fallübersicht tile", () => {
+  it("opens the Verlauf from the tile and closes back to the Fallübersicht", async () => {
+    await openSettled("/cases/1", OVERVIEW_GETS);
+    const tiles = within(await screen.findByRole("navigation", { name: "Fallbereiche im Überblick" }));
+    await userEvent.click(tiles.getByRole("link", { name: /Verlauf/ }));
+    expect(window.location.pathname).toBe("/cases/1/aktivitaeten");
+    expect(await screen.findByText("Verlauf-Inhalt: Notiz angelegt")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("link", { name: "Schließen" }));
+    expect(window.location.pathname).toBe("/cases/1/falluebersicht");
+    expect(await screen.findByRole("navigation", { name: "Fallbereiche im Überblick" })).toBeTruthy();
+  });
+});

@@ -137,7 +137,7 @@ Every visible difference between `docs/simulation/p02.png` and `pages/WeekPage.t
 
 ## Case page compared with p. 4
 
-Every visible difference between `docs/simulation/p04.png` and the case header (`pages/CaseDetail.tsx`, `Badges.tsx`, `TabButton.tsx`) and `OverviewTab.tsx`, 1 December. Sizes measured in the image (1 image px = 0.87 CSS px). Data shown, functions (Fall bearbeiten, Fall löschen, KI-Vorschläge prüfen, Verlauf anzeigen), tabs and URLs unchanged.
+Every visible difference between `docs/simulation/p04.png` and the case header (`pages/CaseDetail.tsx`, `Badges.tsx`, `TabButton.tsx`) and `OverviewTab.tsx`, 1 December. Sizes measured in the image (1 image px = 0.87 CSS px). Data shown, functions (Fall bearbeiten, Fall löschen, KI-Vorschläge prüfen, Verlauf anzeigen), tabs and URLs unchanged. ("Verlauf anzeigen" was removed from the header on 3 December; section "Case page: load failures".)
 
 **Case header and tab bar**
 
@@ -150,7 +150,7 @@ Every visible difference between `docs/simulation/p04.png` and the case header (
 | About 32 px between title and badges (app 20 px) | fix | `gap-x-8`; the wider gap after the demo title comes from its fixed width |
 | Header badge "Aktiv" (green), while the glance cell says "In Bearbeitung" | needs data/decision | Status kept (decision list) |
 | Header badge "Neuer Eingang" | needs data/decision | The data exists (`is_new_incoming`), but showing it adds data (decision list) |
-| KI-Vorschläge prüfen, Verlauf anzeigen, Fall bearbeiten, Fall löschen, department line, CF-0001 instead of DEMO-0457 | real data | Kept |
+| KI-Vorschläge prüfen, Verlauf anzeigen, Fall bearbeiten, Fall löschen, department line, CF-0001 instead of DEMO-0457 | real data | Kept; "Verlauf anzeigen" removed on 3 December (Verlauf through the Fallübersicht tile) |
 | Tabs spread over the full width, about 29 px side padding, active label semibold (app packed left, regular) | fix | `xl:justify-between`, `px-7`, active `font-semibold` |
 | Active tab about 6 px above the line (app 12 px) | fix | `pb-1.5` |
 | Schriftsatz prüfen / Entwurf erstellen missing, KI-Assistent extra | real data | Phase 3: Schriftsatz prüfen added on 2 December; Entwurf erstellen still missing |
@@ -278,7 +278,7 @@ Six display defects seen on case CF-0007, fixed on 1 December, frontend only. Fu
 
 | Place | Defect | Now |
 | --- | --- | --- |
-| Case header (`pages/CaseDetail.tsx`) | KI-Vorschläge prüfen, Verlauf anzeigen, Fall bearbeiten and Fall löschen shared the row with the title and squeezed it to half the width | The buttons sit at the right of the breadcrumb line (`justify-between`, wrapping on narrow screens), vertical padding 8 px instead of 12 px; the title has the full width, still at most 2 lines with the full text in `title` |
+| Case header (`pages/CaseDetail.tsx`) | KI-Vorschläge prüfen, Verlauf anzeigen, Fall bearbeiten and Fall löschen shared the row with the title and squeezed it to half the width | The buttons sit at the right of the breadcrumb line (`justify-between`, wrapping on narrow screens), vertical padding 8 px instead of 12 px; the title has the full width, still at most 2 lines with the full text in `title`. "Verlauf anzeigen" was removed on 3 December |
 | Fallübersicht (`OverviewTab.tsx`) | The 30 px recommended action had no limit and ran to 8 lines | `line-clamp-2`, full text in `title`; "Begründung anzeigen" unchanged |
 | Sachverhalt (`SachverhaltTab.tsx`) | Event dates stored as ISO ("2026-07-30") were shown as is; sources as wrapping grey chips | ISO dates as dd.mm.yyyy via `formatApiDate` (other texts, e.g. "Anfang Juli 2026", unchanged); sources with `SourceList variant="plain"`: one line separated by " · ", all in `title`, the 3.9 note kept |
 | Was ist zu tun? (`TodoTab.tsx`) | The same document appeared several times under QUELLE: the sources are one per chunk, and several chunks of a page gave the same "Datei, S. n" | Each document and page once (unavailable sources once per file and reason), in the order of first citation, on one line, the full list in `title`. "Belege zum Fallkontext (n)" in the Fallübersicht still counts per chunk |
@@ -1084,6 +1084,12 @@ Open follow-ups (backend or other pages, not changed):
 
 **Tests (2 December):** shared pattern `tests/developerText.ts` (backend/server/route words, status codes, `#id`, exception and Pydantic wording, "Embedding"). New `tests/CreateCase.test.tsx` (9) and `tests/Users.test.tsx` (6); `DocumentsPage.test.tsx` +8 (statuses, failure texts, upload rows, routing history and suggestion, non-whitelisted detail, no answer, 401); `DocumentsTab.test.tsx` +1; `ProcessingWarnings.test.tsx` +1; `ProcessingMonitoringPage.test.tsx` +3 (failed refresh, invalid refresh answer, note text). 12 existing tests adapted to the new texts. Old code (scratch copy of HEAD): all 28 new tests fail, and 9 of the 12 adapted; the other 3 check kept behaviour (whitelisted 409 text, fixed failure text in the tab, load error text). Frontend 517 → 545 passing; backend unchanged at 673. Not checked in a browser.
 
+**Dokumente page and case header (3 December).** Frontend only, same rule: no wrong "0" when data is missing.
+- Dokumente page (`pages/DocumentsPage.tsx`): until a load of the list succeeds (first load, failed load, retry after a failure), the status chips show their labels without counts ("Alle", "Fehler", not "Alle (0)", "Fehler (0)") and are disabled, as are the search field, the case filter and "Zurücksetzen". A `?status=` from the URL stays marked; the URL parameters are kept and apply once the list has loaded. A reload after an action (upload, delete, assignment) keeps the chips usable, as before, because the list was loaded already (`listLoaded` is set on success and cleared on failure, not when a load starts).
+- Case header (`pages/CaseDetail.tsx`): the link "Verlauf anzeigen" was removed. The Verlauf is opened through the tile "Verlauf" in the Fallübersicht; `/cases/:id/aktivitaeten` and "Schließen" (back to the tab the user came from, else Fallübersicht) are unchanged. "KI-Vorschläge prüfen" unchanged. Proposal for the manager in the decision list.
+
+**Tests (3 December):** `DocumentsPage.test.tsx` +2 (failed load: chips without counts, chips and filters disabled, a chip click does not change `?status=`, counts and filters back after a successful retry; same while the first load is pending). `CaseDetailTabs.test.tsx`: "Verlauf anzeigen" replaced by three tests (no Verlauf link in the header; `/aktivitaeten` with `from` closes back to Was ist zu tun?; opened directly, closes to Fallübersicht), breadcrumb test adapted. `CaseDetailLoadFailures.test.tsx` +1 (the real Fallübersicht tile opens the Verlauf, "Schließen" returns). Old code (scratch copy of HEAD): the 3 new regression tests fail (both Dokumente tests, no Verlauf link in the header); the tile, URL and return tests are guards and pass there. Frontend 644 → 649 passing, type check clean; backend unchanged at 783. Not checked in a browser.
+
 ## Navigation shell and design tokens
 
 The application frame from p. 1–4 is in place (`App.tsx`, `components/shell/`). Page contents are unchanged. The frame has three parts:
@@ -1158,7 +1164,7 @@ Five working functions have no screen in V5.2. Each needs a decision before the 
 | --- | --- | --- |
 | Approval of AI suggestions and management summaries | Tab "KI-Vorschläge prüfen" (`KITab.tsx`) | Keep. It is the mechanism behind "Fachliche Freigaben bleiben beim verantwortlichen Anwalt" (p. 20). **Done:** "KI-Vorschläge prüfen" with the pending count in the case header opens `/cases/:id/ki-pruefung`. |
 | Tasks: create, assign, complete | Tab "Aufgaben" | **Done:** in "Was ist zu tun?", as numbered items after the approved recommendation; completed tasks in a collapsed section; the form below the list (section "Was ist zu tun? tab"). |
-| Activity log | Tab "Verlauf" | **Done (interim):** link "Verlauf anzeigen" in the case header, `/cases/:id/aktivitaeten`. A link in Fallübersicht can follow with its new layout. |
+| Activity log | Tab "Verlauf" | **Done:** reachable through the tile "Verlauf" in the Fallübersicht, `/cases/:id/aktivitaeten`; "Schließen" returns to the tab the user came from (Fallübersicht when opened directly). The header link "Verlauf anzeigen" was removed on 3 December (proposal in the decision list). |
 | Free question-and-answer chat on the case | Tab "KI-Assistent" | **Interim:** last tab, until phase 3. Then attach to the search field in the top bar, or keep as an eighth tab. |
 | Fall anlegen, Fall bearbeiten, Fall löschen, access rights, user administration | Sidebar and case header | Button on "Meine Fälle"; user administration under Einstellungen. |
 
@@ -1606,6 +1612,7 @@ Needed during phase 1:
 - [ ] Case header badge: p. 4 shows "Aktiv" (green) next to the title and "In Bearbeitung" (blue) in Fall auf einen Blick. The app shows the case status in both places, in blue. Show an Aktiv / Archiviert / Abgeschlossen badge in the header instead, and should each status get its own colour?
 - [ ] "Neuer Eingang" badge in the case header (p. 4): the data now exists (`is_new_incoming` per document from `GET /cases/:id/documents`, which the case page already loads). Show it when at least one document is new?
 - [ ] Risiken tile in Fallübersicht ("3 Prüfpunkte" on p. 4): the count needs the stored snapshot (`GET …/intelligence/latest`, one extra request on the overview). Add it, or leave the tile out?
+- [ ] Proposal for the manager (3 December): KI-Prüfung and Verlauf in the case header. "KI-Vorschläge prüfen" stays in the header with the number of pending items (`/cases/:id/ki-pruefung`). The header link "Verlauf anzeigen" was removed; the Verlauf is opened through the tile "Verlauf" in the Fallübersicht (`/cases/:id/aktivitaeten`, still valid, "Schließen" back to the previous tab). Confirm, or bring a header link back?
 - [x] Label "Fallvorschau" on rows 2 and later of Heute wichtig: renamed to "Fall öffnen" (30 November), in the lighter style. It opens the full case; the preview pages (p. 11–19) are not built.
 
 * [ ] Was removing the "Fall-Intelligence" start button from KI-Assistent in commit 2aa56a1 ("fixing bug", 16 November) on purpose? The analysis can now be started from the Sachverhalt tab; KI-Assistent still contains the unused `CaseIntelligenceView`.

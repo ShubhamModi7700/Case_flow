@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import DocumentsPage from "../src/pages/DocumentsPage";
@@ -622,6 +622,68 @@ describe("Dokumente page: error states in German", () => {
     await userEvent.click(within(alert).getByRole("button", { name: "Erneut versuchen" }));
     expect(await screen.findByRole("table")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // 3 December: "Alle (0)" and "Fehler (0)" read as "no documents" while the
+  // list only failed to load.
+  const CHIP_LABELS = ["Alle", "Bereit", "Teilweise verarbeitet", "Ausstehend", "Fehler"];
+
+  function chips(): HTMLButtonElement[] {
+    return within(screen.getByRole("group", { name: "Status" })).getAllByRole("button") as HTMLButtonElement[];
+  }
+
+  function filterControls(): HTMLInputElement[] {
+    return [
+      screen.getByRole("searchbox", { name: "Dokumente suchen" }),
+      screen.getByRole("combobox", { name: "Fall filtern" }),
+    ] as HTMLInputElement[];
+  }
+
+  it("shows the chips without counts and disables the filters after a failed load, until a retry succeeds", async () => {
+    documentsError = axiosError(500);
+    await renderPage("/documents?search=vertrag&status=failed");
+    const alert = await screen.findByRole("alert");
+
+    expect(chips().map((chip) => chip.textContent)).toEqual(CHIP_LABELS);
+    expect(document.body.textContent).not.toMatch(/\(\d+\)/);
+    for (const chip of chips()) expect(chip.disabled).toBe(true);
+    for (const control of filterControls()) expect(control.disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Zurücksetzen" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Alle" }));
+    expect(currentSearch().get("status")).toBe("failed");
+
+    documentsError = null;
+    await userEvent.click(within(alert).getByRole("button", { name: "Erneut versuchen" }));
+    await screen.findByText(`von ${DOCUMENTS.length} Dokumenten`, { exact: false });
+    expect(screen.getByRole("button", { name: `Alle (${DOCUMENTS.length})` })).toBeTruthy();
+    for (const chip of chips()) expect(chip.disabled).toBe(false);
+    for (const control of filterControls()) expect(control.disabled).toBe(false);
+  });
+
+  it("shows no counts and disables the filters while the list is still loading", async () => {
+    let resolveDocuments!: (value: { data: DocumentItem[] }) => void;
+    const base = vi.mocked(api.get).getMockImplementation()!;
+    vi.mocked(api.get).mockImplementation(async (url: string) =>
+      url === "/documents"
+        ? new Promise((resolve) => { resolveDocuments = resolve; })
+        : base(url),
+    );
+    render(
+      <MemoryRouter initialEntries={["/documents"]}>
+        <DocumentsPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Dokumente werden geladen...")).toBeTruthy();
+    expect(chips().map((chip) => chip.textContent)).toEqual(CHIP_LABELS);
+    for (const chip of chips()) expect(chip.disabled).toBe(true);
+    for (const control of filterControls()) expect(control.disabled).toBe(true);
+
+    await act(async () => resolveDocuments({ data: DOCUMENTS }));
+    await screen.findByRole("table");
+    expect(screen.getByRole("button", { name: `Alle (${DOCUMENTS.length})` })).toBeTruthy();
+    for (const chip of chips()) expect(chip.disabled).toBe(false);
   });
 
   it("shows the load error without a server text when there is no answer", async () => {

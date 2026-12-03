@@ -462,7 +462,6 @@ describe("case header", () => {
 
     const actions = [
       screen.getByRole("link", { name: /^KI-Vorschläge prüfen/ }),
-      screen.getByRole("link", { name: "Verlauf anzeigen" }),
       screen.getByRole("button", { name: "Fall bearbeiten" }),
       screen.getByRole("button", { name: "Fall löschen" }),
     ];
@@ -530,15 +529,35 @@ describe("case header", () => {
     expect(screen.getByRole("link", { name: "KI-Vorschläge prüfen" })).toBeTruthy();
   });
 
-  it("opens the activity log from Verlauf anzeigen and closes back to the tab", async () => {
+  // 3 December: Verlauf is reached through the Fallübersicht tile only
+  // (tested in CaseDetailLoadFailures.test.tsx, which renders the real tile).
+  it("has no Verlauf link in the header", async () => {
+    auth.role = "Manager";
     open("/cases/1/was-ist-zu-tun");
     await screen.findByText(/Was-ist-zu-tun-Inhalt/);
-    await userEvent.click(screen.getByRole("link", { name: "Verlauf anzeigen" }));
-    expect(path()).toBe("/cases/1/aktivitaeten");
+    expect(screen.queryByRole("link", { name: "Verlauf anzeigen" })).toBeNull();
+    const header = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
+    for (const link of within(header).getAllByRole("link")) {
+      expect(link.getAttribute("href")).not.toContain("aktivitaeten");
+    }
+    expect(within(header).getByRole("link", { name: /^KI-Vorschläge prüfen/ })).toBeTruthy();
+  });
+
+  it("keeps the Verlauf URL and closes back to the tab the user came from", async () => {
+    window.history.replaceState({ usr: { from: "todo" }, key: "t", idx: 0 }, "", "/cases/1/aktivitaeten");
+    render(<App />);
     expect(await screen.findByText("Verlauf-Inhalt")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Verlauf" })).toBeTruthy();
 
     await userEvent.click(screen.getByRole("link", { name: "Schließen" }));
     expect(path()).toBe("/cases/1/was-ist-zu-tun");
+  });
+
+  it("closes a directly opened Verlauf to the Fallübersicht", async () => {
+    open("/cases/1/aktivitaeten");
+    expect(await screen.findByText("Verlauf-Inhalt")).toBeTruthy();
+    await userEvent.click(screen.getByRole("link", { name: "Schließen" }));
+    expect(path()).toBe("/cases/1/falluebersicht");
   });
 
   it.each([
