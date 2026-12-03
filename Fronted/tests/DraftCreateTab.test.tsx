@@ -580,9 +580,27 @@ describe("polling the document status", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   }
 
+  /**
+   * Like openResult, but inside act: the GET, the render and its effects
+   * (which start the interval) are flushed before act returns. findByRole
+   * alone resolves once the card is in the DOM; React runs the effects in a
+   * separate Scheduler task, which can come after the test has already
+   * advanced the fake clock (flaky "got 0 times").
+   */
+  async function openPolledResult(extra: Partial<DraftGeneration>, props: TabProps = {}) {
+    responses[LATEST] = generation(extra);
+    let rendered!: ReturnType<typeof renderTab>;
+    await act(async () => {
+      rendered = renderTab(props);
+    });
+    expect(screen.getByRole("region", { name: "KI-Entwurf" })).toBeTruthy();
+    return rendered;
+  }
+
   it("re-reads only the document list every 5 s while the draft is not processed", async () => {
     useIntervalTimers();
-    const { onDocumentsChanged } = await openResult(PENDING);
+    const { onDocumentsChanged } = await openPolledResult(PENDING);
+    expect(vi.getTimerCount()).toBe(1);
     expect(document.querySelector("[data-processing-status]")?.textContent).toBe("Wartet auf Verarbeitung");
     expect(onDocumentsChanged).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS));
@@ -595,7 +613,8 @@ describe("polling the document status", () => {
 
   it("stops once the document list shows the draft processed", async () => {
     useIntervalTimers();
-    const { onDocumentsChanged, rerender } = await openResult(PENDING);
+    const { onDocumentsChanged, rerender } = await openPolledResult(PENDING);
+    expect(vi.getTimerCount()).toBe(1);
     act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS));
     expect(onDocumentsChanged).toHaveBeenCalledTimes(1);
     rerender({ documents: [...DOCUMENTS, doc(21, "KI-Entwurf.docx", { document_role: "draft" })] });
@@ -606,15 +625,18 @@ describe("polling the document status", () => {
 
   it("stops when processing failed", async () => {
     useIntervalTimers();
-    const { onDocumentsChanged, rerender } = await openResult(PENDING);
+    const { onDocumentsChanged, rerender } = await openPolledResult(PENDING);
+    expect(vi.getTimerCount()).toBe(1);
     rerender({ documents: [doc(21, "KI-Entwurf.docx", { processing_status: "Failed", embedding_status: "Failed" })] });
+    expect(vi.getTimerCount()).toBe(0);
     act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 5));
     expect(onDocumentsChanged).not.toHaveBeenCalled();
   });
 
   it("stops after 3 minutes and offers Status aktualisieren, which re-reads once", async () => {
     useIntervalTimers();
-    const { onDocumentsChanged } = await openResult(PENDING);
+    const { onDocumentsChanged } = await openPolledResult(PENDING);
+    expect(vi.getTimerCount()).toBe(1);
     expect(result().queryByRole("button", { name: "Status aktualisieren" })).toBeNull();
     act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * POLL_MAX_READS));
     expect(POLL_INTERVAL_MS * POLL_MAX_READS).toBe(180_000);
@@ -629,8 +651,10 @@ describe("polling the document status", () => {
 
   it("stops on unmount", async () => {
     useIntervalTimers();
-    const { onDocumentsChanged, unmount } = await openResult(PENDING);
+    const { onDocumentsChanged, unmount } = await openPolledResult(PENDING);
+    expect(vi.getTimerCount()).toBe(1);
     unmount();
+    expect(vi.getTimerCount()).toBe(0);
     act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 5));
     expect(onDocumentsChanged).not.toHaveBeenCalled();
   });
@@ -640,18 +664,24 @@ describe("polling the document status", () => {
     ["deleted", { document_id: null, document_processing_status: null, embedding_status: null }],
   ])("does not poll when the draft is %s", async (_label, extra) => {
     useIntervalTimers();
-    const { onDocumentsChanged } = await openResult(extra);
+    const { onDocumentsChanged } = await openPolledResult(extra);
+    expect(vi.getTimerCount()).toBe(0);
     act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 5));
     expect(onDocumentsChanged).not.toHaveBeenCalled();
   });
 
   it("starts polling after a run that returns an unprocessed draft", async () => {
     useIntervalTimers();
-    vi.mocked(api.post).mockResolvedValue({ data: generation(PENDING) });
+    let resolvePost: (value: unknown) => void = () => undefined;
+    vi.mocked(api.post).mockImplementation(() => new Promise((resolve) => { resolvePost = resolve; }));
     const { onDocumentsChanged } = await openForm();
     await typeStrategy();
     await userEvent.click(createButton());
-    await screen.findByRole("region", { name: "KI-Entwurf" });
+    expect(vi.getTimerCount()).toBe(0);
+    // Inside act: the result and its effects (the interval) are flushed.
+    await act(async () => resolvePost({ data: generation(PENDING) }));
+    expect(screen.getByRole("region", { name: "KI-Entwurf" })).toBeTruthy();
+    expect(vi.getTimerCount()).toBe(1);
     expect(onDocumentsChanged).toHaveBeenCalledTimes(1);
     act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS));
     expect(onDocumentsChanged).toHaveBeenCalledTimes(2);
