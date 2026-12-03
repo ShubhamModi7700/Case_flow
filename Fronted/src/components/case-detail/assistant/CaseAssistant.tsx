@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import AssistantMarkdown from "./AssistantMarkdown";
+import PartLoadError from "../PartLoadError";
 import { sourceLabel } from "./sourceLabel";
 import { api } from "../../../api";
 import type { TaskItem } from "../../../types";
@@ -775,6 +776,9 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState("");
+  // Failed history load: short German note with "Erneut versuchen" (like the
+  // other load errors of the case page), kept apart from send errors.
+  const [chatHistoryError, setChatHistoryError] = useState("");
   const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatReloadKey, setChatReloadKey] = useState(0);
   const chatSendingRef = useRef(false);
@@ -790,6 +794,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
     const generation = ++chatGenerationRef.current;
     const historyRequest = ++chatHistoryRequestRef.current;
     setChatError("");
+    setChatHistoryError("");
     setChatHistoryLoading(true);
     getCaseChat(caseId)
       .then((rows) => {
@@ -798,8 +803,9 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
         }
       })
       .catch((error) => {
+        console.error("Chatverlauf konnte nicht geladen werden:", error);
         if (generation === chatGenerationRef.current && historyRequest === chatHistoryRequestRef.current) {
-          setChatError(`Chatverlauf konnte nicht geladen werden: ${errorMessage(error)}`);
+          setChatHistoryError("Der Chatverlauf konnte nicht geladen werden.");
         }
       })
       .finally(() => {
@@ -816,6 +822,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
     ++chatHistoryRequestRef.current;
     setChatLoading(true);
     setChatError("");
+    setChatHistoryError("");
     let sent = false;
     try {
       await sendCaseChat(sendingCaseId, message);
@@ -824,10 +831,10 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
       const rows = await getCaseChat(sendingCaseId);
       if (generation === chatGenerationRef.current && currentCaseRef.current === sendingCaseId) setChatHistory(rows);
     } catch (e) {
+      if (sent) console.error("Chatverlauf konnte nicht geladen werden:", e);
       if (generation === chatGenerationRef.current && currentCaseRef.current === sendingCaseId) {
-        setChatError(sent
-          ? `Antwort wurde gesendet, aber der Verlauf konnte nicht geladen werden: ${errorMessage(e)}`
-          : errorMessage(e));
+        if (sent) setChatHistoryError("Die Antwort wurde gesendet, aber der Chatverlauf konnte nicht geladen werden.");
+        else setChatError(errorMessage(e));
       }
     } finally {
       chatSendingRef.current = false;
@@ -1082,9 +1089,15 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
             ))}
             {chatLoading && <p role="status" className="text-sm text-slate-500">Case Flow erstellt eine Antwort...</p>}
           </div>
-          {chatError && <div role="alert" className="mx-4 mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-red-50 p-3 text-sm text-red-700 sm:mx-5">
-            <span>{chatError}</span>
-            <button type="button" className="font-semibold underline" onClick={() => setChatReloadKey((value) => value + 1)}>Verlauf erneut laden</button>
+          {chatHistoryError && <div className="mx-4 mb-3 sm:mx-5">
+            <PartLoadError
+              message={chatHistoryError}
+              onRetry={() => setChatReloadKey((value) => value + 1)}
+              retrying={chatHistoryLoading}
+            />
+          </div>}
+          {chatError && <div role="alert" className="mx-4 mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700 sm:mx-5">
+            {chatError}
           </div>}
           <form className="border-t border-slate-100 p-3 sm:p-4" onSubmit={(event) => { event.preventDefault(); void sendChat(); }}>
             <label htmlFor="case-chat-message" className="sr-only">Nachricht an Case Flow</label>
