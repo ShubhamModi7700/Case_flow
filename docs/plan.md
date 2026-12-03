@@ -1631,7 +1631,7 @@ Old-code check on a scratch copy of HEAD ea83357: all new tests fail, except two
 Counts: backend 916 → 918 passing, frontend 649 → 662, type check clean. Layout not checked in a browser.
 
 **Frühere Fragen as a dropdown (3 December, frontend only).** The collapsible block above the chat log is gone. `ChatHistoryList.tsx` is still its own component with the same props (`messages`, `onSelect`).
-- **Button.** An icon button with a clock (`aria-label` "Frühere Fragen") sits in the KI-Chat header, left of "Verlauf löschen". A small badge shows the number of own questions. The button is hidden when there is no question and while the history loads.
+- **Button.** An icon button with a clock (`aria-label` "Frühere Fragen") sits in the KI-Chat header; since the next change it is the only control there. A small badge shows the number of own questions. The button is hidden when there is no question and while the history loads.
 - **Panel.** A click opens a panel (`role="dialog"`, about 380 px wide) anchored to the top right of the button, above the chat content. There are no tabs.
   - At the top is a search field with a magnifier, "Fragen durchsuchen …". It is focused on opening and filters as before.
   - Below it is one row per question, newest first. The question takes one truncated line, with the full text in its `title`. A short relative time sits on the right, with the full Berlin date and time in its `title`.
@@ -1662,6 +1662,22 @@ Tests:
 Old-code check on a scratch copy of HEAD 57c7056: 15 of 17 tests fail. Two guards pass there too: nothing is shown without questions, and nothing is shown while the history loads.
 
 Counts: frontend 662 → 669, backend 946 passing (unchanged), type check clean. Layout not checked in a browser.
+
+**Verlauf löschen in the dropdown (3 December, frontend only).** "Verlauf löschen" left the KI-Chat header. It is now the last row of the "Frühere Fragen" panel.
+- **Look.** Red text, with a line above it. It sits outside the scrolling list, so it stays visible with a long list and when the search has no hits.
+- **Confirmation.** Unchanged: `window.confirm("Eigenen Chatverlauf dieses Falls dauerhaft löschen?")`, then `clearCaseChat`. An error shows as before in the chat alert. The panel closes before the confirmation appears.
+- **Disabled.** The row is disabled while an answer is being written.
+- **Keyboard.** The row is the last stop of the arrow keys; Enter runs it. Enter in the search field still jumps to the first hit.
+- **Component.** `ChatHistoryList` gets the optional props `onClear` and `clearDisabled`. It still makes no request itself; the logic is `clearChatHistory()` in `CaseAssistant.tsx`.
+- **Side effect.** A history with only assistant messages and no own question has no dropdown, and so no clear row. This does not occur in practice.
+
+Tests:
+- `Fronted/tests/ChatHistoryList.test.tsx` 13 → 18. The last row is red and sits below a line, also with no hits; a click calls `onClear` and closes the panel; the arrow-key stop and Enter; disabled; no row without `onClear`.
+- `Fronted/tests/CaseAssistantChatHistory.test.tsx` 4 → 7. The header holds only the clock button; cancelling keeps the history; confirming calls `clearCaseChat(12)` and empties the chat; an error shows as an alert.
+
+Old-code check on a scratch copy of HEAD 24ed3e1: 8 of 9 new tests fail. The guard "no row without `onClear`" passes there too.
+
+Counts: frontend 669 → 677, backend 946 passing (unchanged), type check clean. Layout not checked in a browser.
 
 ## KI-Chat: acceptance and rejection evidence for legal questions
 

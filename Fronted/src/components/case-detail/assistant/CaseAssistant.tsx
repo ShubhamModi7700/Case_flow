@@ -800,6 +800,12 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
     setHighlightedTurns(answerId === null ? [questionId] : [questionId, answerId]);
     highlightTimerRef.current = setTimeout(() => { highlightTimerRef.current = null; setHighlightedTurns([]); }, 2000);
   }
+  // "Verlauf löschen", the last row of the "Frühere Fragen" panel.
+  async function clearChatHistory(): Promise<void> {
+    if (!window.confirm("Eigenen Chatverlauf dieses Falls dauerhaft löschen?")) return;
+    try { await clearCaseChat(caseId); setChatHistory([]); setChatError(""); }
+    catch (error) { setChatError(errorMessage(error)); }
+  }
   useEffect(() => {
     setChatHistory([]);
     setChatText("");
@@ -1027,14 +1033,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
             <div>
               <h3 className="font-semibold text-slate-900">KI-Chat</h3>
             </div>
-            <div className="flex items-center gap-2">
-              {!chatHistoryLoading && <ChatHistoryList messages={chatHistory} onSelect={showEarlierQuestion} />}
-              <button type="button" disabled={chatLoading || chatHistoryLoading || chatHistory.length === 0} className="text-xs text-slate-600 underline disabled:opacity-40" onClick={async () => {
-                if (!window.confirm("Eigenen Chatverlauf dieses Falls dauerhaft löschen?")) return;
-                try { await clearCaseChat(caseId); setChatHistory([]); setChatError(""); }
-                catch (error) { setChatError(errorMessage(error)); }
-              }}>Verlauf löschen</button>
-            </div>
+            {!chatHistoryLoading && <ChatHistoryList messages={chatHistory} onSelect={showEarlierQuestion} onClear={() => void clearChatHistory()} clearDisabled={chatLoading} />}
           </header>
           <div role="log" aria-label="Chatverlauf" aria-live="polite" className={`max-h-[70vh] space-y-5 overflow-y-auto px-3 sm:px-5 ${
               chatHistory.length === 0 && !chatLoading && !chatHistoryLoading

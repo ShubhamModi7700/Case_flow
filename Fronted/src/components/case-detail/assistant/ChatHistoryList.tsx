@@ -62,13 +62,18 @@ function SearchIcon() {
 
 /** "Frühere Fragen": a clock button with a count badge that opens a panel with
  * the user's own questions, newest first, and a local search over question and
- * answer. Needs only the chat messages, so it can move with the chat. */
+ * answer. With `onClear` the panel ends with a red "Verlauf löschen" row.
+ * Needs only the chat messages and callbacks, so it can move with the chat. */
 export default function ChatHistoryList({
   messages,
   onSelect,
+  onClear,
+  clearDisabled = false,
 }: {
   messages: ChatMessage[];
   onSelect: (questionId: number, answerId: number | null) => void;
+  onClear?: () => void;
+  clearDisabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -77,6 +82,7 @@ export default function ChatHistoryList({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const clearRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
 
   const questions = useMemo(
@@ -115,7 +121,8 @@ export default function ChatHistoryList({
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const rows = rowRefs.current.slice(0, visible.length);
+    const rows: (HTMLButtonElement | null)[] = rowRefs.current.slice(0, visible.length);
+    if (clearRef.current && !clearRef.current.disabled) rows.push(clearRef.current);
     const index = rows.findIndex((row) => row === document.activeElement);
     event.preventDefault();
     if (event.key === "ArrowDown") {
@@ -188,6 +195,19 @@ export default function ChatHistoryList({
                 );
               })}
             </ul>
+          )}
+          {onClear && (
+            <div className="mt-1 border-t border-slate-200 pt-1">
+              <button
+                ref={clearRef}
+                type="button"
+                disabled={clearDisabled}
+                onClick={() => { setOpen(false); onClear(); }}
+                className="w-full rounded-md px-2 py-1.5 text-left text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-40"
+              >
+                Verlauf löschen
+              </button>
+            </div>
           )}
         </div>
       )}

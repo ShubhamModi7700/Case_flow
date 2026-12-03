@@ -184,6 +184,66 @@ describe("ChatHistoryList", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  describe("Verlauf löschen", () => {
+    function openWithClear(props: { onClear?: () => void; clearDisabled?: boolean; onSelect?: () => void } = {}) {
+      render(<ChatHistoryList messages={chat} onSelect={props.onSelect ?? vi.fn()} onClear={props.onClear ?? vi.fn()} clearDisabled={props.clearDisabled} />);
+      fireEvent.click(toggle());
+      return screen.getByRole("dialog", { name: "Frühere Fragen" });
+    }
+
+    it("is the last row of the panel, red and separated by a line, also without hits", async () => {
+      const user = userEvent.setup();
+      const panel = openWithClear();
+      const clear = within(panel).getByRole("button", { name: "Verlauf löschen" });
+      const buttons = within(panel).getAllByRole("button");
+      expect(buttons[buttons.length - 1]).toBe(clear);
+      expect(buttons).toHaveLength(3);
+      expect(clear.className).toContain("text-red-700");
+      expect(clear.parentElement!.className).toContain("border-t");
+      expect(clear.closest("ul")).toBeNull();
+
+      await user.type(within(panel).getByRole("searchbox"), "Mietminderung");
+      expect(within(panel).getByText("Keine Treffer für „Mietminderung“.")).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: "Verlauf löschen" })).toBeTruthy();
+    });
+
+    it("calls onClear once and closes the panel, without a jump", () => {
+      const onClear = vi.fn();
+      const onSelect = vi.fn();
+      const panel = openWithClear({ onClear, onSelect });
+      fireEvent.click(within(panel).getByRole("button", { name: "Verlauf löschen" }));
+      expect(onClear).toHaveBeenCalledTimes(1);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("is the last stop of the arrow keys and runs with Enter", async () => {
+      const onClear = vi.fn();
+      const user = userEvent.setup();
+      const panel = openWithClear({ onClear });
+      const clear = within(panel).getByRole("button", { name: "Verlauf löschen" });
+
+      await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+      expect(document.activeElement).toBe(clear);
+      await user.keyboard("{ArrowDown}");
+      expect(document.activeElement).toBe(clear);
+      await user.keyboard("{ArrowUp}");
+      expect(document.activeElement).toBe(row(panel, "Wann wurde der Kaufvertrag unterschrieben?"));
+      await user.keyboard("{ArrowDown}{Enter}");
+      expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    it("is disabled with clearDisabled", () => {
+      const panel = openWithClear({ clearDisabled: true });
+      expect((within(panel).getByRole("button", { name: "Verlauf löschen" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("is not there without onClear", () => {
+      const panel = openPanel();
+      expect(within(panel).queryByRole("button", { name: "Verlauf löschen" })).toBeNull();
+    });
+  });
+
   it("reports the chosen question and its answer and marks it as selected", () => {
     const onSelect = vi.fn();
     let panel = openPanel([...chat, msg(5, "user", "Noch offen?", "2026-12-02T10:00:00Z")], onSelect);
