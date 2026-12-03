@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app import models, schemas
 from app.services.embeddings import create_query_embedding
 from app.services.ai_provider import get_ai_provider
-from app.services.retrieval import retrieve_chunks
+from app.services.retrieval import merge_evidence_hits, retrieve_chunks
 from app.services.findings_ledger import build_findings_ledger
 from app.prompts.case_assistant import CASE_ASSISTANT_PROMPT_VERSION, BASE_SYSTEM_PROMPT, CHAT_CONVERSATIONAL_PROMPT, TASK_PROMPTS
 
@@ -22,6 +22,49 @@ EVIDENCE_SEARCH_TEXTS = (
     "E-Mail Korrespondenz Bestätigung Forderung Termin Kündigung Abholung",
     "Nachweis Dokument Beleg Schreiben Widerspruch Sachverhalt",
 )
+
+# Chat questions on legal assessment, objections, claims, risks or contract
+# status (plan.md, "KI-Chat: acceptance and rejection evidence for legal
+# questions"). No AI call. "Widerspruch"/"widersprechen" are left out on
+# purpose: they also mean contradiction. "Rechnung", "Forderung", "Vertrag"
+# alone are fact-question words and stay out too.
+LEGAL_ASSESSMENT_PATTERN = re.compile(
+    r"\b(?:rechtlich\w*|rechtslage|rechtsposition\w*|juristisch\w*|legal\w*|"
+    r"einwend\w*|einwänd\w*|einwaend\w*|einwand\w*|\w*abwehr\w*|abzuwehr\w*|wehren|"
+    r"anfecht\w*|bestreit\w*|zurückweis\w*|zurueckweis\w*|objection\w*|"
+    r"\w*anspr(?:u|ü|ue)ch\w*|(?:un)?berechtigt\w*|durchsetz\w*|zahlungspflicht\w*|"
+    r"\w*haftung\w*|haftbar\w*|verjähr\w*|verjaehr\w*|claims?|liab\w*|enforceab\w*|"
+    r"\w*risik\w*|erfolgsaussicht\w*|"
+    r"(?:un)?wirksam\w*|zustande gekommen|verbindlich\w*|vertragsstatus|"
+    r"\w*kündig\w*|\w*kuendig\w*|rücktritt\w*|ruecktritt\w*|widerruf\w*)\b",
+    re.IGNORECASE,
+)
+
+# The two extra searches for such questions: acceptance and rejection
+# evidence. Keywords only, without the question, so that they find what the
+# question's own search misses.
+CONTRACT_STATUS_SEARCH_TEXTS = (
+    "Bestätigung Annahme Zustimmung Freigabe einverstanden Auftrag "
+    "bestätigt angenommen zugestimmt freigegeben beauftragt",
+    "Widerspruch Ablehnung Kündigung abgelehnt widersprochen gekündigt",
+)
+# Places these searches get within the chat selection (at most 18 excerpts).
+CONTRACT_STATUS_SLOTS = 4
+
+
+def _contract_status_hits(*, db: Session, user: models.User, case_id: int) -> list[list[dict[str, Any]]]:
+    """Hits of the acceptance and rejection searches; best-effort."""
+    hit_lists: list[list[dict[str, Any]]] = []
+    for search_text in CONTRACT_STATUS_SEARCH_TEXTS:
+        try:
+            embedding = create_query_embedding(search_text)
+            hit_lists.append(retrieve_chunks(
+                db=db, user=user, query_embedding=embedding,
+                case_id=case_id, threshold=0.20, limit=8,
+            ))
+        except Exception:
+            continue  # Supplementary search is best-effort.
+    return hit_lists
 
 def retrieval_question(question: str, task_type: TaskType) -> str:
     if task_type == "chronology":
@@ -210,6 +253,18 @@ def retrieve_case_evidence(
                 add(int(by_document[doc_id].pop(0)["chunk_id"]))
                 if not by_document[doc_id]:
                     doc_ids.remove(doc_id)
+
+        if LEGAL_ASSESSMENT_PATTERN.search(latest_question):
+            # Reserved places, so that a confirmation or rejection is in the
+            # selection; only the weakest tail of the base selection gives way.
+            extra = [
+                hit for hit in merge_evidence_hits(
+                    _contract_status_hits(db=db, user=user, case_id=case_id),
+                    limit=max_chunks,
+                )
+                if int(hit["chunk_id"]) not in seen
+            ][:min(CONTRACT_STATUS_SLOTS, max_chunks)]
+            selected = selected[:max_chunks - len(extra)] + extra
         return selected
 
     query_embedding = create_query_embedding(retrieval_question(question, task_type))

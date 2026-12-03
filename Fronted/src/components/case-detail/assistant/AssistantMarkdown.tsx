@@ -5,15 +5,32 @@ import { sourceLabel } from "./sourceLabel";
 /** Safe, dependency-free Markdown presentation for model-authored text.
  * No HTML is interpreted; source markers remain visible for auditability.
  */
+/** A run of source markers such as "[S5][S8] [S9]" as one group "[5, 8, 9]".
+ * Separators are real text, so the group reads apart on screen and a copied
+ * selection gives "[5, 8, 9]" instead of merged digits ("589").
+ */
+function SourceMarkerGroup({ ids, byId, onSourceClick }: { ids: string[]; byId: Map<string, AssistantSource>; onSourceClick?: (sourceId: string) => void }) {
+  return (
+    <sup className="text-[10px] leading-none font-medium text-slate-500">
+      [{ids.map((id, j) => {
+        const source = byId.get(id);
+        const item = source
+          ? <button type="button" onClick={() => onSourceClick?.(id)} title={`${sourceLabel(source)}${source.page_number ? ` · Seite ${source.page_number}` : ""}`} className="inline rounded px-0.5 leading-none hover:bg-slate-100 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-600" aria-label={`Quelle ${id} anzeigen: ${sourceLabel(source)}`}>{id.slice(1)}</button>
+          : <span title="Quelle nicht zugeordnet">{id}</span>;
+        return <span key={j}>{j > 0 ? ", " : ""}{item}</span>;
+      })}]
+    </sup>
+  );
+}
+
 function inline(text: string, sources?: AssistantSource[], sourcePrefix?: string, onSourceClick?: (sourceId: string) => void): ReactNode[] {
   const byId = new Map((sources ?? []).map((source) => [source.source_id, source]));
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[S\d+\])/g).map((part, i) => {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[S\d+\](?:\s*\[S\d+\])*)/g).map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
     if (part.startsWith("`") && part.endsWith("`")) return <code key={i} className="rounded bg-slate-100 px-1">{part.slice(1, -1)}</code>;
-    const marker = /^\[(S\d+)\]$/.exec(part);
-    if (marker && byId.has(marker[1]) && sourcePrefix) {
-      const source = byId.get(marker[1])!;
-      return <button key={i} type="button" onClick={() => onSourceClick?.(marker[1])} title={`${sourceLabel(source)}${source.page_number ? ` · Seite ${source.page_number}` : ""}`} className="inline rounded px-0.5 align-super text-[10px] leading-none font-medium text-slate-500 hover:bg-slate-100 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-600" aria-label={`Quelle ${marker[1]} anzeigen: ${sourceLabel(source)}`}>{marker[1].slice(1)}</button>;
+    if (sourcePrefix && /^\[S\d+\]/.test(part)) {
+      const ids = [...part.matchAll(/\[(S\d+)\]/g)].map((m) => m[1]);
+      if (ids.some((id) => byId.has(id))) return <SourceMarkerGroup key={i} ids={ids} byId={byId} onSourceClick={onSourceClick} />;
     }
     return part;
   });

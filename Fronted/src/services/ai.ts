@@ -500,7 +500,7 @@ export async function queryCaseAssistant(
 }
 
 
-export type ChatMessage = { id: number; role: "user" | "assistant"; content: string; response: CaseAssistantResponse | null };
+export type ChatMessage = { id: number; role: "user" | "assistant"; content: string; response: CaseAssistantResponse | null; created_at?: string | null };
 export async function getCaseChat(caseId: number): Promise<ChatMessage[]> {
   const { data } = await api.get<ChatMessage[]>(`/cases/${caseId}/assistant/chat`);
   return data;

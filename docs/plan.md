@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; its two SQL files were applied in production on 3 December). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). On 3 December `main` (commit 342a7a3) was deployed to production (section "Deployment on 3 December"). The automated tests still use stand-ins for the database, OpenAI and storage; the staging checks below have not run.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; its two SQL files were applied in production on 3 December). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). On 3 December `main` (commit 342a7a3) was deployed to production (section "Deployment on 3 December"). Also on 3 December the KI-Chat got readable source markers (`[5, 8, 9, 12]` instead of `58912`, also when copied) and a searchable list "Frühere Fragen"; the chat GET now returns `created_at` (section "KI-Chat: source markers and Frühere Fragen"; backend 916 → 918, frontend 649 → 662 passing). The automated tests still use stand-ins for the database, OpenAI and storage; the staging checks below have not run.
 
 ## Deployment on 3 December
 
@@ -1604,6 +1604,99 @@ Tests: `tests/test_chat_prompt_consolidation.py` (133 static tests, no AI call):
 
 Before and after on production: `docs/chat_question_set.md` (eleven questions with criteria; staging check below).
 
+## KI-Chat: source markers and Frühere Fragen
+
+Done in code on 3 December. Most of the change is in the frontend; the backend adds one field to the chat GET.
+
+**Source markers.** A known marker in a chat answer was a superscript button showing only its number. `[S5][S8][S9][S12]` became the buttons `5` `8` `9` `12` with nothing between them. On screen this read as one number, and copying the answer (text selection; the chat has no copy button) gave `58912`. Now a run of markers, also with spaces between them, is one superscript group `[5, 8, 9, 12]`. Brackets and `", "` are real text, so a copy gives `[5, 8, 9, 12]`. Each number is still its own button, with the same label, `title` and jump to the source. An unknown id in a mixed run is plain text (`S7`, `title` "Quelle nicht zugeordnet"). Markers with no known source, and all markers outside the chat (Fallbericht, single question), stay raw `[S5][S8]` as before. The change is only in `inline()` in `AssistantMarkdown.tsx` (`SourceMarkerGroup`).
+
+**Frühere Fragen.** New component `components/case-detail/assistant/ChatHistoryList.tsx`, placed between the chat header and the chat log. It needs only the chat messages and a callback, so it can move with the chat later.
+- It is a collapsed "Frühere Fragen (n)" list of the user's own questions, newest first.
+- Each row is one line with an ellipsis; the full question is in `title`. Date and time are in Berlin time (`formatGeneratedAt`, "01.12.2026, 10:30").
+- The search field "Frühere Fragen durchsuchen" filters locally, with no request: every word must appear in the question or its answer. With no hit it shows "Keine Treffer für „…“.".
+- A click scrolls to the question, focuses it, and highlights the question and its answer (the next assistant message) for 2 s.
+- The list is hidden while the history loads and when there is no question.
+
+**Backend.** `GET /cases/{id}/assistant/chat` now also returns `created_at` (`ChatMessagePublic`). The column `assistant_chat_messages.created_at` always existed, so no SQL change is needed. A value without a time zone is returned as UTC, so the browser never reads it as local time. Messages, order and limit are unchanged; the 200-message limit is in "Open follow-ups".
+
+Tests:
+- `Fronted/tests/CaseAssistantCitations.test.tsx` 2 → 5: the group `[5, 8, 9, 12]` with four buttons; the answer text has no merged digits; a guard that markers without a matching source stay raw.
+- `Fronted/tests/ChatHistoryList.test.tsx` (8, new): hidden without questions, collapsed, count, newest first, one line plus `title`, Berlin time in winter and summer, search in question and answer with every word required, the no-hit text, the ids passed on click.
+- `Fronted/tests/CaseAssistantChatHistory.test.tsx` (2, new): scroll, focus and highlight of question and answer; highlight gone after 2 s.
+- `backend/tests/test_chat_history_created_at.py` (2, new).
+- `CaseAssistantChatLoadError.test.tsx`: looks for the question inside the chat log, because the list now shows it too.
+
+Old-code check on a scratch copy of HEAD ea83357: all new tests fail, except two guards that pass there too (raw markers without a source; other fields of the chat GET unchanged).
+
+Counts: backend 916 → 918 passing, frontend 649 → 662, type check clean. Layout not checked in a browser.
+
+## KI-Chat: acceptance and rejection evidence for legal questions
+
+Done in code on 3 December. Backend only (`services/case_qa.py`, task `question` of `retrieve_case_evidence`).
+
+**Problem.** In production the chat was asked „siehst du rechtlich einen Ansatzpunkt um die Rechnungen abzuwehren?“. It built its strongest argument on "no unconditional acceptance" and never mentioned the other side's written confirmation of 6 October, which an earlier answer had cited. The confirmation was not among the excerpts. The question contains none of the words of the `broad_question` regex („rechtlich“, „Ansatzpunkt“, „abzuwehren“ are not in it). So it got one search, which follows the question's wording (threshold 0.30, limit 16, 16 excerpts). A confirmation email does not rank in that search.
+
+**Detection.** `LEGAL_ASSESSMENT_PATTERN` is a regex with no AI call, on the same latest-question text as `broad_question`. It covers:
+- legal assessment: rechtlich, Rechtslage, Rechtsposition, juristisch, legal
+- objections and defence: Einwendung, Einwand, abwehren, wehren, anfechten, bestreiten, zurückweisen, objection
+- claims: Anspruch, (un)berechtigt, durchsetzbar, Zahlungspflicht, Haftung, haftbar, Verjährung, claim, liability, enforceable
+- risks: Risiko and compounds such as Prozessrisiko, Erfolgsaussicht
+- contract status: (un)wirksam, zustande gekommen, verbindlich, Vertragsstatus, kündigen, Rücktritt, Widerruf
+
+Left out on purpose:
+- „Widerspruch“ and „widersprechen“: they also mean contradiction, and „Welche Widersprüche …“ must keep its three searches.
+- „Rechnung“, „Forderung“ and „Vertrag“ alone: these are fact-question words.
+- The evidence words themselves.
+
+In `docs/chat_question_set.md`, questions 7, 11 and 12 trigger; 1–6 and 8–10 do not. A false positive („Ist die Maßnahme wirksam?“) costs only the two searches and up to four places.
+
+**Searches.** `CONTRACT_STATUS_SEARCH_TEXTS` are two fixed keyword texts in the style of `EVIDENCE_SEARCH_TEXTS`:
+- acceptance: Bestätigung, Annahme, Zustimmung, Freigabe, einverstanden, Auftrag, and the participles
+- rejection: Widerspruch, Ablehnung, Kündigung, and the participles
+
+They run without the question in front, so that they find what the question's own search misses. Each text gets `retrieve_chunks` (same case scope and access rules, threshold 0.20 as the `evidence` task, limit 8). The searches are best-effort: a failure leaves the base selection. A failure of the primary search is still raised.
+
+**Merge.** The base selection runs unchanged. `retrieval.merge_evidence_hits` merges the two extra searches: no duplicate chunks, best similarity, turns per document. Chunks already in the base selection are dropped, and the first `CONTRACT_STATUS_SLOTS` = 4 take reserved places: `base[:max_chunks - n] + extra`. Only the weakest tail of the base selection gives way. A confirmation already in the base takes no place and pushes nothing out. The base hits are not passed into `merge_evidence_hits`: it orders documents by best similarity, and similarities from differently worded searches are not comparable, so it could drop the primary anchors or still rank the confirmation out.
+
+The limits are unchanged:
+- at most `max_chunks` (18) from the selection
+- `select_prompt_chunks` cap 18, 2,400 characters each
+- `sources[:18]` in `answer_case_question`
+
+The prompt does not grow.
+
+**Cost per chat question** (call counts asserted in the tests with mocks):
+
+| Question type | Embedding requests | Vector queries |
+| --- | --- | --- |
+| Not legal (fact question) | 1 (unchanged) | 1 (unchanged) |
+| Not legal, broad | 3 (unchanged) | 3 (unchanged) |
+| Legal, not broad (question 12) | 1 → 3 | 1 → 3 |
+| Legal and broad („Welche Risiken …“) | 3 → 5 | 3 → 5 |
+
+- Each extra embedding request has one input: 34 and 21 tokens (cl100k_base), 55 tokens per legal question.
+- Each extra vector query returns at most 8 rows.
+- The extra calls run one after another, like the existing angles. The texts are fixed, so their embeddings could later be cached per process; not done.
+
+**Prompt.** Unchanged. The confirmation was missing from the excerpts. Once it is there, the existing rules already require weighing it: R51, R23, and „Gegenbelege“ and „Gegenposition“ in `chat_analysis_lens`. If question 12 still leaves it out although it is among the sources, the proposal is one sentence in `chat_analysis_lens` (not versioned): „Enthalten die Auszüge eine Bestätigung, Annahme, Zustimmung, Freigabe, Ablehnung, einen Widerspruch oder eine Kündigung, gewichte sie bei rechtlichen Bewertungen ausdrücklich.“ Not built; decision after the staging check.
+
+**Tests.** `tests/test_chat_contract_evidence_retrieval.py` has 28 tests and runs with mocked embedding and retrieval:
+- The production question runs 3 searches, with the two extra at 0.20 and limit 8.
+- Each legal question adds exactly 2 searches (5 for legal and broad).
+- Twelve other questions, among them questions 1–6 and 8–10 of the set, run the same number of searches and give the same selection as without the feature.
+- The confirmation missed by the base search is selected and survives `select_prompt_chunks`.
+- With a full broad base: 18 excerpts, 4 extra, base[:14] kept.
+- `limit=8`: at most 4 extra chunks, and no duplicates.
+- A confirmation already in the base is not added twice.
+- The extra searches are best-effort; a failure of the primary search still raises.
+- The token bound of the extra texts.
+
+Old-code check on a scratch copy (working tree with case_qa.py from HEAD ea83357, without .env): 14 fail and 14 pass. The ones that pass there too are the guards: the twelve other questions, the duplicate check and the failure of the primary search.
+
+Counts: backend 918 → 946 passing, frontend 662 unchanged, type check clean.
+
+Not checked locally: real embedding similarities. Whether the 6 October confirmation ranks among the top hits of the acceptance search shows only on production (staging check below).
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -1641,6 +1734,10 @@ One check for the chat prompt consolidation (phase 3):
 
 - [ ] Chat prompt consolidation: the eleven questions in `docs/chat_question_set.md` on one real case, answered on production before the deployment (v22) and after it (v23), compared side by side with the criteria and result table there.
 
+One check for the acceptance and rejection evidence in legal chat questions (section "KI-Chat: acceptance and rejection evidence for legal questions"):
+
+- [ ] Question 12 of `docs/chat_question_set.md` on the production case where the problem was seen, after the deployment. The 6 October confirmation is among the sources and the answer weighs it. If it is among the sources but not weighed, decide on the proposed sentence in that section. If it is not among the sources, record which acceptance-search hits took the four places.
+
 Nine checks for Schriftsatz prüfen (section "Schriftsatz prüfen tab"):
 
 - [x] The team applies `sql/document_role.sql` **before** deploying the backend (every document query now reads `document_role`), and `sql/draft_reviews.sql` (order in `docs/staging_setup.md`, section 3.2). `DATABASE_URL` starts with `postgresql+psycopg://` (psycopg 3 only). Done in production on 3 December (section "Deployment on 3 December"); staging applies them in its setup.
@@ -1667,7 +1764,7 @@ Nine checks for Entwurf erstellen (section "Entwurf erstellen tab"; the backend 
 
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row).
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December, a fifteenth from the KI-Chat history list (last two rows).
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -1684,6 +1781,7 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
 | `DATABASE_URL` without `+psycopg` | The backend fails at start with an import error for psycopg2, which is hard to read (the cause of the incident on 3 December). Proposed: a startup check in `get_database_url` (`app/database.py`) that refuses a `postgresql://` or `postgres://` URL with a clear message that the URL must start with `postgresql+psycopg://`. Regression test: such a URL raises that message instead of the import error (fails on the current code). |
+| KI-Chat history with more than 200 messages (noted 3 December) | `GET /cases/{id}/assistant/chat` returns the **oldest** 200 messages of the user in the case (`order_by id asc, limit 200`). From message 201 on, the newest turns are missing from the chat and from "Frühere Fragen". Proposed: take the newest 200 (`desc`, then reverse). Not changed with the chat history list. |
 
 ## Decisions and support needed
 

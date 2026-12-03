@@ -651,6 +651,7 @@ class ChatMessagePublic(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     response: dict | None = None
+    created_at: datetime | None = None
 
 
 class CaseAssistantQueryRequest(BaseModel):

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "../src/api";
@@ -54,7 +54,8 @@ describe("KI-Chat: Chatverlauf nicht geladen", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Erneut versuchen" }));
 
-    expect(await screen.findByText("Wann endet die Frist?")).toBeTruthy();
+    // In the chat log; "Frühere Fragen" lists the question too.
+    expect(await within(screen.getByRole("log", { name: "Chatverlauf" })).findByText("Wann endet die Frist?")).toBeTruthy();
     expect(chatCalls).toBe(2);
     await waitFor(() => expect(screen.queryByText("Der Chatverlauf konnte nicht geladen werden.")).toBeNull());
   });

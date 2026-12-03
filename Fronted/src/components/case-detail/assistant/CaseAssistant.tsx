@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import AssistantMarkdown from "./AssistantMarkdown";
+import ChatHistoryList from "./ChatHistoryList";
 import PartLoadError from "../PartLoadError";
 import { sourceLabel } from "./sourceLabel";
 import { api } from "../../../api";
@@ -786,6 +787,19 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
   const chatHistoryRequestRef = useRef(0);
   const currentCaseRef = useRef(caseId);
   currentCaseRef.current = caseId;
+  // "Frühere Fragen": the chosen question and its answer stay highlighted briefly.
+  const [highlightedTurns, setHighlightedTurns] = useState<number[]>([]);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current); }, []);
+  function showEarlierQuestion(questionId: number, answerId: number | null): void {
+    const target = document.getElementById(`chat-turn-${questionId}`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.focus({ preventScroll: true });
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    setHighlightedTurns(answerId === null ? [questionId] : [questionId, answerId]);
+    highlightTimerRef.current = setTimeout(() => { highlightTimerRef.current = null; setHighlightedTurns([]); }, 2000);
+  }
   useEffect(() => {
     setChatHistory([]);
     setChatText("");
@@ -1019,6 +1033,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
               catch (error) { setChatError(errorMessage(error)); }
             }}>Verlauf löschen</button>
           </header>
+          {!chatHistoryLoading && <ChatHistoryList messages={chatHistory} onSelect={showEarlierQuestion} />}
           <div role="log" aria-label="Chatverlauf" aria-live="polite" className={`max-h-[70vh] space-y-5 overflow-y-auto px-3 sm:px-5 ${
               chatHistory.length === 0 && !chatLoading && !chatHistoryLoading
                 ? "min-h-[88px] py-3"
@@ -1030,7 +1045,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
 </div>}
             {chatHistory.map((turn) => (
               <div key={turn.id} className={`flex ${turn.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div className={`min-w-0 ${turn.role === "user" ? "max-w-[92%] sm:max-w-[80%]" : "w-full max-w-full"} rounded-2xl px-4 py-3 text-sm ${turn.role === "user" ? "bg-slate-100 text-slate-900" : "border border-slate-100 bg-white text-slate-800"}`}>
+                <div id={`chat-turn-${turn.id}`} tabIndex={turn.role === "user" ? -1 : undefined} className={`min-w-0 scroll-mt-2 ${turn.role === "user" ? "max-w-[92%] sm:max-w-[80%]" : "w-full max-w-full"} rounded-2xl px-4 py-3 text-sm transition-colors ${highlightedTurns.includes(turn.id) ? "bg-blue-50 ring-2 ring-blue-400 text-slate-900" : turn.role === "user" ? "bg-slate-100 text-slate-900" : "border border-slate-100 bg-white text-slate-800"}`}>
                   <div className="mb-2 text-xs font-semibold text-slate-500">{turn.role === "user" ? "Sie" : "Case Flow"}</div>
                   <AssistantMarkdown
                     content={turn.content}

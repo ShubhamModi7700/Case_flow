@@ -53,6 +53,44 @@ describe("KI-Chat citation navigation", () => {
     expect(document.activeElement).toBe(sourceEntry);
   });
 
+  it("shows consecutive markers as one separated group [5, 8, 9, 12]", async () => {
+    vi.mocked(getCaseChat).mockResolvedValue([{
+      id: 301, role: "assistant", content: "Mehrfach belegt [S5][S8] [S9][S12].",
+      response: { sources: ["S5", "S8", "S9", "S12"].map((id) => source(id, `${id}.pdf`)), claims: [] } as unknown as CaseAssistantResponse,
+    }]);
+    render(<CaseAssistant caseId={12} />);
+
+    const first = await screen.findByRole("button", { name: "Quelle S5 anzeigen: S5.pdf" });
+    const group = first.closest("sup")!;
+    expect(group).not.toBeNull();
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["5", "8", "9", "12"]);
+    expect(group.textContent).toBe("[5, 8, 9, 12]");
+  });
+
+  it("gives readable text when the answer is copied, never merged digits", async () => {
+    vi.mocked(getCaseChat).mockResolvedValue([{
+      id: 302, role: "assistant", content: "Mehrfach belegt [S5][S8][S9][S12].",
+      response: { sources: ["S5", "S8", "S9", "S12"].map((id) => source(id, `${id}.pdf`)), claims: [] } as unknown as CaseAssistantResponse,
+    }]);
+    render(<CaseAssistant caseId={12} />);
+
+    const first = await screen.findByRole("button", { name: "Quelle S5 anzeigen: S5.pdf" });
+    const paragraph = first.closest("p")!;
+    // A selection copy takes the DOM text.
+    expect(paragraph.textContent).toBe("Mehrfach belegt [5, 8, 9, 12].");
+    expect(paragraph.textContent).not.toContain("58912");
+  });
+
+  it("keeps unmatched markers as raw text", async () => {
+    vi.mocked(getCaseChat).mockResolvedValue([{
+      id: 303, role: "assistant", content: "Ohne Zuordnung [S5][S8].",
+      response: { sources: [source("S1", "Brief.pdf")], claims: [] } as unknown as CaseAssistantResponse,
+    }]);
+    render(<CaseAssistant caseId={12} />);
+
+    expect(await screen.findByText("Ohne Zuordnung [S5][S8].")).toBeTruthy();
+  });
+
   it("keeps reused source IDs scoped to their own chat answer", async () => {
     vi.mocked(getCaseChat).mockResolvedValue([answer(201, "First.pdf"), answer(202, "Second.pdf")]);
     const user = userEvent.setup();

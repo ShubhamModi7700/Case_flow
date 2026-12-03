@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -218,7 +220,12 @@ def get_chat_history(case_id: int, db: Session = Depends(get_db), current_user: 
             .order_by(models.AssistantChatMessage.id.asc()).limit(200).all())
     # Stored answers can cite chunks of a document re-processed since (audit 3.9).
     responses = mark_chat_responses(db, [r.response_json for r in rows])
-    return [schemas.ChatMessagePublic(id=r.id, role=r.role, content=r.content, response=response)
+    # Stored as UTC; a value without zone (SQLite) is UTC too, so the client
+    # always gets an offset and can show Berlin time.
+    return [schemas.ChatMessagePublic(
+                id=r.id, role=r.role, content=r.content, response=response,
+                created_at=(r.created_at.replace(tzinfo=timezone.utc)
+                            if r.created_at is not None and r.created_at.tzinfo is None else r.created_at))
             for r, response in zip(rows, responses)]
 
 
