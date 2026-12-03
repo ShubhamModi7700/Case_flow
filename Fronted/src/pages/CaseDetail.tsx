@@ -674,7 +674,7 @@ export default function CaseDetail() {
         )}
 
         {activeTab === "assistant" && (
-          <CaseAssistant caseId={caseItem.id} canEdit={canEdit} onTaskCreated={(task) => { handleTaskCreated(task); void loadTimeline(); }} />
+          <CaseAssistant caseId={caseItem.id} />
         )}
 
         {activeTab === "review" && !documentsMissing && (

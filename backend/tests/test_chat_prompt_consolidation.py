@@ -1,4 +1,4 @@
-"""Static checks for the consolidated KI-Assistent chat prompt.
+"""Static checks for the consolidated KI-Chat prompt.
 
 ``CHAT_CONVERSATIONAL_PROMPT`` had 16,221 characters in 11 sections, and many
 rules were repeated in several of them. It now states each rule once, in six
@@ -18,7 +18,8 @@ from app.prompts.case_assistant import CASE_ASSISTANT_PROMPT_VERSION, CHAT_CONVE
 PROMPT = CHAT_CONVERSATIONAL_PROMPT
 
 OLD_VERSION = "case-assistant-v22-compact-analysis-format"
-NEW_VERSION = "case-assistant-v23-consolidated-chat"
+# v23 was this consolidation; v24 the phase 3 cleanup (test_assistant_cleanup.py).
+NEW_VERSION = "case-assistant-v24-without-brief-report"
 MAX_PROMPT_CHARS = 10_000  # old prompt: 16,221
 
 HEADINGS = (

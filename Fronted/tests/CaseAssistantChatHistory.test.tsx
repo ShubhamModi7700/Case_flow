@@ -214,7 +214,7 @@ describe("KI-Chat: Gespräche", () => {
       vi.mocked(deleteCaseChatConversation).mockRejectedValue(new Error("network"));
       await renderChat();
       fireEvent.click(within(await openPanel()).getByRole("button", { name: "Gespräch löschen: Zuständigkeit" }));
-      expect((await screen.findByRole("alert")).textContent).toContain("Die Anfrage an den KI-Assistenten konnte nicht verarbeitet werden.");
+      expect((await screen.findByRole("alert")).textContent).toContain("Die Anfrage an den KI-Chat konnte nicht verarbeitet werden.");
       expect(log().getByText("Wer ist zuständig?")).toBeTruthy();
     });
   });

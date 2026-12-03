@@ -284,6 +284,9 @@ describe("start panel", () => {
     await screen.findByRole("region", { name: "Prüfung starten" });
     expect(panel().getByText(DRAFT_NOTICE)).toBeTruthy();
     expect(DRAFT_NOTICE).toContain("nicht mehr als Beleg");
+    // The tab is called KI-Chat since the phase 3 cleanup.
+    expect(panel().getByText(/Sachverhalt, Risiken, KI-Chat und Zusammenfassungen/)).toBeTruthy();
+    expect(DRAFT_NOTICE).not.toContain("KI-Assistent");
     expect(panel().getByRole("link", { name: "Entwurf hochladen" }).getAttribute("href")).toBe(
       "/documents?case_id=1&upload=1",
     );

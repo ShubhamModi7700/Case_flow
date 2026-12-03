@@ -1,5 +1,4 @@
-"""Prompt, schemas and validation of the draft generation (Entwurf erstellen),
-and the guard that the KI-Assistent brief functions stay unchanged.
+"""Prompt, schemas and validation of the draft generation (Entwurf erstellen).
 
 The validation never drops a paragraph for a missing source: a ``fact``
 without a valid source is kept and marked ``needs_source``.
@@ -11,7 +10,6 @@ import pytest
 from pydantic import ValidationError
 
 from app import schemas
-from app.prompts.case_assistant import CASE_ASSISTANT_PROMPT_VERSION, TASK_PROMPTS
 from app.prompts.common import CORE_RULES, HUMAN_REVIEW_RULE
 from app.prompts.draft_generation import (
     DRAFT_GENERATION_PROMPT_VERSION,
@@ -297,29 +295,3 @@ def test_no_paragraph_is_a_failure(sections):
     with pytest.raises(DraftGenerationInvalidError):
         _validate(sections)
 
-
-# --- Guard: KI-Assistent brief functions unchanged -------------------------
-
-
-def test_brief_prompts_and_assistant_version_are_unchanged():
-    # Raised by the chat prompt consolidation; the brief prompts stay unchanged.
-    assert CASE_ASSISTANT_PROMPT_VERSION == "case-assistant-v23-consolidated-chat"
-    assert TASK_PROMPTS["brief_evidence"] == (
-        "Erstelle in `brief_evidence_package` ein auftragsbezogenes Beweispaket aus belegten Tatsachen, "
-        "Belegen, Ereignissen, Beteiligten und offenen Punkten. Noch keinen Schriftsatz oder fertige "
-        "Gliederung erstellen."
-    )
-    assert TASK_PROMPTS["brief_outline"] == (
-        "Erstelle in `brief_outline` eine Gliederung mit Zweck, belegter Tatsachengrundlage, "
-        "Beweishinweisen und offenen Punkten. Noch keine ausformulierte Schriftsatzprosa."
-    )
-    assert TASK_PROMPTS["brief_draft"] == (
-        "Erstelle in `brief_draft` einen ausformulierten, evidenzgebundenen Entwurf. `draft_label` = "
-        "`KI-ENTWURF`; unbelegte/unsichere Punkte nur als offene Prüfhinweise, nicht als Tatsachen. "
-        + HUMAN_REVIEW_RULE
-    )
-    assert TASK_PROMPTS["brief_review"] == (
-        "Fülle `brief_review` aus kritischer Gegenperspektive mit Gegenargumenten, Tatsachen-/Beweisrisiken, "
-        "Widersprüchen, Evidenzlücken, rechtlichen Prüfpunkten und empfohlenen Checks. `review_label` = "
-        "`KI-RED-REVIEW`; keine Rechtsfrage abschließend entscheiden."
-    )

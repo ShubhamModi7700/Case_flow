@@ -253,16 +253,7 @@ export async function confirmDocumentCaseRoute(
 
   return data;
 }
-export type AssistantTaskType = "question" | "chronology" | "evidence" | "entities" | "brief_evidence" | "brief_outline" | "brief_draft" | "brief_review" | "intelligence" | "report";
-
-export type AssistantBriefContext = {
-  client: string;
-  role: string | null;
-  recipient: string | null;
-  document_type: string;
-  objective: string;
-  additional_instructions: string | null;
-};
+export type AssistantTaskType = "question" | "chronology" | "evidence" | "entities" | "intelligence";
 
 export type AssistantEvidenceStatement = {
   text: string;
@@ -292,68 +283,6 @@ export type AssistantEntity = {
   role: string | null;
   role_is_explicit: boolean;
   source_ids: string[];
-};
-
-export type AssistantBriefEvidencePackage = {
-  task_summary: string | null;
-  established_facts: AssistantEvidenceStatement[];
-  key_evidence: AssistantEvidenceLink[];
-  relevant_events: AssistantChronologyEvent[];
-  relevant_entities: AssistantEntity[];
-  open_issues: string[];
-};
-
-export type AssistantBriefOutlineSection = {
-  heading: string;
-  purpose: string | null;
-  factual_basis: AssistantEvidenceStatement[];
-  evidence_notes: AssistantEvidenceLink[];
-};
-
-export type AssistantBriefOutline = {
-  title: string;
-  objective: string | null;
-  sections: AssistantBriefOutlineSection[];
-  open_issues: string[];
-  drafting_notes: string[];
-};
-
-export type AssistantBriefDraftSection = {
-  heading: string;
-  paragraphs: AssistantEvidenceStatement[];
-};
-
-export type AssistantBriefDraft = {
-  title: string;
-  draft_label: string;
-  introduction: AssistantEvidenceStatement[];
-  sections: AssistantBriefDraftSection[];
-  conclusion: AssistantEvidenceStatement[];
-  open_issues: string[];
-  review_notes: string[];
-};
-
-export type AssistantBriefCounterargument = {
-  argument: string;
-  response_option: string | null;
-  source_ids: string[];
-};
-
-export type AssistantBriefRisk = {
-  risk: string;
-  impact: "Niedrig" | "Mittel" | "Hoch" | "Unklar";
-  mitigation: string | null;
-  source_ids: string[];
-};
-
-export type AssistantBriefReview = {
-  review_label: string;
-  counterarguments: AssistantBriefCounterargument[];
-  factual_risks: AssistantBriefRisk[];
-  contradictions: AssistantEvidenceStatement[];
-  evidence_gaps: string[];
-  legal_review_points: string[];
-  recommended_checks: string[];
 };
 
 export type AssistantCaseIntelligence = {
@@ -431,11 +360,6 @@ export async function getLatestCaseIntelligence(caseId: number): Promise<Assista
   return data ?? null;
 }
 
-export async function getCaseAssistantWorkStatus(caseId: number): Promise<AssistantCaseWorkStatus> {
-  const { data } = await api.get<AssistantCaseWorkStatus>(`/cases/${caseId}/assistant/work-status`);
-  return data;
-}
-
 export type AssistantSource = {
   source_id: string;
   chunk_id: number;
@@ -474,31 +398,8 @@ export type CaseAssistantResponse = {
   chronology: AssistantChronologyEvent[];
   evidence: AssistantEvidenceLink[];
   entities: AssistantEntity[];
-  report_finances: { position: string; category: "invoice" | "recurring" | "cost" | "offer" | "credit" | "payment" | "other"; amount: string | null; status: string | null; significance: string | null; source_ids: string[] }[];
-  report_deadlines: { date: string | null; date_type: "deadline" | "invoice_date" | "offer_expiry" | "event_date" | "other"; status: "active" | "completed" | "historical" | "unclear"; status_reason: string | null; description: string; source_ids: string[] }[];
-  report_tasks: { description: string; responsible_person: string | null; due_date: string | null; source_ids: string[] }[];
-  brief_evidence_package: AssistantBriefEvidencePackage | null;
-  brief_outline: AssistantBriefOutline | null;
-  brief_draft: AssistantBriefDraft | null;
-  brief_review: AssistantBriefReview | null;
   sources: AssistantSource[];
 };
-
-export async function queryCaseAssistant(
-  caseId: number,
-  question: string,
-  taskType: AssistantTaskType = "question",
-  briefContext?: AssistantBriefContext,
-): Promise<CaseAssistantResponse> {
-  const { data } = await api.post<CaseAssistantResponse>(
-    `/cases/${caseId}/assistant/query`,
-    { question, task_type: taskType, brief_context: briefContext ?? null },
-    { timeout: AI_TIMEOUT_MS },
-  );
-
-  return data;
-}
-
 
 export type ChatMessage = { id: number; role: "user" | "assistant"; content: string; response: CaseAssistantResponse | null; created_at?: string | null };
 /** One own KI-Chat conversation ("Gespräch"); updated_at = last activity. */

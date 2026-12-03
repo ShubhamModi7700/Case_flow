@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,7 @@ from app.services.findings_ledger import build_findings_ledger
 from app.prompts.case_assistant import CASE_ASSISTANT_PROMPT_VERSION, BASE_SYSTEM_PROMPT, CHAT_CONVERSATIONAL_PROMPT, TASK_PROMPTS
 
 
-TaskType = Literal["question", "chronology", "evidence", "entities", "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence", "report"]
+TaskType = schemas.AssistantTaskType
 
 # The three fixed angles of the "evidence" search; also used by Entwurf
 # erstellen (services/draft_generation.py).
@@ -76,14 +76,9 @@ def retrieval_question(question: str, task_type: TaskType) -> str:
         return f"{question}\n\nBeleg, Beweis, Nachweis, Dokumentstelle, Bestätigung, Widerspruch"
     if task_type == "entities":
         return f"{question}\n\nPerson, Unternehmen, Organisation, Rolle, Funktion, Absender, Empfänger"
-    if task_type in {"intelligence", "report"}:
+    if task_type == "intelligence":
         return (f"{question}\n\nSchlüsseltatsachen, Chronologie, Beteiligte, Rollen, Beweismittel, Rechnungen, Beträge, Zahlungen, Vertragskosten, "
                 "Widersprüche, Informationslücken, offene Fragen, aktueller Sachstand")
-    if task_type in {"brief_evidence", "brief_outline", "brief_draft", "brief_review"}:
-        return (
-            f"{question}\n\nSchriftsatz, Beweispaket, maßgebliche Tatsachen, "
-            "Beweismittel, Korrespondenz, Übergabe, Beteiligte, Widerspruch, offene Frage"
-        )
     if "Aktuelle Frage:" in question:
         latest = question.rsplit("Aktuelle Frage:", 1)[-1].strip()
         prior = question.split("Aktuelle Frage:", 1)[0]
@@ -129,60 +124,6 @@ def retrieve_case_evidence(
                 selected.append(rows.pop(0))
                 if not rows:
                     del by_document[document_id]
-        return selected
-
-    if task_type == "report":
-        angles = (
-            "Fallverlauf Chronologie Ereignisse Kommunikation Entscheidungen aktueller Sachstand",
-            "Fristen Termine Fälligkeiten Verpflichtungen offene Aufgaben Zuständigkeiten",
-            "Risiken Widersprüche Gegenbelege ungeklärte Sachverhalte fehlende Nachweise",
-            "Beteiligte Rollen Vereinbarungen Verträge Zusagen Durchführung",
-            "Rechnungen Angebote Zahlungen Gutschriften Kosten Beträge Finanzstatus",
-        )
-        candidates: dict[int, dict[str, Any]] = {}
-        angle_groups: list[list[int]] = []
-        for index, angle in enumerate(angles):
-            try:
-                embedding = create_query_embedding(f"{question[:300]}\n{angle}")
-                hits = retrieve_chunks(
-                    db=db, user=user, query_embedding=embedding,
-                    case_id=case_id, threshold=0.23, limit=18,
-                )
-            except Exception:
-                if index == 0:
-                    raise
-                continue
-            group: list[int] = []
-            for hit in hits:
-                key = int(hit["chunk_id"])
-                group.append(key)
-                previous = candidates.get(key)
-                if previous is None or float(hit["similarity"]) > float(previous["similarity"]):
-                    candidates[key] = hit
-            angle_groups.append(group)
-
-        max_chunks = min(limit if limit is not None else 40, 40)
-        selected: list[dict[str, Any]] = []
-        seen: set[int] = set()
-        document_counts: dict[int, int] = {}
-        def add(key: int) -> None:
-            if key in seen or key not in candidates or len(selected) >= max_chunks:
-                return
-            hit = candidates[key]
-            document_id = int(hit["document_id"])
-            if document_counts.get(document_id, 0) >= 2:
-                return
-            selected.append(hit)
-            seen.add(key)
-            document_counts[document_id] = document_counts.get(document_id, 0) + 1
-
-        for round_index in range(4):
-            for group in angle_groups:
-                if round_index < len(group):
-                    add(group[round_index])
-        remaining = sorted(candidates.values(), key=lambda hit: -float(hit["similarity"]))
-        for hit in remaining:
-            add(int(hit["chunk_id"]))
         return selected
 
     if task_type == "question":
@@ -268,8 +209,8 @@ def retrieve_case_evidence(
         return selected
 
     query_embedding = create_query_embedding(retrieval_question(question, task_type))
-    task_limit = limit if limit is not None else (35 if task_type in {"intelligence", "report"} else (30 if task_type in {"chronology", "brief_evidence", "brief_outline", "brief_draft", "brief_review"} else 20))
-    task_threshold = 0.30 if task_type in {"chronology", "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence", "report"} else 0.40
+    task_limit = limit if limit is not None else (35 if task_type == "intelligence" else (30 if task_type == "chronology" else 20))
+    task_threshold = 0.30 if task_type in {"chronology", "intelligence"} else 0.40
     return retrieve_chunks(
         db=db,
         user=user,
@@ -408,168 +349,6 @@ def validate_answer_sources(
             )
     result.entities = valid_entities
 
-    valid_finances: list[schemas.AssistantReportFinancialItem] = []
-    for item in result.report_finances:
-        item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-        if item.source_ids:
-            valid_finances.append(item)
-        else:
-            unsupported.append(item.position)
-    result.report_finances = valid_finances
-
-    valid_deadlines = []
-    for item in result.report_deadlines:
-        item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-        if item.source_ids:
-            if item.status in ("active", "completed", "historical") and not (item.status_reason or "").strip():
-                item.status = "unclear"
-                item.status_reason = "Status aus den belegten Angaben nicht eindeutig bestätigt."
-            valid_deadlines.append(item)
-        else:
-            unsupported.append(item.description)
-    result.report_deadlines = valid_deadlines
-
-    valid_tasks = []
-    for item in result.report_tasks:
-        item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-        if item.source_ids:
-            valid_tasks.append(item)
-        else:
-            unsupported.append(item.description)
-    result.report_tasks = valid_tasks
-
-    package = result.brief_evidence_package
-    if package is not None:
-        valid_facts: list[schemas.AssistantEvidenceStatement] = []
-        for fact in package.established_facts:
-            fact.source_ids = _valid_source_ids(fact.source_ids, valid_ids)
-            if fact.source_ids:
-                valid_facts.append(fact)
-            else:
-                unsupported.append(fact.text)
-        package.established_facts = valid_facts
-
-        valid_package_evidence: list[schemas.AssistantEvidenceLink] = []
-        for item in package.key_evidence:
-            item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-            if item.source_ids:
-                valid_package_evidence.append(item)
-            else:
-                unsupported.append(item.claim)
-        package.key_evidence = valid_package_evidence
-
-        valid_package_events: list[schemas.AssistantChronologyEvent] = []
-        for event in package.relevant_events:
-            event.source_ids = _valid_source_ids(event.source_ids, valid_ids)
-            if event.source_ids:
-                valid_package_events.append(event)
-            else:
-                unsupported.append(event.event)
-        package.relevant_events = valid_package_events
-
-        valid_package_entities: list[schemas.AssistantEntity] = []
-        for entity in package.relevant_entities:
-            entity.source_ids = _valid_source_ids(entity.source_ids, valid_ids)
-            if entity.source_ids:
-                valid_package_entities.append(entity)
-            else:
-                unsupported.append(f"Entität ohne gültigen Beleg: {entity.name}")
-        package.relevant_entities = valid_package_entities
-        package.open_issues = list(
-            dict.fromkeys(item.strip() for item in package.open_issues if item and item.strip())
-        )
-        result.brief_evidence_package = package
-
-    outline = result.brief_outline
-    if outline is not None:
-        valid_sections: list[schemas.AssistantBriefOutlineSection] = []
-        for section in outline.sections:
-            valid_facts: list[schemas.AssistantEvidenceStatement] = []
-            for fact in section.factual_basis:
-                fact.source_ids = _valid_source_ids(fact.source_ids, valid_ids)
-                if fact.source_ids:
-                    valid_facts.append(fact)
-                else:
-                    unsupported.append(fact.text)
-            section.factual_basis = valid_facts
-
-            valid_notes: list[schemas.AssistantEvidenceLink] = []
-            for note in section.evidence_notes:
-                note.source_ids = _valid_source_ids(note.source_ids, valid_ids)
-                if note.source_ids:
-                    valid_notes.append(note)
-                else:
-                    unsupported.append(note.claim)
-            section.evidence_notes = valid_notes
-            valid_sections.append(section)
-        outline.sections = valid_sections
-        outline.open_issues = list(dict.fromkeys(x.strip() for x in outline.open_issues if x and x.strip()))
-        outline.drafting_notes = list(dict.fromkeys(x.strip() for x in outline.drafting_notes if x and x.strip()))
-        result.brief_outline = outline
-
-    draft = result.brief_draft
-    if draft is not None:
-        def validate_draft_statements(items: list[schemas.AssistantEvidenceStatement]) -> list[schemas.AssistantEvidenceStatement]:
-            valid_items: list[schemas.AssistantEvidenceStatement] = []
-            for item in items:
-                item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-                if item.source_ids:
-                    valid_items.append(item)
-                else:
-                    unsupported.append(item.text)
-            return valid_items
-
-        draft.draft_label = "KI-ENTWURF"
-        draft.introduction = validate_draft_statements(draft.introduction)
-        for section in draft.sections:
-            section.paragraphs = validate_draft_statements(section.paragraphs)
-        draft.conclusion = validate_draft_statements(draft.conclusion)
-        draft.open_issues = list(dict.fromkeys(x.strip() for x in draft.open_issues if x and x.strip()))
-        draft.review_notes = list(dict.fromkeys(x.strip() for x in draft.review_notes if x and x.strip()))
-        result.brief_draft = draft
-
-    review = result.brief_review
-    if review is not None:
-        review.review_label = "KI-RED-REVIEW"
-
-        valid_counterarguments: list[schemas.AssistantBriefCounterargument] = []
-        for item in review.counterarguments:
-            item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-            if item.source_ids:
-                valid_counterarguments.append(item)
-            else:
-                unsupported.append(item.argument)
-        review.counterarguments = valid_counterarguments
-
-        valid_risks: list[schemas.AssistantBriefRisk] = []
-        for item in review.factual_risks:
-            item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-            if item.source_ids:
-                valid_risks.append(item)
-            else:
-                unsupported.append(item.risk)
-        review.factual_risks = valid_risks
-
-        valid_review_contradictions: list[schemas.AssistantEvidenceStatement] = []
-        for item in review.contradictions:
-            item.source_ids = _valid_source_ids(item.source_ids, valid_ids)
-            if item.source_ids:
-                valid_review_contradictions.append(item)
-            else:
-                unsupported.append(item.text)
-        review.contradictions = valid_review_contradictions
-
-        review.evidence_gaps = list(
-            dict.fromkeys(x.strip() for x in review.evidence_gaps if x and x.strip())
-        )
-        review.legal_review_points = list(
-            dict.fromkeys(x.strip() for x in review.legal_review_points if x and x.strip())
-        )
-        review.recommended_checks = list(
-            dict.fromkeys(x.strip() for x in review.recommended_checks if x and x.strip())
-        )
-        result.brief_review = review
-
     intelligence = result.intelligence
     if intelligence is not None:
         def validate_intel_statements(items: list[schemas.AssistantEvidenceStatement]) -> list[schemas.AssistantEvidenceStatement]:
@@ -656,40 +435,11 @@ def _correct_unproven_payment_wording(answer: str) -> str:
         answer, flags=re.IGNORECASE,
     )
 
-def build_brief_context_text(brief_context: schemas.AssistantBriefContext | None) -> str:
-    if brief_context is None:
-        return ""
-    lines = [
-        f"Mandant/Partei: {brief_context.client}",
-        f"Dokumentart: {brief_context.document_type}",
-        f"Ziel: {brief_context.objective}",
-    ]
-    if brief_context.role:
-        lines.append(f"Rolle: {brief_context.role}")
-    if brief_context.recipient:
-        lines.append(f"Adressat: {brief_context.recipient}")
-    if brief_context.additional_instructions:
-        lines.append(f"Zusätzliche Hinweise: {brief_context.additional_instructions}")
-    return "\n".join(lines)
-
-
-def build_task_request_text(
-    *,
-    question: str,
-    task_type: TaskType,
-    brief_context: schemas.AssistantBriefContext | None = None,
-) -> str:
-    if task_type not in {"brief_evidence", "brief_outline", "brief_draft", "brief_review"} or brief_context is None:
-        return question.strip()
-    return f"{question.strip()}\n\nAUFTRAGSKONTEXT\n{build_brief_context_text(brief_context)}"
-
-
 def answer_case_question(
     *,
     question: str,
     sources: list[dict[str, Any]],
     task_type: TaskType = "question",
-    brief_context: schemas.AssistantBriefContext | None = None,
 ) -> schemas.CaseAssistantModelAnswer:
     if not sources:
         return schemas.CaseAssistantModelAnswer(
@@ -710,34 +460,13 @@ def answer_case_question(
         ])
     else:
         evidence_context = build_evidence_context(sources)
-    request_text = build_task_request_text(
-        question=question,
-        task_type=task_type,
-        brief_context=brief_context,
-    )
+    request_text = question.strip()
     system_prompt = (CHAT_CONVERSATIONAL_PROMPT if task_type == "question" else f"{BASE_SYSTEM_PROMPT}\n\n{TASK_PROMPTS[task_type]}")
 
     system_prompt += "\nDie Evidenz besteht aus ausgewählten Textauszügen. Behaupte niemals eine vollständige Prüfung aller Falldokumente."
 
     if task_type == "intelligence":
         system_prompt += "\nGruppiere die Evidenz zusätzlich in issues nach konkreten fallbezogenen Themen. Je Thema: title, facts (belegte Tatsachen), party_claims (Parteibehauptungen), counterevidence (Gegenbelege), gaps (offene Nachweise). Jede Aussage mit source_ids. Keine unbelegten Tatsachen; Lücken nur bezogen auf die vorliegenden Auszüge. Vermeide doppelte Themen."
-
-    if task_type == "report":
-        if question.lstrip().startswith("KURZBERICHT:"):
-            system_prompt += (
-                "\n\nKURZBERICHT: Management-Überblick in 150–250 Wörtern; "
-                "höchstens 6 Chronologie-Ereignisse, 5 Belege, 5 Beteiligte, "
-                "5 Finanzpositionen, 5 Fristen, 5 Aufgaben und 3 Widersprüche. "
-                "Wichtige belegte Risiken und aktive Fristen priorisieren; "
-                "keine erfundenen Fakten und keine Quellenangaben entfernen. "
-                "Bei begrenzter Evidenz keine Vollständigkeit behaupten."
-            )
-        else:
-            system_prompt += (
-                "\n\nDETAILBERICHT: Ausführliche, aber deduplizierte Analyse "
-                "der abgerufenen Belege. Keine Vollständigkeit über sämtliche "
-                "hochgeladenen Dokumente behaupten."
-            )
 
     chat_analysis_lens = (
         "\n\nANALYSERAHMEN FÜR DEN KI-CHAT\n"

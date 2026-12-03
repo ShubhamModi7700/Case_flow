@@ -637,13 +637,14 @@ class UserUpdate(BaseModel):
             raise ValueError("Role must be Manager, Shareholder, User or Viewer")
 
         return normalized_role
-class AssistantBriefContext(BaseModel):
-    client: str = Field(min_length=1, max_length=500)
-    role: str | None = Field(default=None, max_length=500)
-    recipient: str | None = Field(default=None, max_length=500)
-    document_type: str = Field(default="Schriftsatz", min_length=1, max_length=200)
-    objective: str = Field(min_length=2, max_length=3000)
-    additional_instructions: str | None = Field(default=None, max_length=3000)
+
+
+# Task types of POST /cases/{id}/assistant/query.
+AssistantTaskType = Literal["question", "chronology", "evidence", "entities", "intelligence"]
+# Removed in the phase 3 cleanup (Schriftsatzvorbereitung and Fallbericht).
+# Still accepted by the request schema only so that the route can refuse them
+# with a fixed German text (routes/assistant.py) instead of a validation list.
+RemovedAssistantTaskType = Literal["brief_evidence", "brief_outline", "brief_draft", "brief_review", "report"]
 
 
 class ChatMessagePublic(BaseModel):
@@ -663,8 +664,7 @@ class ChatConversationPublic(BaseModel):
 
 class CaseAssistantQueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=5000)
-    task_type: Literal["question", "chronology", "evidence", "entities", "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence", "report"] = "question"
-    brief_context: AssistantBriefContext | None = None
+    task_type: AssistantTaskType | RemovedAssistantTaskType = "question"
 
 
 class AssistantEvidenceStatement(BaseModel):
@@ -676,31 +676,6 @@ class AssistantChronologyEvent(BaseModel):
     date: str | None = None
     event: str
     significance: str | None = None
-    source_ids: list[str] = Field(default_factory=list)
-
-
-class AssistantReportFinancialItem(BaseModel):
-    position: str
-    category: Literal["invoice", "recurring", "cost", "offer", "credit", "payment", "other"] = "other"
-    amount: str | None = None
-    status: str | None = None
-    significance: str | None = None
-    source_ids: list[str] = Field(default_factory=list)
-
-
-class AssistantReportDeadline(BaseModel):
-    date: str | None = None
-    date_type: Literal["deadline", "invoice_date", "offer_expiry", "event_date", "other"] = "other"
-    status: Literal["active", "completed", "historical", "unclear"] = "unclear"
-    status_reason: str | None = None
-    description: str
-    source_ids: list[str] = Field(default_factory=list)
-
-
-class AssistantReportTask(BaseModel):
-    description: str
-    responsible_person: str | None = None
-    due_date: str | None = None
     source_ids: list[str] = Field(default_factory=list)
 
 
@@ -720,68 +695,6 @@ class AssistantEntity(BaseModel):
     role: str | None = None
     role_is_explicit: bool = False
     source_ids: list[str] = Field(default_factory=list)
-
-
-class AssistantBriefEvidencePackage(BaseModel):
-    task_summary: str | None = None
-    established_facts: list[AssistantEvidenceStatement] = Field(default_factory=list)
-    key_evidence: list[AssistantEvidenceLink] = Field(default_factory=list)
-    relevant_events: list[AssistantChronologyEvent] = Field(default_factory=list)
-    relevant_entities: list[AssistantEntity] = Field(default_factory=list)
-    open_issues: list[str] = Field(default_factory=list)
-
-
-class AssistantBriefOutlineSection(BaseModel):
-    heading: str
-    purpose: str | None = None
-    factual_basis: list[AssistantEvidenceStatement] = Field(default_factory=list)
-    evidence_notes: list[AssistantEvidenceLink] = Field(default_factory=list)
-
-
-class AssistantBriefOutline(BaseModel):
-    title: str
-    objective: str | None = None
-    sections: list[AssistantBriefOutlineSection] = Field(default_factory=list)
-    open_issues: list[str] = Field(default_factory=list)
-    drafting_notes: list[str] = Field(default_factory=list)
-
-
-class AssistantBriefDraftSection(BaseModel):
-    heading: str
-    paragraphs: list[AssistantEvidenceStatement] = Field(default_factory=list)
-
-
-class AssistantBriefDraft(BaseModel):
-    title: str
-    draft_label: str = "KI-ENTWURF"
-    introduction: list[AssistantEvidenceStatement] = Field(default_factory=list)
-    sections: list[AssistantBriefDraftSection] = Field(default_factory=list)
-    conclusion: list[AssistantEvidenceStatement] = Field(default_factory=list)
-    open_issues: list[str] = Field(default_factory=list)
-    review_notes: list[str] = Field(default_factory=list)
-
-
-class AssistantBriefCounterargument(BaseModel):
-    argument: str
-    response_option: str | None = None
-    source_ids: list[str] = Field(default_factory=list)
-
-
-class AssistantBriefRisk(BaseModel):
-    risk: str
-    impact: Literal["Niedrig", "Mittel", "Hoch", "Unklar"] = "Unklar"
-    mitigation: str | None = None
-    source_ids: list[str] = Field(default_factory=list)
-
-
-class AssistantBriefReview(BaseModel):
-    review_label: str = "KI-RED-REVIEW"
-    counterarguments: list[AssistantBriefCounterargument] = Field(default_factory=list)
-    factual_risks: list[AssistantBriefRisk] = Field(default_factory=list)
-    contradictions: list[AssistantEvidenceStatement] = Field(default_factory=list)
-    evidence_gaps: list[str] = Field(default_factory=list)
-    legal_review_points: list[str] = Field(default_factory=list)
-    recommended_checks: list[str] = Field(default_factory=list)
 
 
 class AssistantSource(BaseModel):
@@ -839,13 +752,6 @@ class CaseAssistantModelAnswer(BaseModel):
     chronology: list[AssistantChronologyEvent] = Field(default_factory=list)
     evidence: list[AssistantEvidenceLink] = Field(default_factory=list)
     entities: list[AssistantEntity] = Field(default_factory=list)
-    report_finances: list[AssistantReportFinancialItem] = Field(default_factory=list)
-    report_deadlines: list[AssistantReportDeadline] = Field(default_factory=list)
-    report_tasks: list[AssistantReportTask] = Field(default_factory=list)
-    brief_evidence_package: AssistantBriefEvidencePackage | None = None
-    brief_outline: AssistantBriefOutline | None = None
-    brief_draft: AssistantBriefDraft | None = None
-    brief_review: AssistantBriefReview | None = None
     intelligence: AssistantCaseIntelligence | None = None
 
 
@@ -875,7 +781,7 @@ class EvidenceCoverage(BaseModel):
 
 class CaseAssistantResponse(CaseAssistantModelAnswer):
     coverage: EvidenceCoverage | None = None
-    task_type: Literal["question", "chronology", "evidence", "entities", "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence", "report"] = "question"
+    task_type: AssistantTaskType = "question"
     sources: list[AssistantSource] = Field(default_factory=list)
 
 

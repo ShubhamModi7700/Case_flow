@@ -1,4 +1,5 @@
 from datetime import timezone
+from typing import get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -18,7 +19,6 @@ from app.services.ai_audit import (
     record_ai_query_sources,
 )
 from app.services.openai_client import analysis_model
-from app.services.case_work_status import build_case_work_status
 from app.services.case_intelligence import build_case_intelligence, latest_case_intelligence
 from app.services.chunk_references import mark_assistant_sources, mark_chat_responses
 from app.services.case_qa import (
@@ -27,36 +27,18 @@ from app.services.case_qa import (
     build_sources,
     public_sources,
     retrieve_case_evidence,
-    build_task_request_text,
 )
 
 
 router = APIRouter(tags=["Case Assistant"], dependencies=[Depends(get_current_user)])
 
-
-@router.get(
-    "/cases/{case_id}/assistant/work-status",
-    response_model=schemas.AssistantCaseWorkStatus,
+# Schriftsatzvorbereitung (brief_*) and Fallbericht (report) were removed in
+# the phase 3 cleanup; their work is done in the case tabs named here.
+REMOVED_TASK_TYPES = frozenset(get_args(schemas.RemovedAssistantTaskType))
+REMOVED_TASK_DETAIL = (
+    "Diese Funktion gibt es nicht mehr. Nutzen Sie die Reiter „Entwurf erstellen“, "
+    "„Schriftsatz prüfen“, „Sachverhalt“, „Risiken & Widersprüche“ oder „Was ist zu tun?“."
 )
-def get_case_work_status(
-    case_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
-):
-
-    require_case_view(db, current_user, case_id)
-
-    case = db.query(models.Case).filter(models.Case.id == case_id).first()
-    if case is None:
-        raise HTTPException(status_code=404, detail="Fall nicht gefunden")
-
-    tasks = (
-        db.query(models.Task)
-        .filter(models.Task.case_id == case_id)
-        .order_by(models.Task.due_date.asc(), models.Task.created_at.desc())
-        .all()
-    )
-    return build_case_work_status(case=case, tasks=tasks)
 
 
 @router.get(
@@ -122,18 +104,11 @@ def query_case_assistant(
     if case_exists is None:
         raise HTTPException(status_code=404, detail="Fall nicht gefunden")
 
-    if payload.task_type in {"brief_evidence", "brief_outline", "brief_draft", "brief_review"} and payload.brief_context is None:
-        raise HTTPException(
-            status_code=422,
-            detail="Für die Schriftsatzvorbereitung werden Mandant/Partei und Ziel benötigt.",
-        )
+    # Before the audit row, retrieval and the AI call: a removed task costs nothing.
+    if payload.task_type in REMOVED_TASK_TYPES:
+        raise HTTPException(status_code=410, detail=REMOVED_TASK_DETAIL)
 
-    audit_request_text = build_task_request_text(
-        question=payload.question,
-        task_type=payload.task_type,
-        brief_context=payload.brief_context,
-    )
-
+    audit_request_text = payload.question.strip()
 
     try:
         audit_query = create_ai_query_log(
@@ -178,7 +153,6 @@ def query_case_assistant(
             question=payload.question,
             sources=sources,
             task_type=payload.task_type,
-            brief_context=payload.brief_context,
         )
         mark_ai_query_completed(db=db, query_id=audit_query_id, result=result)
         # Count of AI statements without a valid source, next to the coverage (audit 4.6).

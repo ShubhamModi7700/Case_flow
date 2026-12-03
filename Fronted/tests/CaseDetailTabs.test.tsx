@@ -70,7 +70,7 @@ vi.mock("../src/components/case-detail/TimelineTab", () => ({
   default: () => <div>Verlauf-Inhalt</div>,
 }));
 vi.mock("../src/components/case-detail/assistant/CaseAssistant", () => ({
-  default: () => <div>KI-Assistent-Inhalt</div>,
+  default: () => <div>KI-Chat-Inhalt</div>,
 }));
 vi.mock("../src/components/case-detail/DraftReviewTab", () => ({
   default: ({ caseItem, documents, canEdit, onDocumentsChanged }: {
@@ -289,7 +289,7 @@ describe("tab bar", () => {
     const labels = tabBar().getAllByRole("button").map((button) => button.textContent);
     expect(labels).toEqual([
       "Fallübersicht", "Sachverhalt", "Was ist zu tun?", "Risiken & Widersprüche", "Dokumente",
-      "Schriftsatz prüfen", "Entwurf erstellen", "KI-Assistent",
+      "Schriftsatz prüfen", "Entwurf erstellen", "KI-Chat",
     ]);
     expect(tabBar().getByRole("button", { name: "Fallübersicht" }).getAttribute("aria-current")).toBe("page");
   });
@@ -355,7 +355,7 @@ describe("tab bar", () => {
     expect(vi.mocked(api.get).mock.calls.slice(before).map(([url]) => url)).toEqual(["/cases/1/documents"]);
   });
 
-  it("opens Entwurf erstellen from the tab bar, between Schriftsatz prüfen and KI-Assistent", async () => {
+  it("opens Entwurf erstellen from the tab bar, between Schriftsatz prüfen and KI-Chat", async () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
     await userEvent.click(tabBar().getByRole("button", { name: "Entwurf erstellen" }));
@@ -363,14 +363,14 @@ describe("tab bar", () => {
     expect(await screen.findByText(/Entwurf-Inhalt 1/)).toBeTruthy();
   });
 
-  it("opens the tab from the tab bar and keeps KI-Assistent at its URL", async () => {
+  it("opens KI-Chat from the tab bar at /cases/1/ki-chat", async () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
     await userEvent.click(tabBar().getByRole("button", { name: "Schriftsatz prüfen" }));
     expect(path()).toBe("/cases/1/schriftsatz-pruefen");
-    await userEvent.click(tabBar().getByRole("button", { name: "KI-Assistent" }));
-    expect(path()).toBe("/cases/1/ki-assistent");
-    expect(await screen.findByText("KI-Assistent-Inhalt")).toBeTruthy();
+    await userEvent.click(tabBar().getByRole("button", { name: "KI-Chat" }));
+    expect(path()).toBe("/cases/1/ki-chat");
+    expect(await screen.findByText("KI-Chat-Inhalt")).toBeTruthy();
   });
 
   it("opens Was ist zu tun? at /cases/1/was-ist-zu-tun with the case's tasks and edit right", async () => {
@@ -412,6 +412,7 @@ describe("former URL names", () => {
     ["aufgaben", "/cases/1/was-ist-zu-tun", "Was-ist-zu-tun-Inhalt 1 bearbeitbar"],
     ["verlauf", "/cases/1/aktivitaeten", "Verlauf-Inhalt"],
     ["ki-vorschlaege", "/cases/1/ki-pruefung", "KI-Vorschläge-Inhalt"],
+    ["ki-assistent", "/cases/1/ki-chat", "KI-Chat-Inhalt"],
   ])("/cases/1/%s redirects to %s, replacing the history entry", async (former, target, content) => {
     window.history.replaceState(null, "", "/cases");
     window.history.pushState(null, "", `/cases/1/${former}`);
@@ -580,7 +581,7 @@ describe("case page alignment", () => {
   // and runs to 29 px before the right edge, up to the shared maximum page
   // width (--spacing-page-max). The only element between main and the page is
   // the left-aligned max-width wrapper; nothing else limits or centres it.
-  it.each(["/cases/1", "/cases/1/dokumente", "/cases/1/ki-assistent"])(
+  it.each(["/cases/1", "/cases/1/dokumente", "/cases/1/ki-chat"])(
     "%s sits left next to the sidebar, capped only by the shared page width",
     async (url) => {
       open(url);

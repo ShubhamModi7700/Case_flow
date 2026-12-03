@@ -17,7 +17,7 @@ vi.mock("../src/api", () => {
 
 const LIST_URL = "/cases/6/assistant/conversations";
 const MESSAGES_URL = "/cases/6/assistant/conversations/4/messages";
-const TECHNICAL = "Die Anfrage an den KI-Assistenten konnte nicht verarbeitet werden.";
+const TECHNICAL = "Die Anfrage an den KI-Chat konnte nicht verarbeitet werden.";
 const CONVERSATIONS = [{ id: 4, title: "Wann endet die Frist?", created_at: null, updated_at: null }];
 const HISTORY: ChatMessage[] = [{ id: 1, role: "user", content: "Wann endet die Frist?", response: null }];
 

@@ -84,12 +84,7 @@ def test_all_case_assistant_tasks_keep_specialized_instructions():
         "chronology",
         "evidence",
         "entities",
-        "brief_evidence",
-        "brief_outline",
-        "brief_draft",
-        "brief_review",
         "intelligence",
-        "report",
     }
 
     assert set(TASK_PROMPTS) == expected
@@ -97,14 +92,14 @@ def test_all_case_assistant_tasks_keep_specialized_instructions():
 
 
 def test_task_prompts_remain_compact():
-    # The shared output format block (intelligence and report) is measured
+    # The output format block of the case analysis (intelligence) is measured
     # separately, so each task's own text keeps its limit.
     from app.prompts.case_assistant import ANALYSIS_FORMAT_RULES
 
     assert len(ANALYSIS_FORMAT_RULES) < 800
     for task, prompt in TASK_PROMPTS.items():
         own_text = prompt.replace(ANALYSIS_FORMAT_RULES, "").strip()
-        assert len(own_text) < (10000 if task == "report" else 1200), (
+        assert len(own_text) < 1200, (
             f"{task} prompt became unexpectedly large"
         )
 

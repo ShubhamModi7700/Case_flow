@@ -27,7 +27,7 @@ describe("case tab URL names", () => {
     expect(caseTabUrl(12, "documents")).toBe("/cases/12/dokumente");
     expect(caseTabUrl(12, "draft_review")).toBe("/cases/12/schriftsatz-pruefen");
     expect(caseTabUrl(12, "draft_create")).toBe("/cases/12/entwurf-erstellen");
-    expect(caseTabUrl(12, "assistant")).toBe("/cases/12/ki-assistent");
+    expect(caseTabUrl(12, "assistant")).toBe("/cases/12/ki-chat");
     expect(caseTabUrl(12, "review")).toBe("/cases/12/ki-pruefung");
     expect(caseTabUrl(12, "activity")).toBe("/cases/12/aktivitaeten");
   });
@@ -77,6 +77,7 @@ describe("case tab URL names", () => {
     ["aufgaben", "todo"],
     ["verlauf", "activity"],
     ["ki-vorschlaege", "review"],
+    ["ki-assistent", "assistant"],
   ] as const)("redirect the former name %s to %s", (former, tab) => {
     expect(resolveCaseTab(former)).toEqual({ tab, canonical: false });
   });
@@ -92,7 +93,7 @@ describe("case tab URL names", () => {
 describe("case tab bar", () => {
   it("lists the simulation tabs that have content, in simulation order", () => {
     // p. 9: Schriftsatz prüfen follows Dokumente; p. 10: Entwurf erstellen
-    // follows Schriftsatz prüfen; KI-Assistent stays last.
+    // follows Schriftsatz prüfen; KI-Chat (formerly KI-Assistent) stays last.
     expect(CASE_TAB_BAR.map((entry) => entry.tab)).toEqual([
       "overview",
       "facts",
@@ -111,7 +112,7 @@ describe("case tab bar", () => {
       "Dokumente",
       "Schriftsatz prüfen",
       "Entwurf erstellen",
-      "KI-Assistent",
+      "KI-Chat",
     ]);
   });
 });

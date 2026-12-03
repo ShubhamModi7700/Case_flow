@@ -76,17 +76,15 @@ def test_analysis_format_rules_cover_chronology_and_lists():
         "`missing_information` beginnt mit einer kurzen Aussage (höchstens etwa 15 Wörter); "
         "Einzelheiten folgen erst in einem zweiten Satz."
     ) in rules
-    # Deadlines in the report keep the ISO format the frontend parses.
-    assert "`date` in `report_deadlines` bleibt im ISO-Format YYYY-MM-DD." in rules
 
 
-def test_analysis_format_rules_apply_to_intelligence_and_report_only():
+def test_analysis_format_rules_apply_to_intelligence_only():
+    # The Fallbericht (task "report") was removed in the phase 3 cleanup.
     rules = case_assistant.ANALYSIS_FORMAT_RULES
     tasks = case_assistant.TASK_PROMPTS
     assert rules in tasks["intelligence"]
-    assert rules in tasks["report"]
     for task, prompt in tasks.items():
-        if task not in {"intelligence", "report"}:
+        if task != "intelligence":
             assert rules not in prompt, task
     assert rules not in case_assistant.CHAT_CONVERSATIONAL_PROMPT
 
@@ -104,10 +102,10 @@ def test_prompt_versions_raised():
             "document-analysis-v10-short-action-risk",
             "document-analysis-v9-natural-german",
         ),
-        # Raised again by the chat prompt consolidation (test_chat_prompt_consolidation.py).
+        # Raised again by the phase 3 cleanup (test_assistant_cleanup.py).
         case_assistant.CASE_ASSISTANT_PROMPT_VERSION: (
+            "case-assistant-v24-without-brief-report",
             "case-assistant-v23-consolidated-chat",
-            "case-assistant-v22-compact-analysis-format",
         ),
     }
     for version, (new, old) in expected.items():

@@ -13,14 +13,12 @@ from app.services.case_access import require_case_view
 from app.services.case_qa import (
     TaskType,
     build_sources,
-    build_task_request_text,
     public_sources,
     retrieve_case_evidence,
 )
 
 TASK_TYPES: tuple[TaskType, ...] = (
-    "question", "chronology", "evidence", "entities",
-    "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence",
+    "question", "chronology", "evidence", "entities", "intelligence",
 )
 
 
@@ -73,7 +71,7 @@ def run(*, case_id: int, user_id: int, query: str, task_type: TaskType,
         require_case_view(db, user, case_id)
 
         if retrieval_only:
-            request_text = build_task_request_text(question=query, task_type=task_type, brief_context=None)
+            request_text = query.strip()
             chunks = retrieve_case_evidence(
                 db=db, user=user, case_id=case_id, question=request_text,
                 task_type=task_type, limit=limit,
@@ -87,12 +85,6 @@ def run(*, case_id: int, user_id: int, query: str, task_type: TaskType,
                     "the generic question task intentionally uses a stricter similarity threshold."
                 )
         else:
-            if task_type in {"brief_evidence", "brief_outline", "brief_draft", "brief_review"}:
-                raise RuntimeError(
-                    "The generic runner does not invent brief_context. Use --retrieval-only for brief_* "
-                    "tasks or test question/chronology/evidence/entities/intelligence."
-                )
-
             before_id = db.query(models.AIQueryLog.id).order_by(models.AIQueryLog.id.desc()).limit(1).scalar() or 0
             payload = schemas.CaseAssistantQueryRequest(question=query, task_type=task_type)
             response = query_case_assistant(case_id=case_id, payload=payload, db=db, current_user=user)

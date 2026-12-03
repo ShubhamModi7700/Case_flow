@@ -2,9 +2,9 @@
 
 A first draft (Stellungnahme, Schreiben, Schriftsatz …) written from the
 user's VORGABEN and the case evidence (S1…Sn). The result becomes a DOCX in
-the case file with the role "draft". ``brief_evidence`` / ``brief_outline`` /
-``brief_draft`` in prompts/case_assistant.py are different tasks of the
-KI-Assistent and stay unchanged.
+the case file with the role "draft". The former KI-Assistent tasks
+``brief_evidence`` / ``brief_outline`` / ``brief_draft`` were removed in the
+phase 3 cleanup.
 
 Not passed to the model in v1: the open points of the Risiken snapshot (AI
 output, unconfirmed) and the points of a draft review.

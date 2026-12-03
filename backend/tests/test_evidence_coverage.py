@@ -8,7 +8,7 @@ class CoverageTests(unittest.TestCase):
             with self.subTest(count=count):
                 docs = [SimpleNamespace(id=i, file_name=f'{i}.pdf', processing_status='Ready', embedding_status='Ready') for i in range(count)]
                 rows = [dict(chunk_id=i*3+j, document_id=i, content='x'*3000) for i in range(count) for j in range(3)]
-                for task, cap in [('question',18), ('brief_review',40)]:
+                for task, cap in [('question',18), ('intelligence',40)]:
                     selected = select_prompt_chunks(rows, task)
                     coverage = summarize_coverage(docs, selected)
                     self.assertEqual(coverage['supplied_documents'], min(count,cap))

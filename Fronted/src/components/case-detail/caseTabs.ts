@@ -19,14 +19,14 @@ export const CASE_TAB_URL_NAMES: Record<TabName, string> = {
   documents: "dokumente",
   draft_review: "schriftsatz-pruefen",
   draft_create: "entwurf-erstellen",
-  assistant: "ki-assistent",
+  assistant: "ki-chat",
   review: "ki-pruefung",
   activity: "aktivitaeten",
 };
 
 /**
  * Tab bar, in the order of the UX simulation (p. 4, p. 9, p. 10). Only tabs
- * with content are listed. KI-Assistent stays last. "review" and "activity"
+ * with content are listed. KI-Chat stays last. "review" and "activity"
  * are opened from the case header.
  */
 export const CASE_TAB_BAR: ReadonlyArray<{ tab: TabName; label: string }> = [
@@ -37,7 +37,7 @@ export const CASE_TAB_BAR: ReadonlyArray<{ tab: TabName; label: string }> = [
   { tab: "documents", label: "Dokumente" },
   { tab: "draft_review", label: "Schriftsatz prüfen" },
   { tab: "draft_create", label: "Entwurf erstellen" },
-  { tab: "assistant", label: "KI-Assistent" },
+  { tab: "assistant", label: "KI-Chat" },
 ];
 
 export function isTabBarTab(value: unknown): value is TabName {
@@ -51,6 +51,8 @@ export const FORMER_CASE_TAB_URL_NAMES: Readonly<Record<string, TabName>> = {
   aufgaben: "todo",
   verlauf: "activity",
   "ki-vorschlaege": "review",
+  // Tab "KI-Assistent" renamed to "KI-Chat" in the phase 3 cleanup.
+  "ki-assistent": "assistant",
 };
 
 export function caseTabUrl(

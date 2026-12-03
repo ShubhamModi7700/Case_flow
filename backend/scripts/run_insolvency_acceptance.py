@@ -123,7 +123,10 @@ def run(case_id: int, user_id: int, question: str, retrieval_only: bool) -> Acce
             user=user,
             case_id=case_id,
             question=question,
-            task_type="brief_evidence",
+            # Task "chronology" (brief_evidence was removed in the phase 3
+            # cleanup): it searches with the question, so the earlier
+            # handovers still have to be discovered, not spoon-fed.
+            task_type="chronology",
             limit=40,
         )
         sources = build_sources(chunks)
@@ -157,11 +160,7 @@ def run(case_id: int, user_id: int, question: str, retrieval_only: bool) -> Acce
             result = answer_case_question(
                 question=question,
                 sources=sources,
-                task_type="brief_evidence",
-                brief_context=__import__("app.schemas", fromlist=["AssistantBriefContext"]).AssistantBriefContext(
-                    client="Acceptance-Test: bestehender Insolvenzvorgang",
-                    objective="Schriftsatz zur Relevanz bzw. zum Erkenntnisgewinn einer weiteren Zeugenvernehmung vorbereiten",
-                ),
+                task_type="chronology",
             )
             model_ids = _collect_model_source_ids(result)
 
@@ -174,12 +173,6 @@ def run(case_id: int, user_id: int, question: str, retrieval_only: bool) -> Acce
                 result.missing_information
                 or result.unsupported_statements
                 or result.contradictions
-                or (
-                    result.brief_evidence_package
-                    and (
-                        result.brief_evidence_package.open_issues
-                    )
-                )
             )
             if not has_uncertainty:
                 failures.append("The result contains no explicit gap, contradiction, or unsupported-statement signal.")

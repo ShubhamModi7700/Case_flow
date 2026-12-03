@@ -2,8 +2,9 @@
 
 A second review of the user's own draft (ENTWURF, passages E1…En) against
 the case evidence (S1…Sn) and the strategy the user entered. The draft is
-not evidence. ``brief_review`` in prompts/case_assistant.py is a different
-task (a counter-review of the Auftrag) and stays unchanged.
+not evidence. The former KI-Assistent task ``brief_review`` (a
+counter-review of the Auftrag, never of a draft) was removed in the phase 3
+cleanup.
 """
 
 from __future__ import annotations

@@ -1,12 +1,12 @@
 # Chat question set: before and after the prompt consolidation
 
-The KI-Assistent chat prompt (`CHAT_CONVERSATIONAL_PROMPT`) was consolidated in phase 3: each rule once, 16,221 → 9,572 characters, same content (`plan.md`, section "Chat prompt consolidation"). Static tests check that every rule is still in the text. They cannot check that the answers are as good as before. This set does: the same questions on the same case, answered with the old prompt and with the new one, compared side by side.
+The KI-Chat prompt (`CHAT_CONVERSATIONAL_PROMPT`) was consolidated in phase 3: each rule once, 16,221 → 9,572 characters, same content (`plan.md`, section "Chat prompt consolidation"). Static tests check that every rule is still in the text. They cannot check that the answers are as good as before. This set does: the same questions on the same case, answered with the old prompt and with the new one, compared side by side.
 
 ## How to run it
 
 1. **Pick one real case** with several documents, ideally a payment or contract dispute (invoice, contract, correspondence, at least one disputed point). Use the same case for both runs.
 2. **Note the case facts once**, before the first run, in the table "Case facts" below: what the files say about parties, dates, amounts, payments, contradictions and gaps. These are the expected facts for criteria marked *(case)*.
-3. **Before the deployment** (old prompt, version `case-assistant-v22-compact-analysis-format`): open the case, tab KI-Assistent. Click „Verlauf löschen“ (letzte Zeile im Menü „Frühere Fragen“, Uhr-Symbol im KI-Chat) before each question, so that no earlier answer influences it. Exception: question 11 is a follow-up and is asked right after question 4 in the same conversation. Copy each answer with its sources into a file ("old").
+3. **Before the deployment** (old prompt, version `case-assistant-v22-compact-analysis-format`): open the case, tab KI-Chat (called KI-Assistent before the phase 3 cleanup). Click „Verlauf löschen“ (letzte Zeile im Menü „Frühere Fragen“, Uhr-Symbol im KI-Chat) before each question, so that no earlier answer influences it. Exception: question 11 is a follow-up and is asked right after question 4 in the same conversation. Copy each answer with its sources into a file ("old").
 4. **After the deployment** (new prompt, `case-assistant-v23-consolidated-chat`): the same steps, same questions word for word ("new").
 5. **Compare** with the criteria below and fill in the result table. Only case documents that existed at the first run should be in the case at the second run. Do not upload or delete any between the runs.
 

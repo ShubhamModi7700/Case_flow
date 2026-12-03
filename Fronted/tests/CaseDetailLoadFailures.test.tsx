@@ -54,7 +54,7 @@ vi.mock("../src/components/case-detail/RisksTab", () => ({
   default: () => <div>Risiken-Inhalt</div>,
 }));
 vi.mock("../src/components/case-detail/assistant/CaseAssistant", () => ({
-  default: () => <div>KI-Assistent-Inhalt</div>,
+  default: () => <div>KI-Chat-Inhalt</div>,
 }));
 
 const CASE = {

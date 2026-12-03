@@ -1,15 +1,12 @@
-"""Prompt of the draft review (Schriftsatz prüfen) and the unchanged brief_review.
+"""Prompt of the draft review (Schriftsatz prüfen).
 
-The draft review has its own prompt and version. ``brief_review`` (a
-counter-review of the Auftrag in the KI-Assistent) stays unchanged.
-``CASE_ASSISTANT_PROMPT_VERSION`` was raised later by the chat prompt
-consolidation, not by the draft review.
+The draft review has its own prompt and version. The former KI-Assistent
+task ``brief_review`` was removed in the phase 3 cleanup.
 """
 
 import typing
 
 from app import schemas
-from app.prompts.case_assistant import CASE_ASSISTANT_PROMPT_VERSION, TASK_PROMPTS
 from app.prompts.common import CORE_RULES, HUMAN_REVIEW_RULE
 from app.prompts.draft_review import (
     DRAFT_REVIEW_PROMPT_VERSION,
@@ -60,14 +57,3 @@ def test_user_content_marks_the_draft_as_not_evidence():
 
 def test_draft_length_limit():
     assert MAX_DRAFT_CHARS == 60_000
-
-
-def test_brief_review_and_assistant_version_are_unchanged():
-    # Raised by the chat prompt consolidation; brief_review stays unchanged.
-    assert CASE_ASSISTANT_PROMPT_VERSION == "case-assistant-v23-consolidated-chat"
-    assert TASK_PROMPTS["brief_review"] == (
-        "Fülle `brief_review` aus kritischer Gegenperspektive mit Gegenargumenten, "
-        "Tatsachen-/Beweisrisiken, Widersprüchen, Evidenzlücken, rechtlichen Prüfpunkten "
-        "und empfohlenen Checks. `review_label` = `KI-RED-REVIEW`; keine Rechtsfrage "
-        "abschließend entscheiden."
-    )

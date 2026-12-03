@@ -3,8 +3,8 @@
 A document chosen for a draft review gets ``document_role = "draft"``.
 Retrieval and case analysis for every other AI function leave it out:
 
-1. ``retrieve_chunks`` (chat, KI-Assistent tasks incl. brief functions,
-   report, management summary, document analysis): SQL predicate.
+1. ``retrieve_chunks`` (KI-Chat, the remaining assistant tasks, management
+   summary, document analysis): SQL predicate.
 2. ``load_case_chunks`` (Sachverhalt / Risiken).
 3. ``case_intelligence._case_inputs``: scope text and fingerprint.
 4. ``query_case_assistant``: coverage.

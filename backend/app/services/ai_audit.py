@@ -91,50 +91,6 @@ def referenced_source_ids(result: schemas.CaseAssistantModelAnswer) -> set[str]:
         ids.update(item.source_ids)
     for item in result.entities:
         ids.update(item.source_ids)
-    for item in result.report_finances:
-        ids.update(item.source_ids)
-    for item in result.report_deadlines:
-        ids.update(item.source_ids)
-    for item in result.report_tasks:
-        ids.update(item.source_ids)
-
-    package = result.brief_evidence_package
-    if package is not None:
-        for item in package.established_facts:
-            ids.update(item.source_ids)
-        for item in package.key_evidence:
-            ids.update(item.source_ids)
-        for item in package.relevant_events:
-            ids.update(item.source_ids)
-        for item in package.relevant_entities:
-            ids.update(item.source_ids)
-
-    outline = result.brief_outline
-    if outline is not None:
-        for section in outline.sections:
-            for item in section.factual_basis:
-                ids.update(item.source_ids)
-            for item in section.evidence_notes:
-                ids.update(item.source_ids)
-
-    draft = result.brief_draft
-    if draft is not None:
-        for item in draft.introduction:
-            ids.update(item.source_ids)
-        for section in draft.sections:
-            for item in section.paragraphs:
-                ids.update(item.source_ids)
-        for item in draft.conclusion:
-            ids.update(item.source_ids)
-
-    review = result.brief_review
-    if review is not None:
-        for item in review.counterarguments:
-            ids.update(item.source_ids)
-        for item in review.factual_risks:
-            ids.update(item.source_ids)
-        for item in review.contradictions:
-            ids.update(item.source_ids)
 
     intelligence = result.intelligence
     if intelligence is not None:

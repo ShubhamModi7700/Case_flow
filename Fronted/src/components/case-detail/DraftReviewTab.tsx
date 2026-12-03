@@ -57,7 +57,7 @@ export const SHOWN_RUN_DETAILS = [
 export const PREFILL_FROM_DRAFT = "Vorbelegt mit der Strategie des KI-Entwurfs. Bitte prüfen und anpassen.";
 
 export const DRAFT_NOTICE =
-  "Das gewählte Dokument wird als Entwurf markiert. Sachverhalt, Risiken, KI-Assistent und Zusammenfassungen verwenden es danach nicht mehr als Beleg. Das lässt sich derzeit nicht rückgängig machen.";
+  "Das gewählte Dokument wird als Entwurf markiert. Sachverhalt, Risiken, KI-Chat und Zusammenfassungen verwenden es danach nicht mehr als Beleg. Das lässt sich derzeit nicht rückgängig machen.";
 
 const KIND_LABELS: Record<DraftReviewKind, string> = {
   contradiction: "Widerspruch",
