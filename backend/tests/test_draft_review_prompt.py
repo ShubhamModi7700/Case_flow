@@ -1,8 +1,9 @@
 """Prompt of the draft review (Schriftsatz prüfen) and the unchanged brief_review.
 
 The draft review has its own prompt and version. ``brief_review`` (a
-counter-review of the Auftrag in the KI-Assistent) and
-``CASE_ASSISTANT_PROMPT_VERSION`` stay unchanged.
+counter-review of the Auftrag in the KI-Assistent) stays unchanged.
+``CASE_ASSISTANT_PROMPT_VERSION`` was raised later by the chat prompt
+consolidation, not by the draft review.
 """
 
 import typing
@@ -62,7 +63,8 @@ def test_draft_length_limit():
 
 
 def test_brief_review_and_assistant_version_are_unchanged():
-    assert CASE_ASSISTANT_PROMPT_VERSION == "case-assistant-v22-compact-analysis-format"
+    # Raised by the chat prompt consolidation; brief_review stays unchanged.
+    assert CASE_ASSISTANT_PROMPT_VERSION == "case-assistant-v23-consolidated-chat"
     assert TASK_PROMPTS["brief_review"] == (
         "Fülle `brief_review` aus kritischer Gegenperspektive mit Gegenargumenten, "
         "Tatsachen-/Beweisrisiken, Widersprüchen, Evidenzlücken, rechtlichen Prüfpunkten "

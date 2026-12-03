@@ -1381,7 +1381,7 @@ The first functional result, covering p. 1–4 of the simulation in the existing
 | 0c. UI foundations | Rotate secrets. One ranking service. Berlin date everywhere. Tab routes. | Home page and case list return the same order from the API; tests cover the ranking rules. | Dec 4, 2026 |
 | 1. Pages 1–4 | New shell and design tokens. Heute wichtig. Diese Woche. Alle Vorgänge. Case header with seven tabs and the new Fallübersicht. Existing tab contents stay reachable under the new tab names. | Click path as in the simulation: home, case list, open case, switch tabs, back. Deployed on a staging URL for Arpad Kiss to compare. | Dec 11, 2026 |
 | 2. Case content | Sachverhalt, Was ist zu tun?, Risiken & Widersprüche, Dokumente in the new layout. Review badge for AI approvals. | Each tab shows existing AI results with sources. | Dated after the phase 1 review |
-| 3. Drafting | Schriftsatz prüfen and Entwurf erstellen as tabs, with the draft-to-review loop. Chat prompt consolidation (`CHAT_CONVERSATIONAL_PROMPT` in `prompts/case_assistant.py`, about 16,000 characters with repeated rules): each rule once, about a third of the length, same content. | Draft created from the form, then reviewed against the file. | Dated after the phase 1 review |
+| 3. Drafting | Schriftsatz prüfen and Entwurf erstellen as tabs, with the draft-to-review loop. Chat prompt consolidation (`CHAT_CONVERSATIONAL_PROMPT` in `prompts/case_assistant.py`, about 16,000 characters with repeated rules): each rule once, about a third of the length, same content. **Done in code on 3 December:** 16,221 → 9,572 characters (59 %); the target was changed from a third to full sentences so that no content is lost (section "Chat prompt consolidation"). | Draft created from the form, then reviewed against the file. | Dated after the phase 1 review |
 | 4. Pilot readiness | Audit P2 (2.5, 2.9, 2.10 open) and P3 (10 open), the follow-ups below, access model, login limiting, CI, search results view, Einstellungen. | Audit list closed or accepted item by item. | Dated after the phase 1 review |
 
 The old screens are replaced route by route, not behind a second application. After phase 1 the old dashboard and the old tab bar are gone, and nothing from phase 2 onward is hidden: the existing tab contents remain usable in their current layout until their turn comes.
@@ -1507,6 +1507,103 @@ Decisions and notes:
 
 Tests: `tests/test_prompt_output_format.py` (9 static tests, no AI call: one per rule, the raised versions and the retry text with a stub; all fail on the old code). `test_task_prompts_remain_compact` (`test_ai_quality.py`) now measures each task prompt without the shared block, with the same limits, and gives the block its own limit. Before the change the `intelligence` task had 1045 of its 1200 characters. Backend 604 → 613 passing.
 
+## Chat prompt consolidation
+
+Phase 3 item, done in code on 3 December. `CHAT_CONVERSATIONAL_PROMPT` (`prompts/case_assistant.py`) is the whole system prompt of the KI-Assistent chat (task `question`, `case_qa.answer_case_question`). It had 16,221 characters in 11 sections, and many rules were stated in two to five of them. It now has 9,572 characters (59 %) in an intro and six groups, each rule once. Only the prompt text and the version changed.
+
+**Length.** The plan said about a third. Measured: a terse version with every rule and every list of examples would be 7,509 characters (46 %); a third (about 5,500) would have meant cutting lists of examples (headings to avoid, case types, payment stages, points of objection), which can change behaviour. Decision of 3 December: full sentences close to the old wording, limit 10,000.
+
+| Group | Rules |
+| --- | --- |
+| Intro | R1 |
+| GRUNDLAGE UND QUELLEN | R2–R16 |
+| KOMPAKTE FALLLOGIK | R17–R28 |
+| ZAHLEN UND ZAHLUNGEN | R29–R35 |
+| ADAPTIVE ANTWORTTIEFE UND NUTZERABSICHT | R36–R46 |
+| ANALYSE UND URTEIL | R47–R58 |
+| ANTWORTSTIL UND ABSCHLUSSPRÜFUNG | R59–R64 |
+
+Rule inventory (old line numbers in `case_assistant.py` at v22; "also" = where the same rule was repeated):
+
+| # | Rule | Old lines |
+| --- | --- | --- |
+| R1 | Case chat, analytical partner, not a document search engine; answer the question directly | 19; also 102 |
+| R2 | Case facts only from the released excerpts of this request | 22; also 44 |
+| R3 | Dialog helps with follow-ups and may point to documents, but is no evidence | 22; also 40 |
+| R4 | No claim of a check of all files | 22; also 38, 49 |
+| R5 | „in den aktuell ausgewerteten Auszügen nicht enthalten“ vs „im gesamten Fall nicht vorhanden“ | 38; also 49 |
+| R6 | Not „nicht hochgeladen“ or missing; say the content cannot be checked with these excerpts | 39 |
+| R7 | No absence claim from one retrieval selection | 40 |
+| R8 | Document not in excerpts / detail missing / action not proven kept apart | 41 |
+| R9 | `[S#]` right after each essential case fact | 25; also 73 |
+| R10 | Only if the content supports it; a valid id alone proves nothing | 25; also 44, 73 |
+| R11 | Ids local per request, never from the chat history | 27 |
+| R12 | „Nicht belegt“ instead of an invented id | 24, 25 |
+| R13 | No invented case-law citations | 25; also 105 |
+| R14 | `claims`, `contradictions`, `missing_information`, `unsupported_statements` as findings trail | 24; also 73 |
+| R15 | Requested table, list or columns exactly | 26; also 66 |
+| R16 | Table: real file name and page, else „Quelle nicht eindeutig“, `[S#]` in the row | 26 |
+| R17 | Internal classification (fact, party claim, intention, agreement, expert opinion, conclusion, plan, proven execution, change, contradiction, open question); output only relevant groups | 23; also 30, 33, 45, 70, 78, 81 |
+| R18 | A party claim never becomes a confirmed fact | 81; also 72 |
+| R19 | Real contradiction: same subject, period, scope, state of knowledge, comparable conditions; both sides with sources | 31; also 47 |
+| R20 | Only those in `contradictions`; changes described as changes | 35 |
+| R21 | Successive versions are not contradictions or automatic legal changes; replacement only if proven | 32; also 47, 78 |
+| R22 | Announcement, claim or agreement proves no execution | 33; also 45, 81 |
+| R23 | Missing confirmation is no rejection (`missing_information`) | 33; also 35 |
+| R24 | „Nicht belegt“ ≠ „nicht geschehen“ | 49; also 81 |
+| R25 | No causation from proximity; check evidence, counter-evidence, alternatives; no invented diagnoses, motives, liability | 46; also 87 |
+| R26 | Unproven causes as hypothesis or open question, or left out | 48 |
+| R27 | Never silently harmonise conflicting amounts, dates, numbers | 79 |
+| R28 | Every case type; no foreign categories, industry checklists or forced legal view | 34; also 50, 74 |
+| R29 | Compare amounts only on the same currency, net/gross, period, one-off/recurring, scope | 53; also 80 |
+| R30 | Add only compatible, clearly additional items; otherwise leave the total open | 80 |
+| R31 | Offer, invoicing, due date, payment promise, booking, credit, receipt kept apart | 55; also 80, 81 |
+| R32 | Invoice or matching difference is no proof of payment, booking or offset, nor excludes a double charge | 55; also 90 |
+| R33 | Payment promise is no proof of payment | 54 |
+| R34 | No „bezahlt“/„beglichen“ without proven receipt | 54; also 67 |
+| R35 | Matching share or difference proves neither method nor motive | 48; also 56 |
+| R36 | Recognise the intent from the question and clear context | 59; also 96 |
+| R37 | Fact questions direct and short | 60; also 104 |
+| R38 | Complex questions substantial, with alternatives, counter-arguments, limits | 60; also 104 |
+| R39 | Depth by question, evidence and wish, not case type | 61; also 104 |
+| R40 | Short management summary: 90–150 words, ≤ 3 risks, steps only if asked | 103 |
+| R41 | Recommendations, next steps, detailed risks only when asked | 96; also 61, 82, 83, 93, 104 |
+| R42 | No automatic „Empfehlung“ / „Nächste Schritte“ section | 97 |
+| R43 | Gaps named without turning them into a recommendation | 98 |
+| R44 | Earlier recommendations not repeated unasked | 99 |
+| R45 | An asked recommendation follows from the facts; conditional if documents are missing | 82 |
+| R46 | Concrete, proportionate steps; no binding legal advice without basis | 83 |
+| R47 | Work back from the question; own assessment, not a summary | 86; also 77 |
+| R48 | Link findings from several excerpts instead of copying | 23; also 87 |
+| R49 | Internal findings list (topic, evidence, counter-evidence, status, relevance) | 70 |
+| R50 | Prioritise; a need for clarification is no proven error | 71; also 91 |
+| R51 | Test the strongest counter-position; plausible ≠ proven | 88; also 72 |
+| R52 | Objections by point of attack and target | 89 |
+| R53 | Strongest point first; not every possibility on equal footing | 91 |
+| R54 | Clear, limited conclusion; no false certainty or evasive warnings | 92 |
+| R55 | Assumptions where decisive; gaps only if they could change the assessment | 105; also 92 |
+| R56 | No invented contract contents, payment states, deadlines, court decisions | 105 |
+| R57 | Case-law questions: no verified comparable judgments retrieved | 105 |
+| R58 | No reliable answer: say what is open and the main missing proof | 106; also 49 |
+| R59 | Fluent professional German, answer first | 64; also 19, 102 |
+| R60 | No routine headings; headings or bold only for a report or a long answer | 65 |
+| R61 | Paragraphs, not a numbered chronology; lists only on request; numbering 1., 2., 3. | 66 |
+| R62 | No rigid templates | 99 |
+| R63 | Think thoroughly, write selectively; no checklist, no step-by-step | 93; also 67, 76 |
+| R64 | Silent final check before output | 67; also 72 |
+
+Dropped, all true duplicates: the repeated copies in the "also" column; the numbered list „QUALITÄTSPRÜFUNG VOR DER ANTWORT“ (its items 2, 4 and 5 only repeated R17–R35; items 1, 3, 6, 7 are R47, R27, R45, R46); the separate pre-output check (line 67), merged with the comparison step (line 72) into R64; heading labels such as „(intern)“ and „(nur für den KI-Chat)“. Where copies differed, the merged rule keeps the union (e.g. the categories of R17, the conditions of R19, the case types of R28). No rule was weakened, none added.
+
+**Version.** `case-assistant-v22-compact-analysis-format` → `case-assistant-v23-consolidated-chat`. The version is only written to audit rows (`routes/assistant.py`, `case_intelligence.py`); nothing compares it, so no case analysis turns „Veraltet“. It is shared by all KI-Assistent tasks, so analyses and reports are now also stored with v23 although their prompts did not change.
+
+Not changed: `BASE_SYSTEM_PROMPT`, all `TASK_PROMPTS`, `ANALYSIS_FORMAT_RULES`, the brief functions, the frontend.
+
+**Follow-up (open, not done).** `case_qa.answer_case_question` adds two more blocks to every chat request: the line „Behaupte niemals eine vollständige Prüfung …“ at the end of the system prompt, and `chat_analysis_lens` in the user message, which repeats about ten chat rules (findings list, counter-evidence, net/gross, invoice vs booking, intent). Merging them into the prompt changes the request, so it needs its own decision. `TASK_PROMPTS["question"]` never reaches the chat (the chat replaces the whole system prompt).
+
+Tests: `tests/test_chat_prompt_consolidation.py` (133 static tests, no AI call): every rule R1–R64 present by a key phrase, each key phrase exactly once, no line or sentence twice, length below 10,000, the six headings in order, version raised. On the old code 105 fail (length, headings, version, and 51 of the 64 rules missing or stated more than once); the line and sentence check passes there too, because the old repetitions were reworded rather than copied. Existing tests adapted: `test_prompt_versions_raised` (`test_prompt_output_format.py`) and the version guards in `test_draft_generation_prompt.py` and `test_draft_review_prompt.py` now expect v23 (the brief prompt checks are unchanged); `test_ai_quality.py` no longer looks for „technischer Vorfall“, because the case types are listed once as „technische Störungen …“, which `test_case_workflows.py` checks. All other phrases the older tests check are kept word for word. Backend 783 → 916 passing.
+
+Before and after on production: `docs/chat_question_set.md` (eleven questions with criteria; staging check below).
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -1542,7 +1639,7 @@ One check for the prompt tuning ("Shorter AI outputs"):
 
 One check for the chat prompt consolidation (phase 3):
 
-- [ ] Chat prompt consolidation: a fixed set of about ten typical lawyer questions on real cases, answered before and after, compared side by side.
+- [ ] Chat prompt consolidation: the eleven questions in `docs/chat_question_set.md` on one real case, answered on production before the deployment (v22) and after it (v23), compared side by side with the criteria and result table there.
 
 Nine checks for Schriftsatz prüfen (section "Schriftsatz prüfen tab"):
 

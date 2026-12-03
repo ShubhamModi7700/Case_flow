@@ -302,7 +302,8 @@ def test_no_paragraph_is_a_failure(sections):
 
 
 def test_brief_prompts_and_assistant_version_are_unchanged():
-    assert CASE_ASSISTANT_PROMPT_VERSION == "case-assistant-v22-compact-analysis-format"
+    # Raised by the chat prompt consolidation; the brief prompts stay unchanged.
+    assert CASE_ASSISTANT_PROMPT_VERSION == "case-assistant-v23-consolidated-chat"
     assert TASK_PROMPTS["brief_evidence"] == (
         "Erstelle in `brief_evidence_package` ein auftragsbezogenes Beweispaket aus belegten Tatsachen, "
         "Belegen, Ereignissen, Beteiligten und offenen Punkten. Noch keinen Schriftsatz oder fertige "

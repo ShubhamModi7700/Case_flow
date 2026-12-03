@@ -104,9 +104,10 @@ def test_prompt_versions_raised():
             "document-analysis-v10-short-action-risk",
             "document-analysis-v9-natural-german",
         ),
+        # Raised again by the chat prompt consolidation (test_chat_prompt_consolidation.py).
         case_assistant.CASE_ASSISTANT_PROMPT_VERSION: (
+            "case-assistant-v23-consolidated-chat",
             "case-assistant-v22-compact-analysis-format",
-            "case-assistant-v21-partial-document-hint",
         ),
     }
     for version, (new, old) in expected.items():
