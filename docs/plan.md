@@ -1630,6 +1630,39 @@ Old-code check on a scratch copy of HEAD ea83357: all new tests fail, except two
 
 Counts: backend 916 → 918 passing, frontend 649 → 662, type check clean. Layout not checked in a browser.
 
+**Frühere Fragen as a dropdown (3 December, frontend only).** The collapsible block above the chat log is gone. `ChatHistoryList.tsx` is still its own component with the same props (`messages`, `onSelect`).
+- **Button.** An icon button with a clock (`aria-label` "Frühere Fragen") sits in the KI-Chat header, left of "Verlauf löschen". A small badge shows the number of own questions. The button is hidden when there is no question and while the history loads.
+- **Panel.** A click opens a panel (`role="dialog"`, about 380 px wide) anchored to the top right of the button, above the chat content. There are no tabs.
+  - At the top is a search field with a magnifier, "Fragen durchsuchen …". It is focused on opening and filters as before.
+  - Below it is one row per question, newest first. The question takes one truncated line, with the full text in its `title`. A short relative time sits on the right, with the full Berlin date and time in its `title`.
+  - The list scrolls (`max-h-80`).
+- **Relative time** (`relativeQuestionTime`, calendar days in Berlin time):
+  - "jetzt" under 1 minute;
+  - "N Min." under 1 hour;
+  - "N Std." on the same day;
+  - "gestern" on the day before (also when only 2 hours have passed across midnight);
+  - "TT.MM." otherwise, or "TT.MM.JJJJ" for another year.
+- **Selected row.** The question last jumped to has `aria-current`, a darker background and semibold text.
+- **Keyboard and closing.**
+  - The arrow keys move focus between the search field and the rows. Enter on a row jumps. Enter in the search field jumps to the first hit.
+  - Escape closes the panel and puts focus back on the button.
+  - A click outside closes the panel. A jump closes it too; focus is then on the question.
+- **Jump.** Unchanged: scroll to the question and highlight the question and its answer for 2 s.
+- **Layout change.** The chat `<section>` lost `overflow-hidden`, so the panel is not clipped when the chat is short.
+
+Tests:
+- `Fronted/tests/ChatHistoryList.test.tsx`: 8 → 13.
+  - The button and badge; open and close; newest first.
+  - Search.
+  - Relative times with fake timers: "jetzt", "Min.", "Std.", "gestern" across midnight in Berlin, and the year change at 01.01.2027.
+  - Keyboard, Escape and outside click.
+  - The selected row and the ids passed on.
+- `Fronted/tests/CaseAssistantChatHistory.test.tsx`: 2 → 4. The button in the header next to "Verlauf löschen"; hidden while loading; the jump closes the panel; the highlight is gone after 2 s.
+
+Old-code check on a scratch copy of HEAD 57c7056: 15 of 17 tests fail. Two guards pass there too: nothing is shown without questions, and nothing is shown while the history loads.
+
+Counts: frontend 662 → 669, backend 946 passing (unchanged), type check clean. Layout not checked in a browser.
+
 ## KI-Chat: acceptance and rejection evidence for legal questions
 
 Done in code on 3 December. Backend only (`services/case_qa.py`, task `question` of `retrieve_case_evidence`).

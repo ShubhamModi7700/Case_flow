@@ -54,7 +54,7 @@ describe("KI-Chat: Chatverlauf nicht geladen", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Erneut versuchen" }));
 
-    // In the chat log; "Frühere Fragen" lists the question too.
+    // In the chat log (the closed "Frühere Fragen" panel does not show it).
     expect(await within(screen.getByRole("log", { name: "Chatverlauf" })).findByText("Wann endet die Frist?")).toBeTruthy();
     expect(chatCalls).toBe(2);
     await waitFor(() => expect(screen.queryByText("Der Chatverlauf konnte nicht geladen werden.")).toBeNull());

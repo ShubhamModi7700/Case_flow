@@ -1022,18 +1022,20 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
        </div>
 
       {chatOpen && (
-        <section aria-label="KI-Chat" className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section aria-label="KI-Chat" className="mb-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
             <div>
               <h3 className="font-semibold text-slate-900">KI-Chat</h3>
             </div>
-            <button type="button" disabled={chatLoading || chatHistoryLoading || chatHistory.length === 0} className="text-xs text-slate-600 underline disabled:opacity-40" onClick={async () => {
-              if (!window.confirm("Eigenen Chatverlauf dieses Falls dauerhaft löschen?")) return;
-              try { await clearCaseChat(caseId); setChatHistory([]); setChatError(""); }
-              catch (error) { setChatError(errorMessage(error)); }
-            }}>Verlauf löschen</button>
+            <div className="flex items-center gap-2">
+              {!chatHistoryLoading && <ChatHistoryList messages={chatHistory} onSelect={showEarlierQuestion} />}
+              <button type="button" disabled={chatLoading || chatHistoryLoading || chatHistory.length === 0} className="text-xs text-slate-600 underline disabled:opacity-40" onClick={async () => {
+                if (!window.confirm("Eigenen Chatverlauf dieses Falls dauerhaft löschen?")) return;
+                try { await clearCaseChat(caseId); setChatHistory([]); setChatError(""); }
+                catch (error) { setChatError(errorMessage(error)); }
+              }}>Verlauf löschen</button>
+            </div>
           </header>
-          {!chatHistoryLoading && <ChatHistoryList messages={chatHistory} onSelect={showEarlierQuestion} />}
           <div role="log" aria-label="Chatverlauf" aria-live="polite" className={`max-h-[70vh] space-y-5 overflow-y-auto px-3 sm:px-5 ${
               chatHistory.length === 0 && !chatLoading && !chatHistoryLoading
                 ? "min-h-[88px] py-3"
