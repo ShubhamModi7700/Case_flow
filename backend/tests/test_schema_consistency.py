@@ -265,5 +265,48 @@ class DraftGenerationsTableTests(unittest.TestCase):
         self.assertEqual(default.arg(None), [])
 
 
+CHAT_CONVERSATIONS_SQL_FILE = BACKEND_DIR / "sql" / "chat_conversations.sql"
+
+
+class ChatConversationsTableTests(unittest.TestCase):
+    """sql/chat_conversations.sql matches models.AssistantChatConversation and
+    keeps every existing chat message (backfill "Bisheriger Verlauf")."""
+
+    def _sql(self) -> str:
+        return CHAT_CONVERSATIONS_SQL_FILE.read_text(encoding="utf-8")
+
+    def test_columns_nullability_and_foreign_keys_match(self):
+        _assert_table_matches_model(self, CHAT_CONVERSATIONS_SQL_FILE, models.AssistantChatConversation)
+
+    def test_message_column_conversation_id_matches_the_model(self):
+        match = re.search(
+            r"alter\s+table\s+public\.assistant_chat_messages\s+add\s+column\s+if\s+not\s+exists\s+"
+            r"conversation_id\s+integer\s+references\s+public\.(\w+)\((\w+)\)\s+on\s+delete\s+(cascade|set null)",
+            self._sql(), re.IGNORECASE,
+        )
+        self.assertIsNotNone(match)
+        column = models.AssistantChatMessage.__table__.c.conversation_id
+        [fk] = list(column.foreign_keys)
+        self.assertTrue(column.nullable)
+        self.assertEqual(match.group(1).lower(), fk.column.table.name)
+        self.assertEqual(match.group(2).lower(), fk.column.name)
+        self.assertEqual(match.group(3).upper(), fk.ondelete)
+        self.assertEqual(fk.ondelete, "CASCADE")
+
+    def test_backfill_puts_existing_messages_into_bisheriger_verlauf(self):
+        sql = " ".join(self._sql().split())
+        backfill = sql[sql.lower().index("with orphan as"):]
+        # One conversation per (case, user), only for messages without one,
+        # so a second run changes nothing.
+        self.assertRegex(backfill, r"(?i)where conversation_id is null group by case_id, user_id")
+        self.assertIn("'Bisheriger Verlauf'", backfill)
+        self.assertRegex(backfill, r"(?i)min\(created_at\).*max\(created_at\)")
+        self.assertRegex(
+            backfill,
+            r"(?i)update public\.assistant_chat_messages m set conversation_id = c\.id from created c "
+            r"where m\.case_id = c\.case_id and m\.user_id = c\.user_id and m\.conversation_id is null;",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

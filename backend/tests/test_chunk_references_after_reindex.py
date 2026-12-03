@@ -51,6 +51,7 @@ TABLES = [
     models.AIDocumentSuggestion.__table__,
     models.CaseAISummary.__table__,
     models.CaseIntelligenceSnapshot.__table__,
+    models.AssistantChatConversation.__table__,
     models.AssistantChatMessage.__table__,
 ]
 
@@ -171,8 +172,10 @@ def reindexed(factory):
             work_status_json={"note": "alt"}, sources_json=sources,
             source_document_ids=[1, 2], generated_at=now,
         ))
+        db.add(models.AssistantChatConversation(id=1, case_id=1, user_id=1, title="Lieferung",
+                                                created_at=now, updated_at=now))
         db.add(models.AssistantChatMessage(
-            id=1, case_id=1, user_id=1, role="assistant", content="Die Lieferung ist vereinbart [S1].",
+            id=1, case_id=1, user_id=1, conversation_id=1, role="assistant", content="Die Lieferung ist vereinbart [S1].",
             response_json={"answer": "Die Lieferung ist vereinbart [S1].", "sources": sources},
             created_at=now,
         ))
@@ -236,7 +239,7 @@ def test_case_intelligence_snapshot_after_reindex_marks_old_source(factory, rein
 
 
 def test_chat_history_after_reindex_marks_old_source(factory, reindexed):
-    response = _client(factory).get("/cases/1/assistant/chat")
+    response = _client(factory).get("/cases/1/assistant/conversations/1/messages")
 
     assert response.status_code == 200, response.text
     [message] = response.json()

@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CaseAssistant from "../src/components/case-detail/assistant/CaseAssistant";
-import { getCaseChat, type AssistantSource, type CaseAssistantResponse, type ChatMessage } from "../src/services/ai";
+import { getCaseChatConversation, listCaseChatConversations, type AssistantSource, type CaseAssistantResponse, type ChatMessage } from "../src/services/ai";
 
 vi.mock("../src/services/ai", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/services/ai")>();
-  return { ...original, getCaseChat: vi.fn() };
+  return { ...original, getCaseChatConversation: vi.fn(), listCaseChatConversations: vi.fn() };
 });
 
 function source(id: string, filename: string): AssistantSource {
@@ -26,14 +26,16 @@ function answer(id: number, filename: string): ChatMessage {
 }
 
 beforeEach(() => {
-  vi.mocked(getCaseChat).mockReset();
+  vi.mocked(getCaseChatConversation).mockReset();
+  vi.mocked(listCaseChatConversations).mockReset();
+  vi.mocked(listCaseChatConversations).mockResolvedValue([{ id: 1, title: "Gespräch", created_at: null, updated_at: null }]);
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(cleanup);
 
 describe("KI-Chat citation navigation", () => {
   it("expands the source disclosure, scrolls to and highlights the clicked source", async () => {
-    vi.mocked(getCaseChat).mockResolvedValue([answer(101, "Brief.pdf")]);
+    vi.mocked(getCaseChatConversation).mockResolvedValue([answer(101, "Brief.pdf")]);
     const user = userEvent.setup();
     render(<CaseAssistant caseId={12} />);
 
@@ -54,7 +56,7 @@ describe("KI-Chat citation navigation", () => {
   });
 
   it("shows consecutive markers as one separated group [5, 8, 9, 12]", async () => {
-    vi.mocked(getCaseChat).mockResolvedValue([{
+    vi.mocked(getCaseChatConversation).mockResolvedValue([{
       id: 301, role: "assistant", content: "Mehrfach belegt [S5][S8] [S9][S12].",
       response: { sources: ["S5", "S8", "S9", "S12"].map((id) => source(id, `${id}.pdf`)), claims: [] } as unknown as CaseAssistantResponse,
     }]);
@@ -68,7 +70,7 @@ describe("KI-Chat citation navigation", () => {
   });
 
   it("gives readable text when the answer is copied, never merged digits", async () => {
-    vi.mocked(getCaseChat).mockResolvedValue([{
+    vi.mocked(getCaseChatConversation).mockResolvedValue([{
       id: 302, role: "assistant", content: "Mehrfach belegt [S5][S8][S9][S12].",
       response: { sources: ["S5", "S8", "S9", "S12"].map((id) => source(id, `${id}.pdf`)), claims: [] } as unknown as CaseAssistantResponse,
     }]);
@@ -82,7 +84,7 @@ describe("KI-Chat citation navigation", () => {
   });
 
   it("keeps unmatched markers as raw text", async () => {
-    vi.mocked(getCaseChat).mockResolvedValue([{
+    vi.mocked(getCaseChatConversation).mockResolvedValue([{
       id: 303, role: "assistant", content: "Ohne Zuordnung [S5][S8].",
       response: { sources: [source("S1", "Brief.pdf")], claims: [] } as unknown as CaseAssistantResponse,
     }]);
@@ -92,7 +94,7 @@ describe("KI-Chat citation navigation", () => {
   });
 
   it("keeps reused source IDs scoped to their own chat answer", async () => {
-    vi.mocked(getCaseChat).mockResolvedValue([answer(201, "First.pdf"), answer(202, "Second.pdf")]);
+    vi.mocked(getCaseChatConversation).mockResolvedValue([answer(201, "First.pdf"), answer(202, "Second.pdf")]);
     const user = userEvent.setup();
     render(<CaseAssistant caseId={12} />);
 

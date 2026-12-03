@@ -8,7 +8,8 @@ import type { TaskItem } from "../../../types";
 
 import {
   queryCaseAssistant,
-  getCaseChat, sendCaseChat, clearCaseChat, type ChatMessage,
+  listCaseChatConversations, getCaseChatConversation, sendCaseChat, deleteCaseChatConversation,
+  type ChatConversation, type ChatMessage,
   getCaseAssistantWorkStatus,
   type AssistantBriefContext,
   type AssistantBriefEvidencePackage,
@@ -782,12 +783,19 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
   const [chatHistoryError, setChatHistoryError] = useState("");
   const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatReloadKey, setChatReloadKey] = useState(0);
+  // "Gespräche": the user's own conversations of this case and the open one
+  // (null = a new, still empty conversation, created by its first message).
+  const [conversations, setConversations] = useState<ChatConversation[]>([]);
+  const [currentConversationId, setCurrentConversationId] = useState<number | null>(null);
+  // Set when one conversation failed to load: "Erneut versuchen" reloads it.
+  const [retryConversationId, setRetryConversationId] = useState<number | null>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
   const chatSendingRef = useRef(false);
   const chatGenerationRef = useRef(0);
   const chatHistoryRequestRef = useRef(0);
   const currentCaseRef = useRef(caseId);
   currentCaseRef.current = caseId;
-  // "Frühere Fragen": the chosen question and its answer stay highlighted briefly.
+  // Jump from a search hit in "Gespräche": the chosen question and its answer stay highlighted briefly.
   const [highlightedTurns, setHighlightedTurns] = useState<number[]>([]);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current); }, []);
@@ -800,27 +808,88 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
     setHighlightedTurns(answerId === null ? [questionId] : [questionId, answerId]);
     highlightTimerRef.current = setTimeout(() => { highlightTimerRef.current = null; setHighlightedTurns([]); }, 2000);
   }
-  // "Verlauf löschen", the last row of the "Frühere Fragen" panel.
-  async function clearChatHistory(): Promise<void> {
-    if (!window.confirm("Eigenen Chatverlauf dieses Falls dauerhaft löschen?")) return;
-    try { await clearCaseChat(caseId); setChatHistory([]); setChatError(""); }
-    catch (error) { setChatError(errorMessage(error)); }
+  // A trash icon on a row of the "Gespräche" panel.
+  async function deleteConversation(conversationId: number): Promise<void> {
+    if (!window.confirm("Dieses Gespräch dauerhaft löschen?")) return;
+    try {
+      await deleteCaseChatConversation(caseId, conversationId);
+      setConversations((list) => list.filter((conversation) => conversation.id !== conversationId));
+      setChatError("");
+      if (conversationId === currentConversationId) startNewConversation();
+    } catch (error) {
+      setChatError(errorMessage(error));
+    }
+  }
+  // "Neues Gespräch": an empty chat; the first message creates the conversation.
+  function startNewConversation(): void {
+    if (chatSendingRef.current) return;
+    ++chatGenerationRef.current;
+    ++chatHistoryRequestRef.current;
+    setCurrentConversationId(null);
+    setRetryConversationId(null);
+    setChatHistory([]);
+    setChatError("");
+    setChatHistoryError("");
+    setChatHistoryLoading(false);
+    chatInputRef.current?.focus();
+  }
+  async function refreshConversations(forCaseId: number): Promise<void> {
+    try {
+      const list = await listCaseChatConversations(forCaseId);
+      if (currentCaseRef.current === forCaseId) setConversations(list);
+    } catch (error) {
+      console.error("Gespräche konnten nicht geladen werden:", error);
+    }
+  }
+  // A row of the "Gespräche" panel, or "Erneut versuchen" after a failed load.
+  async function openConversation(conversationId: number): Promise<void> {
+    if (chatSendingRef.current) return;
+    const generation = ++chatGenerationRef.current;
+    const historyRequest = ++chatHistoryRequestRef.current;
+    const loadingCaseId = caseId;
+    setCurrentConversationId(conversationId);
+    setRetryConversationId(null);
+    setChatHistory([]);
+    setChatError("");
+    setChatHistoryError("");
+    setChatHistoryLoading(true);
+    try {
+      const rows = await getCaseChatConversation(loadingCaseId, conversationId);
+      if (generation === chatGenerationRef.current && historyRequest === chatHistoryRequestRef.current) setChatHistory(rows);
+    } catch (error) {
+      console.error("Gespräch konnte nicht geladen werden:", error);
+      if (generation === chatGenerationRef.current && historyRequest === chatHistoryRequestRef.current) {
+        setChatHistoryError("Das Gespräch konnte nicht geladen werden.");
+        setRetryConversationId(conversationId);
+      }
+    } finally {
+      if (generation === chatGenerationRef.current) setChatHistoryLoading(false);
+    }
   }
   useEffect(() => {
     setChatHistory([]);
     setChatText("");
   }, [caseId]);
+  // On open (and "Erneut versuchen"): the list, then the conversation with the newest activity.
   useEffect(() => {
     const generation = ++chatGenerationRef.current;
     const historyRequest = ++chatHistoryRequestRef.current;
+    const current = () => generation === chatGenerationRef.current && historyRequest === chatHistoryRequestRef.current && !chatSendingRef.current;
     setChatError("");
     setChatHistoryError("");
+    setRetryConversationId(null);
+    setConversations([]);
+    setCurrentConversationId(null);
     setChatHistoryLoading(true);
-    getCaseChat(caseId)
-      .then((rows) => {
-        if (generation === chatGenerationRef.current && historyRequest === chatHistoryRequestRef.current && !chatSendingRef.current) {
-          setChatHistory(rows);
-        }
+    listCaseChatConversations(caseId)
+      .then(async (list) => {
+        if (!current()) return;
+        setConversations(list);
+        const newest = list[0];
+        if (!newest) return;
+        setCurrentConversationId(newest.id);
+        const rows = await getCaseChatConversation(caseId, newest.id);
+        if (current()) setChatHistory(rows);
       })
       .catch((error) => {
         console.error("Chatverlauf konnte nicht geladen werden:", error);
@@ -839,22 +908,35 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
     chatSendingRef.current = true;
     const generation = chatGenerationRef.current;
     const sendingCaseId = caseId;
+    const isCurrent = () => generation === chatGenerationRef.current && currentCaseRef.current === sendingCaseId;
     ++chatHistoryRequestRef.current;
     setChatLoading(true);
     setChatError("");
     setChatHistoryError("");
-    let sent = false;
+    setRetryConversationId(null);
+    let sentInto: number | null = null;
     try {
-      await sendCaseChat(sendingCaseId, message);
-      sent = true;
-      if (generation === chatGenerationRef.current && currentCaseRef.current === sendingCaseId) setChatText("");
-      const rows = await getCaseChat(sendingCaseId);
-      if (generation === chatGenerationRef.current && currentCaseRef.current === sendingCaseId) setChatHistory(rows);
+      const response = await sendCaseChat(sendingCaseId, message, currentConversationId);
+      sentInto = response.conversation_id;
+      if (isCurrent()) {
+        setChatText("");
+        setCurrentConversationId(sentInto);
+      }
+      const [rows, list] = await Promise.all([
+        getCaseChatConversation(sendingCaseId, sentInto),
+        listCaseChatConversations(sendingCaseId),
+      ]);
+      if (isCurrent()) {
+        setChatHistory(rows);
+        setConversations(list);
+      }
     } catch (e) {
-      if (sent) console.error("Chatverlauf konnte nicht geladen werden:", e);
-      if (generation === chatGenerationRef.current && currentCaseRef.current === sendingCaseId) {
-        if (sent) setChatHistoryError("Die Antwort wurde gesendet, aber der Chatverlauf konnte nicht geladen werden.");
-        else setChatError(errorMessage(e));
+      if (sentInto !== null) console.error("Chatverlauf konnte nicht geladen werden:", e);
+      if (isCurrent()) {
+        if (sentInto !== null) {
+          setChatHistoryError("Die Antwort wurde gesendet, aber der Chatverlauf konnte nicht geladen werden.");
+          setRetryConversationId(sentInto);
+        } else setChatError(errorMessage(e));
       }
     } finally {
       chatSendingRef.current = false;
@@ -1033,7 +1115,30 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
             <div>
               <h3 className="font-semibold text-slate-900">KI-Chat</h3>
             </div>
-            {!chatHistoryLoading && <ChatHistoryList messages={chatHistory} onSelect={showEarlierQuestion} onClear={() => void clearChatHistory()} clearDisabled={chatLoading} />}
+            {!chatHistoryLoading && (
+              <div className="flex items-center gap-1">
+                <ChatHistoryList
+                  conversations={conversations}
+                  currentId={currentConversationId}
+                  messages={chatHistory}
+                  onOpen={(id) => void openConversation(id)}
+                  onJump={showEarlierQuestion}
+                  onDelete={(id) => void deleteConversation(id)}
+                  search={(query) => listCaseChatConversations(caseId, query)}
+                  busy={chatLoading}
+                />
+                <button
+                  type="button"
+                  aria-label="Neues Gespräch"
+                  title="Neues Gespräch"
+                  disabled={chatLoading || (currentConversationId === null && chatHistory.length === 0)}
+                  onClick={startNewConversation}
+                  className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-40 disabled:hover:bg-transparent"
+                >
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M4 5h16v11H9l-5 4V5Z" /><path d="M12 8v5M9.5 10.5h5" /></svg>
+                </button>
+              </div>
+            )}
           </header>
           <div role="log" aria-label="Chatverlauf" aria-live="polite" className={`max-h-[70vh] space-y-5 overflow-y-auto px-3 sm:px-5 ${
               chatHistory.length === 0 && !chatLoading && !chatHistoryLoading
@@ -1108,7 +1213,11 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
           {chatHistoryError && <div className="mx-4 mb-3 sm:mx-5">
             <PartLoadError
               message={chatHistoryError}
-              onRetry={() => setChatReloadKey((value) => value + 1)}
+              onRetry={() => {
+                if (retryConversationId === null) { setChatReloadKey((value) => value + 1); return; }
+                void openConversation(retryConversationId);
+                void refreshConversations(caseId);
+              }}
               retrying={chatHistoryLoading}
             />
           </div>}
@@ -1117,7 +1226,7 @@ export default function CaseAssistant({ caseId, canEdit = false, onTaskCreated }
           </div>}
           <form className="border-t border-slate-100 p-3 sm:p-4" onSubmit={(event) => { event.preventDefault(); void sendChat(); }}>
             <label htmlFor="case-chat-message" className="sr-only">Nachricht an Case Flow</label>
-            <textarea id="case-chat-message" rows={2} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm outline-none focus:border-slate-500" value={chatText} onChange={(event) => setChatText(event.target.value)} onKeyDown={(event) => {
+            <textarea ref={chatInputRef} id="case-chat-message" rows={2} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm outline-none focus:border-slate-500" value={chatText} onChange={(event) => setChatText(event.target.value)} onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendChat(); }
             }} placeholder="Fragen Sie etwas zu diesem Fall oder stellen Sie eine Folgefrage..." disabled={chatLoading || chatHistoryLoading} />
             <div className="mt-2 flex items-center justify-between gap-3">

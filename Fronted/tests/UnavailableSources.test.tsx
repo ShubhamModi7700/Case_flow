@@ -208,7 +208,8 @@ describe("Quellen nach erneuter Verarbeitung (Audit 3.9)", () => {
         ],
       } as unknown as CaseAssistantResponse,
     }];
-    responses["/cases/12/assistant/chat"] = chat;
+    responses["/cases/12/assistant/conversations"] = [{ id: 3, title: "Lieferung", created_at: null, updated_at: null }];
+    responses["/cases/12/assistant/conversations/3/messages"] = chat;
     render(<CaseAssistant caseId={12} />);
 
     expect(await screen.findByRole("button", { name: `Quelle S1 anzeigen: ${NOTE_A}` })).toBeTruthy();

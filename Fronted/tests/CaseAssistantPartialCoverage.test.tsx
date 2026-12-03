@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import CaseAssistant from "../src/components/case-detail/assistant/CaseAssistant";
-import { getCaseChat, type AssistantSource, type CaseAssistantResponse, type ChatMessage } from "../src/services/ai";
+import { getCaseChatConversation, listCaseChatConversations, type AssistantSource, type CaseAssistantResponse, type ChatMessage } from "../src/services/ai";
 
 vi.mock("../src/services/ai", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/services/ai")>();
-  return { ...original, getCaseChat: vi.fn() };
+  return { ...original, getCaseChatConversation: vi.fn(), listCaseChatConversations: vi.fn() };
 });
 
 const WARNING = "Seite 3: Text nicht lesbar";
@@ -37,14 +37,16 @@ function answer(): ChatMessage {
 }
 
 beforeEach(() => {
-  vi.mocked(getCaseChat).mockReset();
+  vi.mocked(getCaseChatConversation).mockReset();
+  vi.mocked(listCaseChatConversations).mockReset();
+  vi.mocked(listCaseChatConversations).mockResolvedValue([{ id: 1, title: "Gespräch", created_at: null, updated_at: null }]);
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(cleanup);
 
 describe("KI-Chat: unvollständig verarbeitete Dokumente", () => {
   it("marks the Partial document in coverage and sources with its warning", async () => {
-    vi.mocked(getCaseChat).mockResolvedValue([answer()]);
+    vi.mocked(getCaseChatConversation).mockResolvedValue([answer()]);
     render(<CaseAssistant caseId={12} />);
 
     await screen.findByRole("button", { name: "Quelle S2 anzeigen: Partial.pdf" });

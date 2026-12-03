@@ -15,8 +15,10 @@ vi.mock("../src/api", () => {
   return { api, default: api };
 });
 
-const CHAT_URL = "/cases/6/assistant/chat";
+const LIST_URL = "/cases/6/assistant/conversations";
+const MESSAGES_URL = "/cases/6/assistant/conversations/4/messages";
 const TECHNICAL = "Die Anfrage an den KI-Assistenten konnte nicht verarbeitet werden.";
+const CONVERSATIONS = [{ id: 4, title: "Wann endet die Frist?", created_at: null, updated_at: null }];
 const HISTORY: ChatMessage[] = [{ id: 1, role: "user", content: "Wann endet die Frist?", response: null }];
 
 function serverError() {
@@ -30,10 +32,11 @@ let chatCalls: number;
 beforeEach(() => {
   chatCalls = 0;
   vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {
-    if (url !== CHAT_URL) throw new Error(`unexpected GET ${url}`);
+    if (url === MESSAGES_URL) return { data: HISTORY };
+    if (url !== LIST_URL) throw new Error(`unexpected GET ${url}`);
     chatCalls += 1;
     if (chatCalls === 1) throw serverError();
-    return { data: HISTORY };
+    return { data: CONVERSATIONS };
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
   Element.prototype.scrollIntoView = vi.fn();
@@ -54,7 +57,7 @@ describe("KI-Chat: Chatverlauf nicht geladen", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Erneut versuchen" }));
 
-    // In the chat log (the closed "Frühere Fragen" panel does not show it).
+    // In the chat log (the closed "Gespräche" panel does not show it).
     expect(await within(screen.getByRole("log", { name: "Chatverlauf" })).findByText("Wann endet die Frist?")).toBeTruthy();
     expect(chatCalls).toBe(2);
     await waitFor(() => expect(screen.queryByText("Der Chatverlauf konnte nicht geladen werden.")).toBeNull());

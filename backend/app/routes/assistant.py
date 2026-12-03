@@ -2,6 +2,7 @@ from datetime import timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app import models, schemas
@@ -210,30 +211,106 @@ def query_case_assistant(
 
 class ChatTurnRequest(BaseModel):
     message: str = Field(min_length=2, max_length=5000)
+    # None starts a new conversation with this message.
+    conversation_id: int | None = None
 
 
-@router.get("/cases/{case_id}/assistant/chat", response_model=list[schemas.ChatMessagePublic])
-def get_chat_history(case_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+CHAT_TITLE_MAX_LENGTH = 80
+
+
+def conversation_title(message: str) -> str:
+    """Title of a new conversation: its first question on one line, at most
+    80 characters, cut at a word boundary and ended with "…" when longer."""
+    text = " ".join(message.split())
+    if len(text) <= CHAT_TITLE_MAX_LENGTH:
+        return text
+    cut = text[:CHAT_TITLE_MAX_LENGTH]
+    space = cut.rfind(" ")
+    if space >= CHAT_TITLE_MAX_LENGTH // 2:
+        cut = cut[:space]
+    return cut.rstrip(" ,.;:-") + "…"
+
+
+def _utc(value):
+    # Stored as UTC; a value without zone (SQLite) is UTC too, so the client
+    # always gets an offset and can show Berlin time.
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _like_pattern(term: str) -> str:
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _own_conversation(db: Session, user: models.User, case_id: int, conversation_id: int) -> models.AssistantChatConversation:
+    """The user's own conversation in this case. Anything else is 404, so the
+    answer never tells whether another user's conversation exists."""
+    conversation = (db.query(models.AssistantChatConversation)
+                    .filter_by(id=conversation_id, case_id=case_id, user_id=user.id).first())
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Gespräch nicht gefunden")
+    return conversation
+
+
+@router.get("/cases/{case_id}/assistant/conversations", response_model=list[schemas.ChatConversationPublic])
+def list_chat_conversations(
+    case_id: int,
+    q: str | None = Query(None, max_length=500, description="Every word must appear in the title or in a message"),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     require_case_view(db, current_user, case_id)
+    Conversation = models.AssistantChatConversation
+    Message = models.AssistantChatMessage
+    query = db.query(Conversation).filter_by(case_id=case_id, user_id=current_user.id)
+    for term in (q or "").split():
+        pattern = _like_pattern(term)
+        in_messages = (db.query(Message.conversation_id)
+                       .filter(Message.case_id == case_id, Message.user_id == current_user.id,
+                               Message.content.ilike(pattern, escape="\\")))
+        query = query.filter(or_(Conversation.title.ilike(pattern, escape="\\"),
+                                 Conversation.id.in_(in_messages)))
+    rows = query.order_by(Conversation.updated_at.desc(), Conversation.id.desc()).all()
+    return [schemas.ChatConversationPublic(id=r.id, title=r.title,
+                                           created_at=_utc(r.created_at), updated_at=_utc(r.updated_at))
+            for r in rows]
+
+
+@router.get("/cases/{case_id}/assistant/conversations/{conversation_id}/messages",
+            response_model=list[schemas.ChatMessagePublic])
+def get_chat_conversation_messages(
+    case_id: int,
+    conversation_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    require_case_view(db, current_user, case_id)
+    conversation = _own_conversation(db, current_user, case_id, conversation_id)
     rows = (db.query(models.AssistantChatMessage)
-            .filter_by(case_id=case_id, user_id=current_user.id)
+            .filter_by(case_id=case_id, user_id=current_user.id, conversation_id=conversation.id)
             .order_by(models.AssistantChatMessage.id.asc()).limit(200).all())
     # Stored answers can cite chunks of a document re-processed since (audit 3.9).
     responses = mark_chat_responses(db, [r.response_json for r in rows])
-    # Stored as UTC; a value without zone (SQLite) is UTC too, so the client
-    # always gets an offset and can show Berlin time.
     return [schemas.ChatMessagePublic(
-                id=r.id, role=r.role, content=r.content, response=response,
-                created_at=(r.created_at.replace(tzinfo=timezone.utc)
-                            if r.created_at is not None and r.created_at.tzinfo is None else r.created_at))
+                id=r.id, role=r.role, content=r.content, response=response, created_at=_utc(r.created_at))
             for r, response in zip(rows, responses)]
 
 
-@router.delete("/cases/{case_id}/assistant/chat", status_code=204)
-def clear_chat_history(case_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+@router.delete("/cases/{case_id}/assistant/conversations/{conversation_id}", status_code=204)
+def delete_chat_conversation(
+    case_id: int,
+    conversation_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     require_case_view(db, current_user, case_id)
+    conversation = _own_conversation(db, current_user, case_id, conversation_id)
+    # Explicit, not only by the foreign key cascade: SQLite does not enforce it.
     (db.query(models.AssistantChatMessage)
-     .filter_by(case_id=case_id, user_id=current_user.id).delete(synchronize_session=False))
+     .filter_by(conversation_id=conversation.id).delete(synchronize_session=False))
+    db.delete(conversation)
     db.commit()
 
 
@@ -283,18 +360,32 @@ def build_chat_context(message: str, previous: list) -> str:
     )
 
 
-@router.post("/cases/{case_id}/assistant/chat", response_model=schemas.CaseAssistantResponse)
+@router.post("/cases/{case_id}/assistant/chat", response_model=schemas.ChatTurnResponse)
 def chat_case_assistant(case_id: int, payload: ChatTurnRequest, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     require_case_view(db, current_user, case_id)
 
-    previous = (db.query(models.AssistantChatMessage)
-                .filter_by(case_id=case_id, user_id=current_user.id)
-                .order_by(models.AssistantChatMessage.id.desc()).limit(16).all())
+    # Checked before the AI call: a foreign or unknown id costs no AI query.
+    conversation_id = None
+    previous = []
+    if payload.conversation_id is not None:
+        conversation_id = _own_conversation(db, current_user, case_id, payload.conversation_id).id
+        # Follow-up context and search text come from this conversation only.
+        previous = (db.query(models.AssistantChatMessage)
+                    .filter_by(case_id=case_id, user_id=current_user.id, conversation_id=conversation_id)
+                    .order_by(models.AssistantChatMessage.id.desc()).limit(16).all())
     contextual_question = build_chat_context(payload.message, previous)
-    
+
     result = query_case_assistant(case_id, schemas.CaseAssistantQueryRequest(question=contextual_question, task_type="question"), db, current_user)
-    import re
-    db.add(models.AssistantChatMessage(case_id=case_id, user_id=current_user.id, role="user", content=payload.message))
-    db.add(models.AssistantChatMessage(case_id=case_id, user_id=current_user.id, role="assistant", content=result.answer, response_json=result.model_dump(mode="json")))
+    # Created only after a successful answer, so a failed call leaves no empty conversation.
+    if conversation_id is None:
+        conversation = models.AssistantChatConversation(
+            case_id=case_id, user_id=current_user.id, title=conversation_title(payload.message))
+        db.add(conversation)
+        db.flush()
+    else:
+        conversation = _own_conversation(db, current_user, case_id, conversation_id)
+    conversation.updated_at = models.utc_now()
+    db.add(models.AssistantChatMessage(case_id=case_id, user_id=current_user.id, conversation_id=conversation.id, role="user", content=payload.message))
+    db.add(models.AssistantChatMessage(case_id=case_id, user_id=current_user.id, conversation_id=conversation.id, role="assistant", content=result.answer, response_json=result.model_dump(mode="json")))
     db.commit()
-    return result
+    return schemas.ChatTurnResponse(**result.model_dump(), conversation_id=conversation.id)

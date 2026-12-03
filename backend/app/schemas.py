@@ -654,6 +654,13 @@ class ChatMessagePublic(BaseModel):
     created_at: datetime | None = None
 
 
+class ChatConversationPublic(BaseModel):
+    id: int
+    title: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
 class CaseAssistantQueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=5000)
     task_type: Literal["question", "chronology", "evidence", "entities", "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence", "report"] = "question"
@@ -870,6 +877,11 @@ class CaseAssistantResponse(CaseAssistantModelAnswer):
     coverage: EvidenceCoverage | None = None
     task_type: Literal["question", "chronology", "evidence", "entities", "brief_evidence", "brief_outline", "brief_draft", "brief_review", "intelligence", "report"] = "question"
     sources: list[AssistantSource] = Field(default_factory=list)
+
+
+class ChatTurnResponse(CaseAssistantResponse):
+    """A KI-Chat answer plus the conversation it was stored in (new or given)."""
+    conversation_id: int
 
 
 class AssistantOpenTask(BaseModel):

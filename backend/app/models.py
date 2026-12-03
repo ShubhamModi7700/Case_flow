@@ -564,12 +564,30 @@ class CaseAISummary(Base):
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class AssistantChatConversation(Base):
+    """One KI-Chat conversation of one user in one case (sql/chat_conversations.sql).
+
+    Private like its messages: only its owner lists, reads, extends or deletes it.
+    updated_at is the time of the last message, for "newest activity first".
+    """
+    __tablename__ = "assistant_chat_conversations"
+    id = Column(Integer, primary_key=True)
+    case_id = Column(Integer, ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
 class AssistantChatMessage(Base):
     """Private per-user, per-case conversation messages. Never share across users."""
     __tablename__ = "assistant_chat_messages"
     id = Column(Integer, primary_key=True)
     case_id = Column(Integer, ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Nullable only for rows written before sql/chat_conversations.sql ran;
+    # that file's backfill puts them into "Bisheriger Verlauf".
+    conversation_id = Column(Integer, ForeignKey("assistant_chat_conversations.id", ondelete="CASCADE"), nullable=True, index=True)
     role = Column(String(16), nullable=False)
     content = Column(Text, nullable=False)
     response_json = Column(JSONB, nullable=True)

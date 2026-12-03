@@ -501,14 +501,26 @@ export async function queryCaseAssistant(
 
 
 export type ChatMessage = { id: number; role: "user" | "assistant"; content: string; response: CaseAssistantResponse | null; created_at?: string | null };
-export async function getCaseChat(caseId: number): Promise<ChatMessage[]> {
-  const { data } = await api.get<ChatMessage[]>(`/cases/${caseId}/assistant/chat`);
+/** One own KI-Chat conversation ("Gespräch"); updated_at = last activity. */
+export type ChatConversation = { id: number; title: string; created_at: string | null; updated_at: string | null };
+export type ChatTurnResponse = CaseAssistantResponse & { conversation_id: number };
+
+/** Own conversations of the case, newest activity first. With a query, every
+ * word must appear in the title or in a message of the conversation. */
+export async function listCaseChatConversations(caseId: number, query?: string): Promise<ChatConversation[]> {
+  const q = query?.trim();
+  const { data } = await api.get<ChatConversation[]>(`/cases/${caseId}/assistant/conversations`, q ? { params: { q } } : undefined);
   return data;
 }
-export async function sendCaseChat(caseId: number, message: string): Promise<CaseAssistantResponse> {
-  const { data } = await api.post<CaseAssistantResponse>(`/cases/${caseId}/assistant/chat`, { message }, { timeout: AI_TIMEOUT_MS });
+export async function getCaseChatConversation(caseId: number, conversationId: number): Promise<ChatMessage[]> {
+  const { data } = await api.get<ChatMessage[]>(`/cases/${caseId}/assistant/conversations/${conversationId}/messages`);
   return data;
 }
-export async function clearCaseChat(caseId: number): Promise<void> {
-  await api.delete(`/cases/${caseId}/assistant/chat`);
+/** Sends into the given conversation; null starts a new one (see conversation_id in the answer). */
+export async function sendCaseChat(caseId: number, message: string, conversationId: number | null): Promise<ChatTurnResponse> {
+  const { data } = await api.post<ChatTurnResponse>(`/cases/${caseId}/assistant/chat`, { message, conversation_id: conversationId }, { timeout: AI_TIMEOUT_MS });
+  return data;
+}
+export async function deleteCaseChatConversation(caseId: number, conversationId: number): Promise<void> {
+  await api.delete(`/cases/${caseId}/assistant/conversations/${conversationId}`);
 }

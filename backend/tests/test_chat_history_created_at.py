@@ -1,6 +1,7 @@
-"""GET /cases/{id}/assistant/chat returns when each message was written.
+"""GET /cases/{id}/assistant/conversations/{cid}/messages returns when each
+message was written.
 
-The KI-Chat list "Frühere Fragen" shows date and time (Berlin) per question.
+The KI-Chat shows the relative time and date (Berlin) of its messages.
 The column ``assistant_chat_messages.created_at`` always existed, but the
 response left it out. It is now returned as ISO time with a UTC offset, also
 when the database hands back a value without zone (SQLite here), so the
@@ -33,8 +34,12 @@ TABLES = [
     models.Case.__table__,
     models.Document.__table__,
     models.DocumentChunk.__table__,
+    models.AssistantChatConversation.__table__,
     models.AssistantChatMessage.__table__,
 ]
+
+
+URL = "/cases/1/assistant/conversations/1/messages"
 
 
 @pytest.fixture
@@ -45,11 +50,12 @@ def client():
     with factory() as db:
         db.add(models.Case(id=1, title="Lieferstreit", company="Muster GmbH",
                            category="Vertragsrecht", status="In Progress", risk="Medium"))
+        db.add(models.AssistantChatConversation(id=1, case_id=1, user_id=1, title="Wann ist die Frist?"))
         db.add(models.AssistantChatMessage(
-            id=1, case_id=1, user_id=1, role="user", content="Wann ist die Frist?",
+            id=1, case_id=1, user_id=1, conversation_id=1, role="user", content="Wann ist die Frist?",
             created_at=datetime(2026, 12, 1, 9, 30, tzinfo=timezone.utc)))
         db.add(models.AssistantChatMessage(
-            id=2, case_id=1, user_id=1, role="assistant", content="Am 19.12.2026.",
+            id=2, case_id=1, user_id=1, conversation_id=1, role="assistant", content="Am 19.12.2026.",
             response_json={"answer": "Am 19.12.2026.", "sources": []},
             created_at=datetime(2026, 12, 1, 9, 30, 20, tzinfo=timezone.utc)))
         db.commit()
@@ -72,7 +78,7 @@ def client():
 
 
 def test_chat_history_returns_created_at_with_utc_offset(client):
-    response = client.get("/cases/1/assistant/chat")
+    response = client.get(URL)
     assert response.status_code == 200
     rows = response.json()
     assert [row["created_at"] for row in rows] == ["2026-12-01T09:30:00Z", "2026-12-01T09:30:20Z"]
@@ -81,7 +87,7 @@ def test_chat_history_returns_created_at_with_utc_offset(client):
 
 
 def test_chat_history_other_fields_unchanged(client):
-    rows = client.get("/cases/1/assistant/chat").json()
+    rows = client.get(URL).json()
     assert [(row["id"], row["role"], row["content"]) for row in rows] == [
         (1, "user", "Wann ist die Frist?"), (2, "assistant", "Am 19.12.2026."),
     ]

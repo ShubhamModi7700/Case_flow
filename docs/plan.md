@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; its two SQL files were applied in production on 3 December). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). On 3 December `main` (commit 342a7a3) was deployed to production (section "Deployment on 3 December"). Also on 3 December the KI-Chat got readable source markers (`[5, 8, 9, 12]` instead of `58912`, also when copied) and a searchable list "Frühere Fragen"; the chat GET now returns `created_at` (section "KI-Chat: source markers and Frühere Fragen"; backend 916 → 918, frontend 649 → 662 passing). The automated tests still use stand-ins for the database, OpenAI and storage; the staging checks below have not run.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; its two SQL files were applied in production on 3 December). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). On 3 December `main` (commit 342a7a3) was deployed to production (section "Deployment on 3 December"). Also on 3 December the KI-Chat got readable source markers (`[5, 8, 9, 12]` instead of `58912`, also when copied) and a searchable list "Frühere Fragen"; the chat GET now returns `created_at` (section "KI-Chat: source markers and Frühere Fragen"; backend 916 → 918, frontend 649 → 662 passing). Also on 3 December the KI-Chat got conversations ("Gespräche"): a list with search, "Neues Gespräch", and deleting one conversation at a time; follow-up context comes only from the open conversation. This needs the new SQL file `sql/chat_conversations.sql` before the deploy (section "KI-Chat: Gespräche"; backend 946 → 976, frontend 677 → 691 passing). The automated tests still use stand-ins for the database, OpenAI and storage; the staging checks below have not run.
 
 ## Deployment on 3 December
 
@@ -1679,6 +1679,91 @@ Old-code check on a scratch copy of HEAD 24ed3e1: 8 of 9 new tests fail. The gua
 
 Counts: frontend 669 → 677, backend 946 passing (unchanged), type check clean. Layout not checked in a browser.
 
+## KI-Chat: Gespräche
+
+Done in code on 3 December. Backend, SQL and frontend.
+
+**Problem.** Each user had one endless history per case. Follow-up context and the search text of a chat question were built from the last 16 messages of that history, even when they were about another topic. The only way to start fresh was "Verlauf löschen", which deleted everything.
+
+**Data.** New table `assistant_chat_conversations`:
+- Columns: `id`, `case_id`, `user_id`, `title`, `created_at`, and `updated_at` (the time of the last message).
+- Foreign keys: `case_id` and `user_id` with `ON DELETE CASCADE`.
+
+New nullable column `assistant_chat_messages.conversation_id`, with `ON DELETE CASCADE`. Model: `models.AssistantChatConversation`.
+
+**SQL file `sql/chat_conversations.sql`.** It creates the table, its index, the column and its index. Then it puts the existing messages of every user per case into one conversation "Bisheriger Verlauf", dated from the first to the last message, so nothing is lost. The backfill touches only messages without a conversation, so a second run changes nothing. Running it again right after the deploy collects messages that the old backend wrote in the meantime. Not run by us (file only); order and deploy steps in `docs/staging_setup.md` (row 13).
+
+**Rights.** As before: every user sees and changes only their own conversations, with case view access. A conversation of another user or of another case is answered with 404 "Gespräch nicht gefunden", never 403, so the answer does not tell whether it exists.
+
+**Endpoints** (`routes/assistant.py`):
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /cases/{id}/assistant/conversations?q=` | Own conversations of the case, newest activity first (`updated_at desc, id desc`). With `q`, every word must appear in the title or in a message of the conversation (question or answer). Case is ignored; `%`, `_` and `\` count literally. |
+| `GET /cases/{id}/assistant/conversations/{cid}/messages` | The messages of one conversation, as the old chat GET: marked sources (audit 3.9), `created_at` with UTC offset, oldest first, at most 200. |
+| `POST /cases/{id}/assistant/chat` | Body `{message, conversation_id}`. A given id is checked before the AI call (404 costs no AI query). Without an id, a new conversation is created after a successful answer. Its title is the first question on one line, at most 80 characters, cut at a word and ended with "…". The answer now also carries `conversation_id`. A failed AI call creates nothing. |
+| `DELETE /cases/{id}/assistant/conversations/{cid}` | Deletes one own conversation with its messages. |
+
+Removed: `GET` and `DELETE /cases/{id}/assistant/chat` (whole history).
+
+**Follow-up context and search text.** These are built from the last 16 messages of the **current conversation only**. In a new conversation the question is sent alone. `build_chat_context` is unchanged.
+
+**Frontend.**
+- **Header.** The KI-Chat header has two icon buttons. The clock opens "Gespräche"; its badge is the number of conversations, and it is hidden while loading and when there is none. Next to it is "Neues Gespräch" (chat bubble with plus). It is disabled while an answer is being written and when the chat is already a new, empty conversation.
+- **On open.** The conversation with the newest activity is loaded. Without any, the chat starts empty.
+- **Panel "Gespräche"** (`ChatHistoryList.tsx`, adapted):
+  - The search field "Gespräche durchsuchen …" is at the top.
+  - Below it is one row per conversation. The title takes one truncated line, with the full text in its `title`. On the right is the relative time of the last activity, in the same format as before ("jetzt", "5 Min.", "2 Std.", "gestern", "TT.MM.", "TT.MM.JJJJ"), with the full Berlin time in its `title`.
+  - The open conversation has `aria-current`, a darker background and semibold text.
+  - A click on another row loads that conversation.
+- **Search.** It asks the server 250 ms after typing stops, and an older answer never replaces a newer one. With no hit the panel shows "Keine Treffer für „…“."; if the search fails, "Die Suche konnte nicht ausgeführt werden.".
+- **Jump to a question.** During a search, the open conversation's row lists its own matching questions (every word in the question or its answer), newest first. A click scrolls to the question and highlights the question and its answer for 2 s, as before.
+- **Delete.** A small trash icon on each row (`aria-label` "Gespräch löschen: …") asks "Dieses Gespräch dauerhaft löschen?". When the open conversation is deleted, the chat switches to an empty new conversation. While an answer is being written, the panel neither deletes nor switches.
+- **Removed.** The "Verlauf löschen" row is gone.
+- **Keyboard.**
+  - The arrow keys move between the search field, the conversation rows and the question rows. The trash icons are reached with Tab.
+  - Enter in the search field opens the first hit.
+  - Escape and a click outside close the panel. Closing also clears the search.
+- **Load errors.** If the list cannot be loaded, the chat shows "Der Chatverlauf konnte nicht geladen werden." as before. If one conversation cannot be loaded, it shows "Das Gespräch konnte nicht geladen werden.". In both cases "Erneut versuchen" reloads what failed.
+
+**Side effects.**
+- A message that the old backend writes between the SQL run and the deploy has no conversation and is not shown until the SQL file has run a second time (see `staging_setup.md`).
+- A browser that still has the old frontend loaded gets an error for the chat history until it reloads the page.
+
+Tests:
+- `backend/tests/test_chat_conversations.py` (27, new). The suite runs on in-memory SQLite; retrieval, the AI answer and the audit log are stand-ins.
+  - List: only own conversations of the case, newest first.
+  - Search: in the title, in a question and in an answer; every word required; case ignored; `%` and `_` count literally.
+  - Messages of one conversation; 404 for another user's conversation, a conversation of another case, and an unknown id.
+  - New conversation with its title, also shortened at a word; adding to a conversation moves it to the top.
+  - A foreign id gives 404 with no AI call and no row.
+  - Follow-up context only from the own conversation, never another user's; none in a new conversation.
+  - A failed answer creates nothing.
+  - Delete own only; the old whole-history routes are gone; every route checks case access.
+- `test_schema_consistency.py` +3: the SQL file matches the model; `conversation_id` with `ON DELETE CASCADE`; the backfill "Bisheriger Verlauf" only for messages without a conversation, per case and user.
+- Adapted to the messages endpoint, with the same assertions: `test_chat_history_created_at.py` and the chat case in `test_chunk_references_after_reindex.py`.
+- `Fronted/tests/ChatHistoryList.test.tsx` 18 → 25 (rewritten for the new props):
+  - button and badge; rows, selection, opening;
+  - relative times in Berlin time;
+  - the trash icon, and the panel while an answer is written; no "Verlauf löschen";
+  - search with a delay, question hits, no hits, older answers ignored, search error, deleted hits dropped, a fresh list after closing;
+  - keyboard and closing.
+- `Fronted/tests/CaseAssistantChatHistory.test.tsx` 7 → 14:
+  - the two header buttons; the newest conversation on open; empty without conversations; nothing while loading;
+  - loading a conversation and its load error with retry;
+  - Neues Gespräch, then the first message with `null` and the next with the new id; sending into the open conversation;
+  - delete: cancel, another conversation, the open one, and an error;
+  - the jump through a search hit and the end of the highlight after 2 s.
+- `CaseAssistantChatLoadError`, `CaseAssistantCitations`, `CaseAssistantPartialCoverage` and `UnavailableSources` now use the new functions and URLs, with the same assertions.
+
+Old-code check on scratch copies of HEAD 1c23f2d.
+- **Backend.** Without the new model, none of the new tests can be collected. With only the new `models.py` copied in, 25 of 29 fail, and so do the 3 adapted GET tests. Four pass there too:
+  - "failed answer creates nothing" (a guard);
+  - the three "delete a foreign conversation" cases (HEAD has no such route and also answers 404).
+- **Frontend.** 37 of 39 tests in the two rewritten files fail, as do all adapted chat tests. Two guards pass there too: nothing without conversations, and nothing in the header while loading.
+
+Counts: backend 946 → 976 passing, frontend 677 → 691, type check clean. Layout not checked in a browser.
+
 ## KI-Chat: acceptance and rejection evidence for legal questions
 
 Done in code on 3 December. Backend only (`services/case_qa.py`, task `question` of `retrieve_case_evidence`).
@@ -1813,7 +1898,7 @@ Nine checks for Entwurf erstellen (section "Entwurf erstellen tab"; the backend 
 
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December, a fifteenth from the KI-Chat history list (last two rows).
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December, a fifteenth from the KI-Chat history list (last two rows; the last one now applies per conversation).
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -1830,7 +1915,7 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
 | `DATABASE_URL` without `+psycopg` | The backend fails at start with an import error for psycopg2, which is hard to read (the cause of the incident on 3 December). Proposed: a startup check in `get_database_url` (`app/database.py`) that refuses a `postgresql://` or `postgres://` URL with a clear message that the URL must start with `postgresql+psycopg://`. Regression test: such a URL raises that message instead of the import error (fails on the current code). |
-| KI-Chat history with more than 200 messages (noted 3 December) | `GET /cases/{id}/assistant/chat` returns the **oldest** 200 messages of the user in the case (`order_by id asc, limit 200`). From message 201 on, the newest turns are missing from the chat and from "Frühere Fragen". Proposed: take the newest 200 (`desc`, then reverse). Not changed with the chat history list. |
+| KI-Chat conversation with more than 200 messages (noted 3 December) | Since the conversations ("KI-Chat: Gespräche"), the limit applies per conversation: `GET /cases/{id}/assistant/conversations/{cid}/messages` returns the **oldest** 200 messages of the conversation (`order_by id asc, limit 200`). From message 201 on, the newest turns are missing from the chat and from the search hits under the open conversation. Most likely to occur in "Bisheriger Verlauf", which holds the whole earlier history. Proposed: take the newest 200 (`desc`, then reverse). Not changed with the conversations. |
 
 ## Decisions and support needed
 

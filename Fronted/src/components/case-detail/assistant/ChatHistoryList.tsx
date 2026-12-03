@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { ChatMessage } from "../../../services/ai";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import type { ChatConversation, ChatMessage } from "../../../services/ai";
 import { formatGeneratedAt } from "../caseIntelligenceParts";
 
 /** One own question with the answer that followed it (if any). */
@@ -33,8 +33,8 @@ function berlinDate(time: number): [number, number, number] {
   return [Number(parts.year), Number(parts.month), Number(parts.day)];
 }
 
-/** Short German relative time of a question: "jetzt", "5 Min.", "2 Std.",
- * "gestern", "01.12." or "01.12.2025" (other year). Days in Berlin time. */
+/** Short German relative time: "jetzt", "5 Min.", "2 Std.", "gestern",
+ * "01.12." or "01.12.2025" (other year). Days in Berlin time. */
 export function relativeQuestionTime(iso: string | null | undefined, now: number): string | null {
   if (!iso) return null;
   const time = new Date(iso).getTime();
@@ -60,69 +60,131 @@ function SearchIcon() {
   return <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="shrink-0 text-slate-400"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>;
 }
 
-/** "Frühere Fragen": a clock button with a count badge that opens a panel with
- * the user's own questions, newest first, and a local search over question and
- * answer. With `onClear` the panel ends with a red "Verlauf löschen" row.
- * Needs only the chat messages and callbacks, so it can move with the chat. */
+function TrashIcon() {
+  return <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>;
+}
+
+/** Delay between the last keystroke and the server search. */
+export const CONVERSATION_SEARCH_DELAY_MS = 250;
+
+function TimeLabel({ iso, now }: { iso: string | null | undefined; now: number }) {
+  const when = relativeQuestionTime(iso, now);
+  if (!when) return null;
+  return <time dateTime={iso ?? undefined} title={formatGeneratedAt(iso ?? null) ?? undefined} className="shrink-0 text-xs font-normal text-slate-500">{when}</time>;
+}
+
+/** "Gespräche": a clock button with the number of own conversations as a
+ * badge. It opens a panel with one row per conversation (newest activity
+ * first, the open one selected) and a small trash icon per row. The search
+ * asks the server (`search`) for conversations whose title or messages
+ * contain every word; under the open conversation it also lists its own
+ * matching questions, which jump to the question in the chat (`onJump`).
+ * Makes no request itself, so it can move with the chat. */
 export default function ChatHistoryList({
+  conversations,
+  currentId,
   messages,
-  onSelect,
-  onClear,
-  clearDisabled = false,
+  onOpen,
+  onJump,
+  onDelete,
+  search,
+  busy = false,
 }: {
+  conversations: ChatConversation[];
+  currentId: number | null;
+  /** Messages of the open conversation (chat order). */
   messages: ChatMessage[];
-  onSelect: (questionId: number, answerId: number | null) => void;
-  onClear?: () => void;
-  clearDisabled?: boolean;
+  onOpen: (conversationId: number) => void;
+  onJump: (questionId: number, answerId: number | null) => void;
+  onDelete: (conversationId: number) => void;
+  search: (query: string) => Promise<ChatConversation[]>;
+  /** While an answer is written: no switching and no deleting. */
+  busy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [lastJumpedId, setLastJumpedId] = useState<number | null>(null);
+  const [results, setResults] = useState<ChatConversation[] | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const clearRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const searchFnRef = useRef(search);
+  searchFnRef.current = search;
+  const searchRequestRef = useRef(0);
   const panelId = useId();
 
-  const questions = useMemo(
-    () => pairChatQuestions(messages).sort((a, b) => timeOf(b.question) - timeOf(a.question) || b.question.id - a.question.id),
-    [messages],
-  );
   const terms = words(query);
-  const visible = terms.length === 0 ? questions : questions.filter(({ question, answer }) => {
-    const text = `${question.content}\n${answer?.content ?? ""}`.toLocaleLowerCase("de-DE");
-    return terms.every((term) => text.includes(term));
-  });
+  const searching = terms.length > 0;
+
+  // Server search after typing stops; an older answer never replaces a newer one.
+  useEffect(() => {
+    const request = ++searchRequestRef.current;
+    setSearchFailed(false);
+    if (!query.trim()) {
+      setResults(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchFnRef.current(query.trim())
+        .then((rows) => { if (request === searchRequestRef.current) setResults(rows); })
+        .catch(() => { if (request === searchRequestRef.current) { setResults([]); setSearchFailed(true); } });
+    }, CONVERSATION_SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // A deleted conversation leaves the search results at once.
+  const known = new Set(conversations.map((conversation) => conversation.id));
+  const visible = searching ? (results ?? []).filter((conversation) => known.has(conversation.id)) : conversations;
+
+  // Own questions of the open conversation that contain every word (question or answer).
+  const questionHits = terms.length === 0 ? [] : pairChatQuestions(messages)
+    .filter(({ question, answer }) => {
+      const text = `${question.content}\n${answer?.content ?? ""}`.toLocaleLowerCase("de-DE");
+      return terms.every((term) => text.includes(term));
+    })
+    .sort((a, b) => timeOf(b.question) - timeOf(a.question) || b.question.id - a.question.id);
 
   useEffect(() => {
     if (!open) return;
     searchRef.current?.focus();
     function handlePointerDown(event: MouseEvent) {
-      if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false);
+      if (!wrapperRef.current?.contains(event.target as Node)) close();
     }
     document.addEventListener("mousedown", handlePointerDown);
     return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [open]);
 
-  if (questions.length === 0) return null;
+  if (conversations.length === 0) return null;
+
+  function close(): void {
+    setOpen(false);
+    setQuery("");
+  }
+
+  function openConversation(id: number): void {
+    close();
+    if (id !== currentId) onOpen(id);
+  }
 
   function jump({ question, answer }: ChatQuestion): void {
-    setLastJumpedId(question.id);
-    setOpen(false);
-    onSelect(question.id, answer?.id ?? null);
+    close();
+    onJump(question.id, answer?.id ?? null);
+  }
+
+  function navRows(): HTMLButtonElement[] {
+    return [...(panelRef.current?.querySelectorAll<HTMLButtonElement>("[data-nav-row]") ?? [])].filter((row) => !row.disabled);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key === "Escape") {
       event.stopPropagation();
-      setOpen(false);
+      close();
       buttonRef.current?.focus();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const rows: (HTMLButtonElement | null)[] = rowRefs.current.slice(0, visible.length);
-    if (clearRef.current && !clearRef.current.disabled) rows.push(clearRef.current);
+    const rows = navRows();
     const index = rows.findIndex((row) => row === document.activeElement);
     event.preventDefault();
     if (event.key === "ArrowDown") {
@@ -135,79 +197,100 @@ export default function ChatHistoryList({
   }
 
   const now = Date.now();
+  const showNoHits = searching && results !== null && visible.length === 0;
 
   return (
     <div ref={wrapperRef} className="relative" onKeyDown={handleKeyDown}>
       <button
         ref={buttonRef}
         type="button"
-        aria-label="Frühere Fragen"
-        title="Frühere Fragen"
+        aria-label="Gespräche"
+        title="Gespräche"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => (open ? close() : setOpen(true))}
         className="relative rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-600"
       >
         <ClockIcon />
         <span aria-hidden="true" data-testid="chat-history-count" className="absolute -right-1 -top-1 min-w-4 rounded-full bg-slate-700 px-1 text-center text-[10px] font-semibold leading-4 text-white">
-          {questions.length}
+          {conversations.length}
         </span>
       </button>
       {open && (
-        <div id={panelId} role="dialog" aria-label="Frühere Fragen" className="absolute right-0 top-full z-20 mt-1 w-[380px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 text-sm shadow-lg">
+        <div ref={panelRef} id={panelId} role="dialog" aria-label="Gespräche" className="absolute right-0 top-full z-20 mt-1 w-[380px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 text-sm shadow-lg">
           <div className="flex items-center gap-2 rounded-lg border border-slate-300 px-2.5 py-1.5 focus-within:border-slate-500">
             <SearchIcon />
             <input
               ref={searchRef}
               type="search"
-              aria-label="Fragen durchsuchen"
-              placeholder="Fragen durchsuchen …"
+              aria-label="Gespräche durchsuchen"
+              placeholder="Gespräche durchsuchen …"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && visible.length > 0) { event.preventDefault(); jump(visible[0]); }
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  navRows()[0]?.click();
+                }
               }}
               className="min-w-0 flex-1 bg-transparent text-sm outline-none"
             />
           </div>
-          {visible.length === 0 ? (
-            <p className="px-2 pb-1 pt-2 text-xs text-slate-500">Keine Treffer für „{query.trim()}“.</p>
-          ) : (
+          {searching && results === null && <p role="status" className="px-2 pb-1 pt-2 text-xs text-slate-500">Suche läuft …</p>}
+          {searchFailed && <p role="alert" className="px-2 pb-1 pt-2 text-xs text-red-700">Die Suche konnte nicht ausgeführt werden.</p>}
+          {showNoHits && !searchFailed && <p className="px-2 pb-1 pt-2 text-xs text-slate-500">Keine Treffer für „{query.trim()}“.</p>}
+          {visible.length > 0 && (
             <ul className="mt-1 max-h-80 space-y-0.5 overflow-y-auto">
-              {visible.map((item, index) => {
-                const { question } = item;
-                const selected = question.id === lastJumpedId;
-                const when = relativeQuestionTime(question.created_at, now);
+              {visible.map((conversation) => {
+                const selected = conversation.id === currentId;
+                const hits = selected ? questionHits : [];
                 return (
-                  <li key={question.id}>
-                    <button
-                      ref={(element) => { rowRefs.current[index] = element; }}
-                      type="button"
-                      aria-current={selected ? "true" : undefined}
-                      onClick={() => jump(item)}
-                      className={`flex w-full items-baseline gap-3 rounded-md px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-blue-600 ${selected ? "bg-slate-200 font-semibold text-slate-900" : "text-slate-800 hover:bg-slate-100"}`}
-                    >
-                      <span title={question.content} className="min-w-0 flex-1 truncate">{question.content}</span>
-                      {when && <time dateTime={question.created_at ?? undefined} title={formatGeneratedAt(question.created_at ?? null) ?? undefined} className="shrink-0 text-xs font-normal text-slate-500">{when}</time>}
-                    </button>
+                  <li key={conversation.id}>
+                    <div className={`flex items-center gap-1 rounded-md ${selected ? "bg-slate-200" : "hover:bg-slate-100"}`}>
+                      <button
+                        data-nav-row=""
+                        type="button"
+                        aria-current={selected ? "true" : undefined}
+                        disabled={busy && !selected}
+                        onClick={() => openConversation(conversation.id)}
+                        className={`flex min-w-0 flex-1 items-baseline gap-3 rounded-md px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50 ${selected ? "font-semibold text-slate-900" : "text-slate-800"}`}
+                      >
+                        <span title={conversation.title} className="min-w-0 flex-1 truncate">{conversation.title}</span>
+                        <TimeLabel iso={conversation.updated_at} now={now} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Gespräch löschen: ${conversation.title}`}
+                        title="Gespräch löschen"
+                        disabled={busy}
+                        onClick={() => { close(); onDelete(conversation.id); }}
+                        className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-40"
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
+                    {hits.length > 0 && (
+                      <ul aria-label="Treffer in diesem Gespräch" className="mb-1 ml-4 mt-0.5 space-y-0.5 border-l border-slate-200 pl-2">
+                        {hits.map((item) => (
+                          <li key={item.question.id}>
+                            <button
+                              data-nav-row=""
+                              type="button"
+                              onClick={() => jump(item)}
+                              className="flex w-full items-baseline gap-3 rounded-md px-2 py-1 text-left text-xs text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+                            >
+                              <span title={item.question.content} className="min-w-0 flex-1 truncate">{item.question.content}</span>
+                              <TimeLabel iso={item.question.created_at} now={now} />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 );
               })}
             </ul>
-          )}
-          {onClear && (
-            <div className="mt-1 border-t border-slate-200 pt-1">
-              <button
-                ref={clearRef}
-                type="button"
-                disabled={clearDisabled}
-                onClick={() => { setOpen(false); onClear(); }}
-                className="w-full rounded-md px-2 py-1.5 text-left text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-40"
-              >
-                Verlauf löschen
-              </button>
-            </div>
           )}
         </div>
       )}

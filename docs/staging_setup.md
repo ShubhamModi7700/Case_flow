@@ -160,8 +160,11 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
    | 10 | `document_role.sql` | Column `documents.document_role` (`evidence` by default, or `draft`) and the check `documents_document_role_check` |
    | 11 | `draft_reviews.sql` | Table `draft_reviews` (stored Schriftsatz-prüfen reviews) and its indexes |
    | 12 | `draft_generations.sql` | Table `draft_generations` (generated drafts of Entwurf erstellen) and its indexes |
+   | 13 | `chat_conversations.sql` | Table `assistant_chat_conversations` (KI-Chat "Gespräche"), column `assistant_chat_messages.conversation_id`, their indexes, and a backfill that puts every user's existing messages per case into one conversation "Bisheriger Verlauf" |
 
-   All files use `if not exists` or drop-then-add, so running one twice does no harm. Order matters in two places: `ai_rag.sql` before `ai_rag_improvements.sql`, and `case_routing_events.sql` before `routing_correction_fix.sql`.
+   All files use `if not exists` or drop-then-add, so running one twice does no harm. Order matters in two places: `ai_rag.sql` before `ai_rag_improvements.sql`, and `case_routing_events.sql` before `routing_correction_fix.sql`. `chat_conversations.sql` needs the table `assistant_chat_messages` (from step 3), so it runs last.
+
+   **Apply `chat_conversations.sql` before the backend with the KI-Chat conversations is deployed, and run it once more right after the deploy.** From that backend on, the chat reads and writes `assistant_chat_conversations` and `assistant_chat_messages.conversation_id`; without them every chat request fails. The backfill touches only messages without a conversation. The first run moves all existing messages into "Bisheriger Verlauf". The second run catches messages that the old backend wrote between the first run and the deploy, which would otherwise not be shown. Every other row stays as it is. On a new staging database the backfill finds nothing.
 
    **Apply `document_role.sql` before the backend is deployed.** From commit 4062e76 on, every evidence query (case search, Sachverhalt and Risiken, summaries, document analysis) reads `documents.document_role`; without the column these fail on a database that existed before. Apply `draft_reviews.sql` and `draft_generations.sql` in the same step: the Schriftsatz-prüfen and Entwurf-erstellen endpoints read and write these tables. On a new staging database, step 3 already creates them from the models; the files then add only what the models do not declare (for example the role check constraint, which the model lacks). Run them anyway, so that staging matches production. No document in the repo records the order used for production. This order is worked out from the file contents; confirm it with whoever set up production (open question).
 
@@ -171,7 +174,7 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
    - Repo level: `python -m pytest tests/test_schema_consistency.py -q` (from `backend/`, with `requirements-dev.txt`). These tests do **not** connect to a database. They check that every `processing_status` the code writes is allowed by the check in `ai_rag_improvements.sql`, and that the chunk model has the unique constraint. They prove that the repo is consistent, not that staging is.
    - Staging database: run these read-only queries in the SQL editor and compare with the expected result.
      ```sql
-     -- 1. Every table from app/models.py exists (expect 20 rows).
+     -- 1. Every table from app/models.py exists (expect 21 rows).
      select table_name from information_schema.tables
      where table_schema = 'public' and table_name in (
        'users','cases','case_access','tasks','documents',
@@ -179,7 +182,8 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
        'document_case_routing_events','document_processing_jobs','history',
        'document_chunks','ai_queries','ai_query_sources','case_embeddings',
        'ai_document_suggestions','case_intelligence_snapshots',
-       'case_ai_summaries','assistant_chat_messages','draft_reviews','draft_generations')
+       'case_ai_summaries','assistant_chat_conversations','assistant_chat_messages',
+       'draft_reviews','draft_generations')
      order by 1;
 
      -- 2. Status check allows exactly the values the code writes
@@ -202,6 +206,13 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
      select column_default, is_nullable from information_schema.columns
      where table_schema = 'public' and table_name = 'documents'
        and column_name = 'document_role';
+
+     -- 6. KI-Chat conversations: the column exists (expect 1 row, is_nullable YES)
+     --    and every message belongs to a conversation (expect 0).
+     select is_nullable from information_schema.columns
+     where table_schema = 'public' and table_name = 'assistant_chat_messages'
+       and column_name = 'conversation_id';
+     select count(*) from public.assistant_chat_messages where conversation_id is null;
      ```
    If query 2 returns nothing, `ai_rag_improvements.sql` did not run; a `Partial` document would then be stored without the database check that production has (`plan.md`, "Open follow-ups": "Database built from `scripts/migrate.py`").
 6. **Create the storage bucket** `case-documents` in the staging Supabase project. Set it to **private**: the app only hands out short-lived signed URLs.
