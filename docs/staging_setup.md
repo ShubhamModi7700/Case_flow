@@ -94,7 +94,7 @@ The user variables are read only by `scripts.seed_users`. They do not need to be
 
 ### 2.2 Variables the code reads that are missing from `.env.example`
 
-These should be added to `.env.example` in a later code task; this guide does not change it.
+These were added to `.env.example` on 3 December, each with a comment. The `MAX_ATTACHMENT_*` lines carry the defaults; do not leave them empty, because an empty value fails at start.
 
 | Variable | Purpose | Own value for staging? | Where |
 | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ Once the smoke test passes, work through [To verify on staging](plan.md#to-verif
 3. **Region:** which region for the staging Supabase project and the worker? The daemon runs in `fra1` today. Is there a data residency requirement (EU)?
 4. **Worker:** does the daemon stay in the backend API project, as in `backend/vercel.json` today, or does it get its own project?
 5. **Cron:** does production use the cron route at all? If so, where is the cron job configured, since it is not in the repo?
-6. **SQL order:** in which order were the files in `backend/sql` applied to production, and was `scripts/migrate.py` used? Is anything applied there that is not in the repo?
+6. **SQL order:** in which order were the files in `backend/sql` applied to production, and was `scripts/migrate.py` used? Is anything applied there that is not in the repo? Known so far: the production Supabase project has the saved queries "recommended_action.sql" and "Security", which are not in `backend/sql`; their content is unknown and must be documented before the staging database is built (`plan.md`, "Deployment on 3 December").
 7. **`ENVIRONMENT` on staging:** is `production` acceptable? It is the only value that makes the session cookie `Secure`.
 8. **Domains:** which URLs will the staging frontend and backend have? They are needed for the `staging` branch and for `FRONTEND_URL`.
 9. **Sample files:** who provides the anonymised real files (mixed and scanned PDFs, a 300-page scan, `.eml`, `.msg`, DOCX, XLSX), and are they allowed to be stored in the staging Supabase project?

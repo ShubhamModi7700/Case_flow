@@ -6,7 +6,15 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; two SQL files to apply before deploying). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). Nothing is deployed yet, and nothing has run against real services: every fix is tested with stand-ins for the database, OpenAI and storage.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; its two SQL files were applied in production on 3 December). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). On 3 December `main` (commit 342a7a3) was deployed to production (section "Deployment on 3 December"). The automated tests still use stand-ins for the database, OpenAI and storage; the staging checks below have not run.
+
+## Deployment on 3 December
+
+- **What was deployed:** commit 342a7a3 from `main`, via GitHub to Vercel.
+- **SQL applied before and after the deploy,** in this order: `sql/document_role.sql`, `sql/draft_reviews.sql`, `sql/draft_generations.sql`. All three are now applied in production.
+- **Incident:** the backend did not start. `DATABASE_URL` began with `postgresql://`, so SQLAlchemy loaded psycopg2, which is not installed (the backend installs psycopg 3 only, `psycopg[binary]`). Fix: an Instant Rollback in Vercel, then the prefix changed to `postgresql+psycopg://`, then a redeploy, after which the backend started. `backend/.env.example` now says this next to `DATABASE_URL`; a startup check is in "Open follow-ups from the audit work".
+- **Schema check afterwards:** `assistant_chat_messages` and every table and column of the models exist in production.
+- **Open:** the production Supabase project contains two saved queries in the SQL editor, "recommended_action.sql" and "Security", that are not in `backend/sql`. Their content and whether they were run are unknown. Document them (content, whether applied, and what they change) before a staging database is built, so that staging matches production (`docs/staging_setup.md`, open question 6).
 
 | Audit package | Findings | Status |
 | --- | --- | --- |
@@ -669,7 +677,7 @@ Session 1 (backend) and session 2 (frontend tab `DraftReviewTab.tsx`, URL `schri
 - `POST /cases/:id/draft-reviews` `{document_id, strategy, additional_instructions?}`: `require_case_edit`, then case 404; document not in this case 404; not DOCX/PDF 422; not Ready/Partial with embeddings Ready and chunks 409 "Der Entwurf ist noch nicht verarbeitet."; too long 422. Only then is the document set to `draft`, committed with the `ai_queries` row (`task_type = "draft_review"`). The audit row records the case sources (S…) and the draft chunks (D…), so it shows that the draft was sent; D sources are marked used, S sources only when a point cites them (`mark_ai_query_completed` has a new optional `used_source_ids`; the existing calls are unchanged). On failure: 502 with a fixed German text, no exception text, `log_failure`, query Failed, nothing stored; the document stays a draft.
 - `GET /cases/:id/draft-reviews/latest`: view rights; the newest stored review or `null`; no AI call, no write; sources 3.9-marked.
 
-**Storage**: table `draft_reviews` (`models.DraftReview`, `sql/draft_reviews.sql`, not run). Freshness, computed on read, is "outdated" with one or more reasons:
+**Storage**: table `draft_reviews` (`models.DraftReview`, `sql/draft_reviews.sql`, applied in production on 3 December). Freshness, computed on read, is "outdated" with one or more reasons:
 - `draft_reprocessed`: the draft's `processed_at` differs from the one reviewed;
 - `draft_deleted`: the draft is gone or no longer in the case;
 - `case_documents_changed`: the fingerprint of the case's evidence documents (ids and `processed_at`; drafts excluded) differs.
@@ -677,7 +685,7 @@ The stored passages keep showing what was reviewed.
 
 **Response** (`schemas.DraftReviewResponse`): `id`, `case_id`, `document_id`, `document_filename`, `created_at`, `created_by`, `prompt_version`, `strategy`, `additional_instructions`, `draft_incomplete` (draft was Partial), `draft_text_uncertain`, `points` (`kind`, `title`, `explanation`, `impact`, `draft_passage_id`, `draft_quote`, `supporting_source_ids`, `contradicting_source_ids`), `passages` (`passage_id`, `paragraph`, `page_number`, `text`), `sources` (case sources only), `unsupported_points`, `freshness` (`status`, `reasons`).
 
-**Document role: drafts are not evidence.** `documents.document_role` is `evidence` (default) or `draft` (`services/document_roles.py`, `sql/document_role.sql`, not run). A document becomes `draft` when it is chosen for a draft review. Changed paths:
+**Document role: drafts are not evidence.** `documents.document_role` is `evidence` (default) or `draft` (`services/document_roles.py`, `sql/document_role.sql`, applied in production on 3 December). A document becomes `draft` when it is chosen for a draft review. Changed paths:
 
 | # | Path | Used by | Change |
 | --- | --- | --- | --- |
@@ -880,7 +888,7 @@ p. 10 is the last missing case tab (phase 3, "Drafting": *draft created from the
   Schriftsatz prüfen now uses the same function; its tests are unchanged and green.
 - Draft documents of the case are excluded by id, as a second guard next to `retrieve_chunks`.
 
-**Table** `draft_generations` (`models.DraftGeneration`, `sql/draft_generations.sql`, not run). Columns:
+**Table** `draft_generations` (`models.DraftGeneration`, `sql/draft_generations.sql`, applied in production on 3 December). Columns:
 - `id`;
 - `case_id` (CASCADE);
 - `document_id`, `ai_query_id`, `created_by` (each SET NULL);
@@ -1532,7 +1540,7 @@ One check for the chat prompt consolidation (phase 3):
 
 Nine checks for Schriftsatz prüfen (section "Schriftsatz prüfen tab"):
 
-- [ ] The team applies `sql/document_role.sql` **before** deploying the backend (every document query now reads `document_role`), and `sql/draft_reviews.sql` (order in `docs/staging_setup.md`, section 3.2). `DATABASE_URL` starts with `postgresql+psycopg://` (psycopg 3 only).
+- [x] The team applies `sql/document_role.sql` **before** deploying the backend (every document query now reads `document_role`), and `sql/draft_reviews.sql` (order in `docs/staging_setup.md`, section 3.2). `DATABASE_URL` starts with `postgresql+psycopg://` (psycopg 3 only). Done in production on 3 December (section "Deployment on 3 December"); staging applies them in its setup.
 - [ ] The tab against p. 9 on real data: the excerpt and points side by side from 1024 px, long file names, titles, PDF pages and source lines clamped, the highlighted quote visible inside the clamp.
 - [ ] After a review, the chosen document shows "Entwurf" on the Dokumente tab and page, and the Sachverhalt and Risiken analyses show "Veraltet".
 - [ ] A review of a 30-page draft finishes within the frontend's 300 s request timeout and the hosting function limit; otherwise the user sees the fixed run error although the review may still be stored.
@@ -1544,7 +1552,7 @@ Nine checks for Schriftsatz prüfen (section "Schriftsatz prüfen tab"):
 
 Nine checks for Entwurf erstellen (section "Entwurf erstellen tab"; the backend checks apply now, the tab checks once sessions 3–4 are built):
 
-- [ ] Apply `sql/draft_generations.sql` before deploying (after `document_role.sql`; order in `docs/staging_setup.md`, section 3.2).
+- [x] Apply `sql/draft_generations.sql` before deploying (after `document_role.sql`; order in `docs/staging_setup.md`, section 3.2). Done in production on 3 December; staging applies it in its setup.
 - [ ] The server-side upload to the bucket works (`upload_object` with the service key, under `documents/generated/`), and the generated document is then picked up by the worker.
 - [ ] Failure paths on staging: after a forced failure the uploaded object is gone from the bucket and the audit row is Failed. If queueing fails after the commit, the draft stays "Uploaded" on Dokumente and "Verarbeitung erneut starten" processes it.
 - [ ] Generate drafts for five real cases: time and cost within the 300 s frontend timeout and the hosting limit. A lawyer rates each draft: are the facts sourced, are there no acknowledgements, is the tone right, is the share of "[Fundstelle fehlt – prüfen]" acceptable?
@@ -1556,7 +1564,7 @@ Nine checks for Entwurf erstellen (section "Entwurf erstellen tab"; the backend 
 
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data".
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row).
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -1572,6 +1580,7 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | HTML and plain text worded differently (links, bullets) | The paragraph is stored twice. Check on real emails first. |
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
+| `DATABASE_URL` without `+psycopg` | The backend fails at start with an import error for psycopg2, which is hard to read (the cause of the incident on 3 December). Proposed: a startup check in `get_database_url` (`app/database.py`) that refuses a `postgresql://` or `postgres://` URL with a clear message that the URL must start with `postgresql+psycopg://`. Regression test: such a URL raises that message instead of the import error (fails on the current code). |
 
 ## Decisions and support needed
 
