@@ -19,6 +19,7 @@ import { formatBerlinDate, processingChip } from "./DocumentsTab";
 import { riskItems } from "./RisksTab";
 import { useOnceSearchParam } from "./useOnceSearchParam";
 import { type PreferredStrategy, STRATEGY_MAX, useStrategyPrefill } from "./useStrategyPrefill";
+import { useDocumentPolling } from "./useDocumentPolling";
 
 // Entwurf erstellen (UX simulation V5.2, p. 10).
 //
@@ -55,9 +56,9 @@ export const OUTDATED_REASONS: Record<DraftGenerationOutdatedReason, string> = {
   case_documents_changed: "Die Dokumente der Fallakte haben sich seitdem geändert.",
 };
 
-export const POLL_INTERVAL_MS = 5_000;
-/** 3 minutes. */
-export const POLL_MAX_READS = 36;
+// The document list is re-read every 5 s while the draft is processed, at
+// most 3 minutes (useDocumentPolling.ts).
+export { POLL_INTERVAL_MS, POLL_MAX_READS } from "./useDocumentPolling";
 
 const BRAND_BUTTON =
   "rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
@@ -152,33 +153,6 @@ function documentCountText(count: number): string {
 function runErrorText(requestError: unknown): string {
   const detail = (requestError as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
   return typeof detail === "string" && SHOWN_RUN_DETAILS.includes(detail) ? detail : GENERATION_FAILED;
-}
-
-/**
- * Re-reads the document list (GET only) every 5 s while `active`, at most
- * 3 minutes. `timedOut` is true once the limit is reached.
- */
-function useDocumentPolling(active: boolean, reload: () => void | Promise<void>): boolean {
-  const [timedOut, setTimedOut] = useState(false);
-  const reloadRef = useRef(reload);
-  useEffect(() => {
-    reloadRef.current = reload;
-  });
-  useEffect(() => {
-    if (!active) return;
-    setTimedOut(false);
-    let reads = 0;
-    const timer = window.setInterval(() => {
-      reads += 1;
-      void reloadRef.current();
-      if (reads >= POLL_MAX_READS) {
-        window.clearInterval(timer);
-        setTimedOut(true);
-      }
-    }, POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return active && timedOut;
 }
 
 // ------------------------------------------------------------ Grundlage card

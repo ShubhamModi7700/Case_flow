@@ -987,6 +987,19 @@ class AISuggestionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class DocumentAnalysisState(BaseModel):
+    document_id: int
+    status: Literal["pending", "done", "failed"]
+
+
+class CaseAnalysisStatusResponse(BaseModel):
+    """Automatic analysis after upload (services/auto_analysis.py)."""
+
+    case_status: Literal["running", "done", "failed"] | None = None
+    finished_at: datetime | None = None
+    documents: list[DocumentAnalysisState] = Field(default_factory=list)
+
+
 class AISuggestionApproval(BaseModel):
     selected_case_id: int
     summary: str | None = None

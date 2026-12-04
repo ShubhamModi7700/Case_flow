@@ -11,7 +11,9 @@ from app import models
 from app.database import SessionLocal
 from app.services.document_indexing import index_document
 from app.services.document_jobs import claim, finish, needs_indexing, renew_lease
+from app.services import auto_analysis, case_intelligence
 from app.services.case_access import require_case_edit
+from app.services.document_roles import is_draft
 from app.services.processing_failures import classify_processing_failure
 from app.services.processing_log import clock, failure_category, log_failure, log_phase, processing_trigger
 
@@ -79,6 +81,115 @@ def _auto_assignment_candidate(suggestion, candidates, document_text=None):
     if len(ranked) > 1 and ranked[0].similarity - ranked[1].similarity < AUTO_ASSIGN_MARGIN:
         return None
     return suggestion.suggested_case_id
+
+
+def _analyze_document(document_id: int, job_id: int, attempt: int) -> None:
+    """Automatic document analysis after indexing; never fails the job.
+
+    Runs the analysis of the "KI analysieren" button once per text version
+    for an indexed evidence document of a case, as the upload owner. A
+    failure is stored as a Failed marker (no text) and logged without text.
+    """
+    started = None
+    case_id = None
+    try:
+        with SessionLocal() as db:
+            document = db.get(models.Document, document_id)
+            if document is None or document.case_id is None:
+                return  # no case: nothing to analyse for (no phase line)
+            if is_draft(document) or document.embedding_status != "Ready":
+                log_phase(document_id, "analysis", outcome="skipped")
+                return
+            case_id = document.case_id
+            fingerprint = auto_analysis.text_fingerprint(db, document_id)
+            owner = auto_analysis.upload_owner(db, document_id)
+            if (
+                fingerprint is None
+                or not auto_analysis.may_run_for_case(db, owner, case_id)
+                or auto_analysis.has_current_analysis(db, document, fingerprint)
+            ):
+                log_phase(document_id, "analysis", outcome="skipped")
+                return
+            from app.routes.ai import run_document_analysis
+
+            started = clock()
+            try:
+                run_document_analysis(db, document, owner, trigger=auto_analysis.WORKER_TRIGGER)
+            except Exception as exc:
+                db.rollback()
+                auto_analysis.record_failed_analysis(
+                    db, document_id=document_id, case_id=case_id, user_id=owner.id,
+                    fingerprint=fingerprint, category=failure_category(exc),
+                )
+                raise
+            log_phase(document_id, "analysis", outcome="ok", started=started)
+    except Exception as exc:
+        log_phase(document_id, "analysis", outcome="failed", started=started, error=failure_category(exc))
+        log_failure(
+            log, exc,
+            "Non-fatal document analysis failed: document=%s job=%s attempt=%s case=%s",
+            document_id, job_id, attempt, case_id,
+        )
+
+
+def _refresh_related_cases(document_id: int, job_id: int, attempt: int, *, job_done: bool) -> None:
+    """Refresh each related case once its last pending document is done.
+
+    Debounce: a case is refreshed only when a refresh is due and no other
+    job is pending or running for it (services/auto_analysis.py). A batch of
+    20 uploads into one case therefore leads to one refresh, after the last
+    document. Never fails the job.
+    """
+    try:
+        with SessionLocal() as db:
+            case_ids, batch_document_ids = auto_analysis.related_cases(db, document_id)
+    except Exception as exc:
+        log_failure(
+            log, exc,
+            "Non-fatal case refresh check failed: document=%s job=%s attempt=%s",
+            document_id, job_id, attempt,
+        )
+        return
+    for case_id in sorted(case_ids):
+        _refresh_case(case_id, batch_document_ids, job_id, attempt, exclude_job_id=job_id if job_done else None)
+
+
+def _refresh_case(case_id: int, batch_document_ids: list[int], job_id: int, attempt: int, *, exclude_job_id) -> None:
+    stage = "check"
+    try:
+        with SessionLocal() as db:
+            user = auto_analysis.case_refresh_user(db, case_id)
+            if user is None or not auto_analysis.case_is_quiet(db, case_id, batch_document_ids, exclude_job_id):
+                return
+            case = db.get(models.Case, case_id)
+            if case is None:
+                return
+            log.info("Automatic case refresh started: case=%s job=%s attempt=%s", case_id, job_id, attempt)
+            # Each part is non-fatal on its own. A failed intelligence query is
+            # recorded (ai_queries) and stops further automatic repeats.
+            stage = "intelligence"
+            try:
+                case_intelligence.build_case_intelligence(db=db, user=user, case=case, force_refresh=True)
+            except Exception as exc:
+                db.rollback()
+                log_failure(
+                    log, exc,
+                    "Non-fatal case refresh failed: case=%s job=%s attempt=%s stage=%s",
+                    case_id, job_id, attempt, stage,
+                )
+            stage = "summary"
+            from app.routes.ai import _create_management_summary_record
+
+            _create_management_summary_record(
+                case=db.get(models.Case, case_id), db=db, user=user, generated_by=user.id,
+            )
+            log.info("Automatic case refresh finished: case=%s job=%s attempt=%s", case_id, job_id, attempt)
+    except Exception as exc:
+        log_failure(
+            log, exc,
+            "Non-fatal case refresh failed: case=%s job=%s attempt=%s stage=%s",
+            case_id, job_id, attempt, stage,
+        )
 
 
 def run_once() -> bool:
@@ -193,7 +304,9 @@ def _run_once() -> bool:
                 "Non-fatal case suggestion failed: document=%s job=%s attempt=%s stage=%s suggested_case=%s",
                 document_id, job_id, attempt, stage, suggested_case_id,
             )
+        _analyze_document(document_id, job_id, attempt)
         log.info("Processed document %s", document_id)
+        _refresh_related_cases(document_id, job_id, attempt, job_done=True)
     except Exception as exc:
         error = str(exc) or type(exc).__name__
         # Only transient failures are retried (audit 4.3).
@@ -205,6 +318,9 @@ def _run_once() -> bool:
             "Processing document %s failed (%s, %s, attempt %s)",
             document_id, "transient" if retry else "permanent", failure.category, attempt,
         )
+        # The last document of a batch may fail; its case is still refreshed.
+        # A job that will be retried still counts as unfinished.
+        _refresh_related_cases(document_id, job_id, attempt, job_done=not retry)
     finally:
         stop.set()
         heartbeat.join(timeout=5)

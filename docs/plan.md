@@ -6,7 +6,7 @@ The target image can be reached by rebuilding the frontend shell and regrouping 
 
 ## Status on 30 November
 
-All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; its two SQL files were applied in production on 3 December). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). On 3 December `main` (commit 342a7a3) was deployed to production (section "Deployment on 3 December"). Also on 3 December the KI-Chat got readable source markers (`[5, 8, 9, 12]` instead of `58912`, also when copied) and a searchable list "Frühere Fragen"; the chat GET now returns `created_at` (section "KI-Chat: source markers and Frühere Fragen"; backend 916 → 918, frontend 649 → 662 passing). Also on 3 December the KI-Chat got conversations ("Gespräche"): a list with search, "Neues Gespräch", and deleting one conversation at a time; follow-up context comes only from the open conversation. This needs the new SQL file `sql/chat_conversations.sql` before the deploy (section "KI-Chat: Gespräche"; backend 946 → 976, frontend 677 → 691 passing). Also on 3 December the phase 3 cleanup: "Schriftsatzvorbereitung" and "Fallbericht erstellen" were removed from the KI-Assistent tab, frontend and backend, and the tab is now "KI-Chat" (`/ki-chat`, old links to `/ki-assistent` redirect); the chat itself is unchanged (section "Phase 3 cleanup: KI-Assistent → KI-Chat"; backend 978 → 979, frontend 691 → 695 passing). The automated tests still use stand-ins for the database, OpenAI and storage; the staging checks below have not run.
+All 19 critical (P1) findings from the technical audit are fixed in code on branch `fix/audit-p1`. Pages 1–4 of the UX simulation are done in code on `ux-v52-foundations`. From phase 2, the Sachverhalt tab (p. 5), the Was ist zu tun? tab (p. 6), the Risiken & Widersprüche tab (p. 7) and the Dokumente tab (p. 8) are done in code (sections "Sachverhalt tab", "Was ist zu tun? tab", "Risiken & Widersprüche tab" and "Dokumente tab"); Sachverhalt and Was ist zu tun? were compared with p. 5 and p. 6 on 1 December, Risiken & Widersprüche and Dokumente with p. 7 and p. 8 the same day (backend 602, frontend 375 passing). Six display defects found on real data (case CF-0007) followed on 1 December, frontend only (section "Fixes from real data (CF-0007)"; frontend 382 passing). After phase 2, unused code was removed on 1 December, among it the two old multipart upload endpoints (section "Unused code after phase 2: removed"; backend 604, frontend 384 passing). Starting a case analysis now needs edit rights on the case. The P2 findings are fixed in code on `fix/audit-p2`, except 2.5, 2.9 and 2.10, which need real sample files. The monitoring backend is done; its interface followed on 1 December, frontend only: Einstellungen now has the sections Benutzer and Dokumentverarbeitung (section "Monitoring of document processing"). The same day, every page under the sidebar got a maximum width of 1440 px and long running texts a readable line length (section "Navigation shell and design tokens"; frontend 386 → 423 passing, backend unchanged). Log privacy and the worker image are done. On 2 December the backend of Schriftsatz prüfen (p. 9) followed: a real review of the user's draft against the case file and a strategy, stored in the new table `draft_reviews`, and a document role so that a draft is never case evidence (section "Schriftsatz prüfen tab"; backend 617 → 673 passing, frontend unchanged; its two SQL files were applied in production on 3 December). Also on 2 December the Dokumente page (`/documents`, no simulation page) took the design of Alle Vorgänge: quick-filter chips with counts instead of KPI tiles, compact rows, search and filters in the URL, preview and download in the rows, German error texts only (section "Dokumente page"; frontend 423 → 451 passing, backend unchanged at 673). Also on 2 December the frontend of Schriftsatz prüfen followed: the case tab "Schriftsatz prüfen" after Dokumente in the p. 9 layout, with a start panel for editors and the draft excerpt beside the review points (section "Schriftsatz prüfen tab", "Frontend (session 2)"; frontend 451 → 493 passing, backend unchanged at 673). Also on 2 December, frontend only: on the case page only a failed case request blocks the page; failed tasks, documents or timeline show a German note with "Erneut versuchen" in the views that need them, and Meine Fälle lost its status-code texts (section "Case page: load failures"; frontend 493 → 517 passing, backend unchanged at 673). On 3 December `main` (commit 342a7a3) was deployed to production (section "Deployment on 3 December"). Also on 3 December the KI-Chat got readable source markers (`[5, 8, 9, 12]` instead of `58912`, also when copied) and a searchable list "Frühere Fragen"; the chat GET now returns `created_at` (section "KI-Chat: source markers and Frühere Fragen"; backend 916 → 918, frontend 649 → 662 passing). Also on 3 December the KI-Chat got conversations ("Gespräche"): a list with search, "Neues Gespräch", and deleting one conversation at a time; follow-up context comes only from the open conversation. This needs the new SQL file `sql/chat_conversations.sql` before the deploy (section "KI-Chat: Gespräche"; backend 946 → 976, frontend 677 → 691 passing). Also on 3 December the phase 3 cleanup: "Schriftsatzvorbereitung" and "Fallbericht erstellen" were removed from the KI-Assistent tab, frontend and backend, and the tab is now "KI-Chat" (`/ki-chat`, old links to `/ki-assistent` redirect); the chat itself is unchanged (section "Phase 3 cleanup: KI-Assistent → KI-Chat"; backend 978 → 979, frontend 691 → 695 passing). On 4 December the automatic analysis after upload followed. The worker analyses each new case document once per text version and refreshes the case once after the last document of a batch (Sachverhalt/Risiken and a Pending management summary). Everything stays a suggestion. The case header and Dokumente show the state, and a failed analysis has "Erneut analysieren". No schema change (section "Automatische Analyse nach Upload"; backend 982 → 997, frontend 695 → 709 passing). The automated tests still use stand-ins for the database, OpenAI and storage; the staging checks below have not run.
 
 ## Deployment on 3 December
 
@@ -1889,6 +1889,87 @@ Old-code check on a scratch copy of HEAD 222ab31 with only the new and changed t
 
 Counts: backend 978 → 979 passing, frontend 691 → 695, type check clean.
 
+## Automatische Analyse nach Upload
+
+Done in code on 4 December. After an upload, the user finds the document analyses, a refreshed Sachverhalt/Risiken snapshot and a Pending management summary waiting for review, without clicking "KI analysieren". Nothing is applied to the case: every result stays a suggestion until a person approves it, as before. No database change, no SQL file, no new dependency.
+
+Decisions (4 December):
+- The case refresh covers the case intelligence (Sachverhalt/Risiken) and the management summary, like the bulk button "Dokumente analysieren & KI-Zusammenfassung erstellen".
+- The existing rule stays: a new document analysis sets the other Pending suggestions of the case to Outdated. After a batch of 20, KI-Prüfung shows the newest analysis; the 19 others stay approvable through the API, and in Dokumente all 20 show "Analyse abgeschlossen".
+
+**Document analysis in the worker** (`scripts/document_worker.py`, `_analyze_document`). After indexing and routing, the worker runs the analysis of the button. The body of `POST /documents/{id}/analyze` moved into `run_document_analysis` (`routes/ai.py`); the endpoint calls it unchanged. It runs as the owner of the upload batch, with the button's rights: an active Manager or User with edit rights on the case. It is skipped (phase line `analysis outcome=skipped`, no AI call) for:
+- a draft;
+- a document that is not indexed, has no chunks, or has no active upload owner;
+- a document that already has an analysis of the current text.
+
+A document without a case is skipped without a phase line.
+
+**One analysis per text version.** Every analysis stores `trigger` (`manual` or `worker`) and `source_text_sha256` (SHA-256 of the chunk texts in order) in `raw_response`. A row of any status with the same hash counts as current. A row from before this change, which has no hash, counts as current if it is newer than `processed_at`. Therefore none of these analyses a document again:
+- a worker retry or a job claimed again after a crash;
+- "Verarbeitung erneut starten" with the same text;
+- a failed analysis.
+
+New text is a new version and is analysed.
+
+**Failures never fail the job.**
+- A failed analysis is rolled back and stored as a row with status `Failed`. That row holds only the ids, the text hash and the failure category in `raw_response`; there is no text.
+- Logged as `log_phase(..., "analysis", outcome="failed", error=<category>)` plus `log_failure` "Non-fatal document analysis failed: document=… job=… attempt=… case=…". There is no exception text.
+- The job ends Ready, and the next document is processed.
+- `GET /cases/{id}/ai-suggestions` leaves out `Failed` rows, so KI-Prüfung and the pending count never see them.
+
+**Case refresh once per batch** (`_refresh_related_cases`, `services/auto_analysis.py`). After every job, including a failed one, the worker checks these cases: the document's own case, and the cases of every document in the same upload batch. A case is refreshed when both of these hold:
+- **Due:** an automatic analysis of the case is newer than its newest snapshot, and no intelligence query of the case (`ai_queries`) has failed since then.
+- **Quiet:** no other job is pending or running for an evidence document of the case, or for a still-unassigned document of the same batch (it may still be routed into this case). A job that will be retried after a transient failure still counts as running.
+
+So 20 uploads into one case lead to one refresh, after the 20th document. The refresh runs as the creator of the newest automatic analysis:
+- `build_case_intelligence(force_refresh=True)`
+- then `_create_management_summary_record`
+
+Each part is non-fatal on its own ("Non-fatal case refresh failed: case=… stage=intelligence|summary"). A failed intelligence query is recorded by `mark_ai_query_failed`; it shows the case as failed and stops further automatic attempts. The editor can still start the analysis in Sachverhalt or Risiken.
+
+**Status.** `GET /cases/{id}/analysis-status` (view rights, no AI call) returns `case_status` (`running`, `done`, `failed` or null) and `finished_at`. It also returns per evidence document `pending` (its job is pending or running), `done` or `failed` (from the newest analysis row).
+- In the case header, next to "KI-Vorschläge prüfen", a chip shows one of:
+  - "Automatische Analyse läuft"
+  - "Automatische Analyse abgeschlossen · TT.MM.JJJJ, HH:MM"
+  - "Automatische Fallanalyse fehlgeschlagen"
+- While the analysis runs, the status is re-read every 5 s for at most 3 minutes (`useDocumentPolling`, moved from Entwurf erstellen into `useDocumentPolling.ts` unchanged). When it finishes, the documents and the pending count are re-read without remounting the page.
+- In Dokumente, each row shows "Analyse ausstehend", "Analyse abgeschlossen" or "Analyse fehlgeschlagen". The last one comes with "Erneut analysieren" for editors, which calls the existing `POST /documents/{id}/analyze`.
+
+**AI calls per uploaded document (worker).** Indexing, OCR and routing are unchanged.
+
+| Step | Calls |
+| --- | --- |
+| Document analysis (new) | 1 query embedding + 1 structured call; +1 re-ask only when the next action repeats the development (≥ 0.55 overlap). Not repeated on a retry or a re-index with the same text. |
+| Case refresh (new), once per batch and case | Case intelligence: 1 structured call per part of the case file (24,000 characters or 12 sources), +1 grouping call when there is more than one part; no embedding. Management summary: 1 query embedding + 1 structured call (+1 re-ask). |
+
+A batch of 20 documents into one case costs 20 × (1 embedding + 1 call) plus one refresh. For a case file of three parts, that refresh is 3 + 1 + 1 calls and one embedding.
+
+**Not covered.** The cron runner (`routes/cron_processing.py`) does not analyse automatically, the same as routing (follow-up below).
+
+**Tests.**
+- New `backend/tests/test_auto_analysis.py` (15) runs the real worker on in-memory SQLite. Storage, embeddings, retrieval and every AI call are mocked; the real `build_case_intelligence` runs with only `analyze_batches` mocked. It covers:
+  - analysis of a case document assigned at upload and of an auto-assigned one;
+  - a re-index with the same text, and new text;
+  - a retry of the same job;
+  - the five skips (draft, unassigned, same text, old row without a hash, no upload owner);
+  - `trigger=manual` from the endpoint;
+  - a failing analysis: job Ready, `Failed` row without text, the next document analysed, no text in the log, not in the list, not repeated, retry through the endpoint;
+  - a failing refresh: job Ready, case failed, not repeated;
+  - exactly one refresh after the last of three documents;
+  - a refresh delayed by an unassigned batch document;
+  - one refresh per case for a batch across two cases;
+  - no status for a case without automatic analysis.
+- Frontend:
+  - New `tests/CaseAnalysisStatus.test.tsx` (7): the chip states and Berlin time; polling while running, stopping once done, `onFinished` once, the 3-minute limit.
+  - `DocumentsTab.test.tsx` (+4): the three chips, the retry with the existing endpoint, the error text, no retry without edit rights.
+  - `CaseDetailTabs.test.tsx` (+3): the header chip and document chip, no chip without automatic analysis, the page stays usable when the status fails to load. The expected GET count on opening the case is now 7 instead of 6; the status is one more read, and switching tabs still reads nothing.
+
+Old-code check on a scratch copy of HEAD 50b25af with only the new and changed test files:
+- Backend: 10 of 15 fail. The 5 skip cases pass, because the old code never analyses.
+- Frontend: all 14 new tests and the 2 changed count tests fail. The `CaseAnalysisStatus` suite does not load (new module).
+
+Counts: backend 982 → 997 passing, frontend 695 → 709, type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -1960,9 +2041,16 @@ Three checks for the phase 3 cleanup (section "Phase 3 cleanup: KI-Assistent →
 - [ ] The KI-Chat works as before: a new question, a follow-up, Gespräche with search and jump to a question, source markers. Conversations from before the deployment open, including answers stored with report or brief fields.
 - [ ] `POST /cases/:id/assistant/query` with `task_type` `report` or `brief_draft` returns 410 with the fixed text, and no audit row is written.
 
+Four checks for the automatic analysis after upload (section "Automatische Analyse nach Upload"):
+
+- [ ] Upload 20 real documents into one case through the worker. All 20 show "Analyse abgeschlossen". Exactly one new snapshot and one Pending management summary are stored, after the last document. Record the number of AI calls and the cost in the separate staging OpenAI account.
+- [ ] Upload an unassigned batch whose documents are auto-assigned to two cases: each case is refreshed once. This needs `sql/routing_auto_assignment.sql` applied (follow-up "Automatic assignment in the worker" below).
+- [ ] Force an analysis failure (for example a wrong model name): the document shows "Analyse fehlgeschlagen", the job is Ready, the worker log has no document text, and "Erneut analysieren" works once the cause is fixed.
+- [ ] The `raw_response` JSON filter in Python and the timestamp comparisons behave the same on PostgreSQL as on SQLite: no refresh runs twice for one batch, and the header shows "abgeschlossen" with the snapshot's time.
+
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages".
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages". Four more came from the automatic analysis after upload on 4 December (the rows before the last).
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -1978,6 +2066,10 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | HTML and plain text worded differently (links, bullets) | The paragraph is stored twice. Check on real emails first. |
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
+| Automatic analysis in the cron runner | `routes/cron_processing.py` indexes but neither routes nor analyses automatically; only the worker does. A document indexed by the cron runner keeps the button flow. |
+| Automatic assignment in the worker | Fixed in the repo on 4 December; **`backend/sql/routing_auto_assignment.sql` must be run in Supabase by hand** (after `case_routing_events.sql` and `routing_correction_fix.sql`), until then the problem stays in production. The worker writes `event_type="auto_assignment"`, but the check in `sql/routing_correction_fix.sql` allowed only `suggestion`, `confirmation` and `correction` (confirmed in production). The insert failed and was rolled back, so the document stayed unassigned and only documents assigned at upload were analysed automatically. The new file drops and re-adds `document_case_routing_events_event_type_check` with `auto_assignment` added: same name, widens only, safe to run again. Regression test: `tests/test_correction_consistency.py` checks that every routing `event_type` written in `app/` and `scripts/` is allowed by the newest SQL file that defines the check; it fails on the old code. Still open: the failure is logged with `log.exception` in the worker, which breaks the log rule. |
+| `POST /documents/{id}/analyze` without a case check | The endpoint checks only the role (`require_editor`), not `require_case_edit` on the document's case. The worker checks edit rights before it analyses. "Erneut analysieren" uses the endpoint unchanged. Found on 4 December. |
+| Pending suggestions outdated by a batch | With automatic analysis, each new document analysis sets the other Pending suggestions of the case to Outdated (`run_document_analysis`, `routes/ai.py`). After a batch, KI-Prüfung shows only the newest analysis; the others stay approvable through the API but are not shown. The step "several deadlines per case" must remove this outdating, so that no deadline from a batch is hidden. Found on 4 December. |
 | `DATABASE_URL` without `+psycopg` | Fixed. `get_database_url` (`app/database.py`) refuses a `postgresql://` or `postgres://` URL at start with a clear message that the URL must start with `postgresql+psycopg://` (psycopg 3 only), instead of the hard-to-read import error for psycopg2 (the cause of the incident on 3 December). The old `postgres://` → `postgresql://` rewrite is removed; the message never contains the URL. Regression test: `tests/test_database_url.py`. |
 
 ## Decisions and support needed

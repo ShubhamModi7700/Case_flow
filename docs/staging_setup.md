@@ -153,16 +153,17 @@ The scripts then print `driver`, `port` and `database`, but not the host. Check 
    | 3 | `case_access.sql` | Table `case_access` and indexes |
    | 4 | `case_routing_events.sql` | Table `document_case_routing_events` |
    | 5 | `routing_correction_fix.sql` | Re-creates the event type check so that `'correction'` is allowed |
-   | 6 | `increment_batches.sql` | Tables for batch uploads |
-   | 7 | `add_document_fact_sources.sql` | Column `document_fact_sources` on `case_ai_summaries` |
-   | 8 | `current_state_risk_status.sql` | Columns `suggested_status`, `status_reason` on `case_ai_summaries` |
-   | 9 | `optional_case_fields.sql` | Makes `cases.company` nullable |
-   | 10 | `document_role.sql` | Column `documents.document_role` (`evidence` by default, or `draft`) and the check `documents_document_role_check` |
-   | 11 | `draft_reviews.sql` | Table `draft_reviews` (stored Schriftsatz-prüfen reviews) and its indexes |
-   | 12 | `draft_generations.sql` | Table `draft_generations` (generated drafts of Entwurf erstellen) and its indexes |
-   | 13 | `chat_conversations.sql` | Table `assistant_chat_conversations` (KI-Chat "Gespräche"), column `assistant_chat_messages.conversation_id`, their indexes, and a backfill that puts every user's existing messages per case into one conversation "Bisheriger Verlauf" |
+   | 6 | `routing_auto_assignment.sql` | Re-creates the event type check so that `'auto_assignment'` (the worker's automatic case assignment) is also allowed |
+   | 7 | `increment_batches.sql` | Tables for batch uploads |
+   | 8 | `add_document_fact_sources.sql` | Column `document_fact_sources` on `case_ai_summaries` |
+   | 9 | `current_state_risk_status.sql` | Columns `suggested_status`, `status_reason` on `case_ai_summaries` |
+   | 10 | `optional_case_fields.sql` | Makes `cases.company` nullable |
+   | 11 | `document_role.sql` | Column `documents.document_role` (`evidence` by default, or `draft`) and the check `documents_document_role_check` |
+   | 12 | `draft_reviews.sql` | Table `draft_reviews` (stored Schriftsatz-prüfen reviews) and its indexes |
+   | 13 | `draft_generations.sql` | Table `draft_generations` (generated drafts of Entwurf erstellen) and its indexes |
+   | 14 | `chat_conversations.sql` | Table `assistant_chat_conversations` (KI-Chat "Gespräche"), column `assistant_chat_messages.conversation_id`, their indexes, and a backfill that puts every user's existing messages per case into one conversation "Bisheriger Verlauf" |
 
-   All files use `if not exists` or drop-then-add, so running one twice does no harm. Order matters in two places: `ai_rag.sql` before `ai_rag_improvements.sql`, and `case_routing_events.sql` before `routing_correction_fix.sql`. `chat_conversations.sql` needs the table `assistant_chat_messages` (from step 3), so it runs last.
+   All files use `if not exists` or drop-then-add, so running one twice does no harm. Order matters in two places: `ai_rag.sql` before `ai_rag_improvements.sql`, and `case_routing_events.sql` before `routing_correction_fix.sql` before `routing_auto_assignment.sql` (each re-creates the same check; the last one run is in force). `chat_conversations.sql` needs the table `assistant_chat_messages` (from step 3), so it runs last.
 
    **Apply `chat_conversations.sql` before the backend with the KI-Chat conversations is deployed, and run it once more right after the deploy.** From that backend on, the chat reads and writes `assistant_chat_conversations` and `assistant_chat_messages.conversation_id`; without them every chat request fails. The backfill touches only messages without a conversation. The first run moves all existing messages into "Bisheriger Verlauf". The second run catches messages that the old backend wrote between the first run and the deploy, which would otherwise not be shown. Every other row stays as it is. On a new staging database the backfill finds nothing.
 

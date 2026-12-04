@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../../api";
-import type { DocumentItem } from "../../types";
+import { analyzeDocument } from "../../services/ai";
+import type { DocumentAnalysisState, DocumentItem } from "../../types";
 import ProcessingWarnings from "../documents/ProcessingWarnings";
 import { useDocumentFileActions } from "../documents/useDocumentFileActions";
 import { DocumentIcon } from "../shell/ShellIcons";
@@ -25,7 +26,26 @@ type DocumentsTabProps = {
   reload: () => Promise<void>;
   canEdit: boolean;
   isManager: boolean;
+  /** Automatic analysis after upload, per document id; no entry: no chip. */
+  analysisStates?: Record<number, DocumentAnalysisState>;
+  /** Re-reads the analysis states after a retry. */
+  onAnalysisChanged?: () => Promise<void>;
 };
+
+const ANALYSIS_CHIP: Record<DocumentAnalysisState, { label: string; className: string }> = {
+  pending: { label: "Analyse ausstehend", className: "bg-surface-muted text-ink-soft" },
+  done: { label: "Analyse abgeschlossen", className: "bg-success-soft text-success" },
+  failed: { label: "Analyse fehlgeschlagen", className: "bg-danger-soft text-danger" },
+};
+
+/** Chip of the automatic document analysis; null without a state. */
+export function analysisChip(
+  state: DocumentAnalysisState | undefined,
+): { label: string; className: string } | null {
+  return state ? ANALYSIS_CHIP[state] : null;
+}
+
+const RETRY_FAILED = "Die Analyse konnte nicht erneut gestartet werden. Bitte versuchen Sie es später erneut.";
 
 const BERLIN_DATE = new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin",
@@ -105,11 +125,30 @@ export default function DocumentsTab({
   reload,
   canEdit,
   isManager,
+  analysisStates = {},
+  onAnalysisChanged,
 }: DocumentsTabProps) {
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [analyzingId, setAnalyzingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const { openingId, downloadingId, openDocument, downloadDocument } =
     useDocumentFileActions(setError);
+
+  // "Erneut analysieren": the analysis of the "KI analysieren" button
+  // (POST /documents/:id/analyze); the result is a suggestion for KI-Prüfung.
+  async function retryAnalysis(documentId: number): Promise<void> {
+    try {
+      setAnalyzingId(documentId);
+      setError("");
+      await analyzeDocument(documentId);
+    } catch (requestError) {
+      console.error("Analyse konnte nicht erneut gestartet werden:", requestError);
+      setError(RETRY_FAILED);
+    } finally {
+      setAnalyzingId(null);
+      await onAnalysisChanged?.();
+    }
+  }
 
   async function deleteDocument(
     documentId: number,
@@ -200,6 +239,9 @@ export default function DocumentsTab({
             const isOpening = openingId === document.id;
             const isDownloading = downloadingId === document.id;
             const chip = processingChip(document.processing_status);
+            const analysisState = analysisStates[document.id];
+            const analysis = analysisChip(analysisState);
+            const isAnalyzing = analyzingId === document.id;
             const uploadedOn = formatBerlinDate(document.uploaded_at);
             const note = document.description?.trim();
             const subline = [
@@ -241,6 +283,7 @@ export default function DocumentsTab({
                       {document.file_name}
                     </h3>
                     {chip && <Chip className={chip.className}>{chip.label}</Chip>}
+                    {analysis && <Chip className={analysis.className}>{analysis.label}</Chip>}
                   </div>
 
                   {subline && (
@@ -269,6 +312,17 @@ export default function DocumentsTab({
                     documentId={document.id}
                     processingStatus={document.processing_status}
                   />
+
+                  {analysisState === "failed" && canEdit && (
+                    <button
+                      type="button"
+                      disabled={analyzingId !== null}
+                      onClick={() => void retryAnalysis(document.id)}
+                      className={`mt-2 ${SECONDARY_ACTION}`}
+                    >
+                      {isAnalyzing ? "Wird analysiert..." : "Erneut analysieren"}
+                    </button>
+                  )}
                 </div>
 
                 {/* At least the tag width; wider when the three actions need

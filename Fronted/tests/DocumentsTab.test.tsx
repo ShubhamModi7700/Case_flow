@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import DocumentsTab from "../src/components/case-detail/DocumentsTab";
 import { api } from "../src/api";
-import type { DocumentItem } from "../src/types";
+import { analyzeDocument } from "../src/services/ai";
+import type { DocumentAnalysisState, DocumentItem } from "../src/types";
 
 // Dokumente der Fallakte (simulation p. 8). The "Neuer Eingang" window itself
 // is computed and tested in the backend (tests/test_case_document_new_incoming.py);
@@ -12,6 +13,11 @@ import type { DocumentItem } from "../src/types";
 
 vi.mock("../src/api", () => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+}));
+
+vi.mock("../src/services/ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/services/ai")>()),
+  analyzeDocument: vi.fn(),
 }));
 
 function doc(id: number, changes: Partial<DocumentItem> = {}): DocumentItem {
@@ -394,5 +400,83 @@ describe("Dokumente der Fallakte: empty state", () => {
   it("offers no upload to viewers", () => {
     renderTab([], { canEdit: false });
     expect(screen.queryByRole("link", { name: "+ Dokumente hinzufügen" })).toBeNull();
+  });
+});
+
+describe("Dokumente der Fallakte: automatic analysis", () => {
+  let onAnalysisChanged: ReturnType<typeof vi.fn<() => Promise<void>>>;
+
+  function renderWithStates(
+    states: Record<number, DocumentAnalysisState>,
+    { canEdit = true }: { canEdit?: boolean } = {},
+  ): void {
+    render(
+      <MemoryRouter>
+        <DocumentsTab
+          caseId={7}
+          documents={[doc(1), doc(2), doc(3), doc(4)]}
+          reload={reload}
+          canEdit={canEdit}
+          isManager={false}
+          analysisStates={states}
+          onAnalysisChanged={onAnalysisChanged}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    onAnalysisChanged = vi.fn<() => Promise<void>>(async () => {});
+    vi.mocked(analyzeDocument).mockReset();
+  });
+
+  it("shows pending, done and failed per document, and nothing without a state", () => {
+    renderWithStates({ 1: "pending", 2: "done", 3: "failed" });
+    expect(within(row("dokument-1.pdf")).getByText("Analyse ausstehend")).toBeTruthy();
+    expect(within(row("dokument-2.pdf")).getByText("Analyse abgeschlossen")).toBeTruthy();
+    expect(within(row("dokument-3.pdf")).getByText("Analyse fehlgeschlagen")).toBeTruthy();
+    expect(within(row("dokument-4.pdf")).queryByText(/^Analyse /)).toBeNull();
+    // Only the failed document offers a retry.
+    const retries = screen.getAllByRole("button", { name: "Erneut analysieren" });
+    expect(retries).toHaveLength(1);
+    expect(row("dokument-3.pdf").contains(retries[0])).toBe(true);
+  });
+
+  it("retries a failed analysis with the existing endpoint and re-reads the states", async () => {
+    let finish: () => void = () => {};
+    vi.mocked(analyzeDocument).mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve({} as never);
+      }),
+    );
+    renderWithStates({ 3: "failed" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Erneut analysieren" }));
+
+    expect(analyzeDocument).toHaveBeenCalledWith(3);
+    expect(screen.getByRole("button", { name: "Wird analysiert..." })).toHaveProperty("disabled", true);
+    finish();
+    await waitFor(() => expect(onAnalysisChanged).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("shows a German error when the retry fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(analyzeDocument).mockRejectedValue(new Error("Request failed with status code 409"));
+    renderWithStates({ 3: "failed" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Erneut analysieren" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Die Analyse konnte nicht erneut gestartet werden. Bitte versuchen Sie es später erneut.",
+    );
+    expect(onAnalysisChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no retry without edit rights", () => {
+    renderWithStates({ 3: "failed" }, { canEdit: false });
+    expect(within(row("dokument-3.pdf")).getByText("Analyse fehlgeschlagen")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Erneut analysieren" })).toBeNull();
   });
 });

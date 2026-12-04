@@ -32,6 +32,10 @@ import {
   resolveCaseTab,
 } from "../components/case-detail/caseTabs";
 import {
+  AnalysisStatusChip,
+  useCaseAnalysisStatus,
+} from "../components/case-detail/analysisStatus";
+import {
   getCaseAISuggestions,
   getManagementSummaries,
 } from "../services/ai";
@@ -137,6 +141,17 @@ export default function CaseDetail() {
   useEffect(() => {
     void loadPendingReviewCount();
   }, [caseId, reviewOpen]);
+
+  // Automatic analysis after upload: header chip and the per-document chips
+  // in Dokumente. When it finishes, the new suggestions and documents are
+  // read without the page's loading state (no remount).
+  const analysis = useCaseAnalysisStatus(
+    caseId && /^\d+$/.test(caseId) ? Number(caseId) : null,
+    () => {
+      void loadPendingReviewCount();
+      void loadDocuments(true);
+    },
+  );
 
   const [caseItem, setCaseItem] = useState<CaseItem | null>(null);
   const canEdit = Boolean(caseItem?.user_can_edit);
@@ -474,6 +489,8 @@ export default function CaseDetail() {
           </nav>
 
           <div className="flex flex-wrap items-center gap-3">
+          <AnalysisStatusChip status={analysis.status} />
+
           <Link
             to={caseTabUrl(caseItem.id, "review")}
             state={navigationState}
@@ -636,6 +653,11 @@ export default function CaseDetail() {
             reload={loadCaseDetail}
             canEdit={canEdit}
             isManager={isManager}
+            analysisStates={analysis.documentStates}
+            onAnalysisChanged={async () => {
+              await analysis.reload();
+              void loadPendingReviewCount();
+            }}
           />
         )}
 

@@ -2,6 +2,7 @@ import api from "../api";
 import type {
   AISuggestion,
   CaseAISummary,
+  CaseAnalysisStatus,
   CaseStatus,
   ManagementFactSource,
   RiskLevel,
@@ -85,6 +86,17 @@ export async function analyzeDocument(
     `/documents/${documentId}/analyze`,
     undefined,
     { timeout: AI_TIMEOUT_MS },
+  );
+
+  return data;
+}
+
+/** State of the automatic analysis after upload (no AI call). */
+export async function getCaseAnalysisStatus(
+  caseId: number,
+): Promise<CaseAnalysisStatus> {
+  const { data } = await api.get<CaseAnalysisStatus>(
+    `/cases/${caseId}/analysis-status`,
   );
 
   return data;

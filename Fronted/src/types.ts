@@ -190,6 +190,16 @@ export type AISuggestion = {
   analysis_coverage?: AnalysisCoverage | null;
 };
 
+/** Automatic analysis after upload, per document (GET /cases/:id/analysis-status). */
+export type DocumentAnalysisState = "pending" | "done" | "failed";
+
+export type CaseAnalysisStatus = {
+  /** null: the case never had an automatic analysis. */
+  case_status: "running" | "done" | "failed" | null;
+  finished_at: string | null;
+  documents: { document_id: number; status: DocumentAnalysisState }[];
+};
+
 /** Chunks of the analysed document that went into the AI context (audit 1.8a). */
 export type AnalysisCoverage = {
   total_chunks: number;

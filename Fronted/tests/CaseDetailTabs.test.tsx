@@ -149,6 +149,7 @@ beforeEach(() => {
     "/cases/1/timeline": [],
     "/cases/1/ai-suggestions": [],
     "/cases/1/management-summaries": [],
+    "/cases/1/analysis-status": { case_status: null, finished_at: null, documents: [] },
     "/cases/": [], // case list, reached by history.back() in the redirect tests
   };
   vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {
@@ -223,14 +224,16 @@ describe("case tab in the URL", () => {
   it("changes the URL when a tab is clicked, without reloading the case", async () => {
     open("/cases/1");
     await screen.findByText("Übersicht-Inhalt");
-    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(6));
+    // Case, tasks, documents, timeline, the two lists for the pending count
+    // and the status of the automatic analysis.
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(7));
 
     await userEvent.click(tabBar().getByRole("button", { name: "Dokumente" }));
 
     expect(path()).toBe("/cases/1/dokumente");
     expect(await screen.findByText("kaufvertrag.pdf")).toBeTruthy();
     expect(screen.queryByText("Übersicht-Inhalt")).toBeNull();
-    expect(api.get).toHaveBeenCalledTimes(6);
+    expect(api.get).toHaveBeenCalledTimes(7);
   });
 
   it("redirects an unknown tab name to the overview, replacing the history entry", async () => {
@@ -271,7 +274,7 @@ describe("case tab in the URL", () => {
     act(() => window.history.go(-2));
     expect(await screen.findByText("Übersicht-Inhalt")).toBeTruthy();
     expect(path()).toBe("/cases/1");
-    expect(api.get).toHaveBeenCalledTimes(6);
+    expect(api.get).toHaveBeenCalledTimes(7);
   });
 
   it("opens the AI review from the recommendation in Was ist zu tun?", async () => {
@@ -513,6 +516,36 @@ describe("case header", () => {
 
     await userEvent.click(screen.getByRole("link", { name: "Schließen" }));
     expect(path()).toBe("/cases/1/dokumente");
+  });
+
+  it("shows the automatic analysis in the header and its state per document in Dokumente", async () => {
+    responses["/cases/1/analysis-status"] = {
+      case_status: "running",
+      finished_at: null,
+      documents: [{ document_id: DOCUMENT.id, status: "pending" }],
+    };
+    open("/cases/1/dokumente");
+
+    expect(await screen.findByText("Automatische Analyse läuft")).toBeTruthy();
+    expect(await screen.findByText("Analyse ausstehend")).toBeTruthy();
+  });
+
+  it("shows no analysis chip for a case without automatic analysis", async () => {
+    open("/cases/1/dokumente");
+    await screen.findByText("kaufvertrag.pdf");
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/cases/1/analysis-status"));
+    expect(screen.queryByText(/Automatische (Fall)?[Aa]nalyse/)).toBeNull();
+    expect(screen.queryByText(/^Analyse /)).toBeNull();
+  });
+
+  it("keeps the page usable when the analysis status cannot be loaded", async () => {
+    delete responses["/cases/1/analysis-status"];
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    open("/cases/1/dokumente");
+    expect(await screen.findByText("kaufvertrag.pdf")).toBeTruthy();
+    await waitFor(() => expect(consoleError).toHaveBeenCalled());
+    expect(screen.queryByText(/Automatische (Fall)?[Aa]nalyse/)).toBeNull();
+    consoleError.mockRestore();
   });
 
   it("keeps the review reachable without a count when nothing is pending", async () => {

@@ -12,6 +12,13 @@ from app.database import get_db
 from app.services.case_access import require_case_edit, require_case_view
 from app.models import utc_now
 from app.services.ai_analysis import analyze_document_context
+from app.services.auto_analysis import (
+    FAILED as AUTO_ANALYSIS_FAILED,
+    MANUAL_TRIGGER,
+    case_state as case_analysis_state,
+    document_states as document_analysis_states,
+    text_fingerprint_from,
+)
 from app.services.case_embeddings import refresh_case_embedding
 from app.services.document_roles import DRAFT, evidence_only, is_draft
 from app.services.chunk_references import (
@@ -426,6 +433,23 @@ def analyze_document(
     current_user: models.User = Depends(require_editor),
 ):
     document = _document(document_id, db)
+    suggestion = run_document_analysis(db, document, current_user)
+    return suggestion_response(db, suggestion)
+
+
+def run_document_analysis(
+    db: Session,
+    document: models.Document,
+    current_user: models.User,
+    *,
+    trigger: str = MANUAL_TRIGGER,
+) -> models.AIDocumentSuggestion:
+    """The document analysis of the "KI analysieren" button.
+
+    Also run by the worker after indexing (trigger "worker",
+    services/auto_analysis.py). Stores a Pending suggestion; nothing is
+    applied to the case.
+    """
     if is_draft(document):
         # A draft is not evidence: its analysis would turn its claims into
         # case suggestions (document_roles.py).
@@ -570,6 +594,9 @@ def analyze_document(
         raw_response={
             **analysis.model_dump(mode="json"),
             "analysis_coverage": coverage,
+            # The analysed text version (cost guard of the automatic analysis).
+            "trigger": trigger,
+            "source_text_sha256": text_fingerprint_from(chunk.content for chunk in own_chunks),
         },
         created_by=current_user.id,
     )
@@ -584,7 +611,30 @@ def analyze_document(
     db.add(suggestion)
     db.commit()
     db.refresh(suggestion)
-    return suggestion_response(db, suggestion)
+    return suggestion
+
+
+@router.get(
+    "/cases/{case_id}/analysis-status",
+    response_model=schemas.CaseAnalysisStatusResponse,
+)
+def get_case_analysis_status(
+    case_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """State of the automatic analysis of a case and of its documents."""
+    require_case_view(db, current_user, case_id)
+    _case(case_id, db)
+    case_status, finished_at = case_analysis_state(db, case_id)
+    return schemas.CaseAnalysisStatusResponse(
+        case_status=case_status,
+        finished_at=finished_at,
+        documents=[
+            schemas.DocumentAnalysisState(document_id=document_id, status=status)
+            for document_id, status in sorted(document_analysis_states(db, case_id).items())
+        ],
+    )
 
 
 @router.get(
@@ -603,7 +653,10 @@ def list_case_suggestions(
         db.query(models.AIDocumentSuggestion)
         .filter(
             (models.AIDocumentSuggestion.current_case_id == case_id)
-            | (models.AIDocumentSuggestion.suggested_case_id == case_id)
+            | (models.AIDocumentSuggestion.suggested_case_id == case_id),
+            # Failure markers of the automatic analysis are not suggestions;
+            # GET /cases/{id}/analysis-status reports them.
+            models.AIDocumentSuggestion.status != AUTO_ANALYSIS_FAILED,
         )
         .order_by(models.AIDocumentSuggestion.created_at.desc())
         .all(),
