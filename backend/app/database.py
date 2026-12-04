@@ -33,11 +33,14 @@ def get_database_url() -> str:
             "Add a line beginning with DATABASE_URL= to that file."
         )
 
-    if database_url.startswith("postgres://"):
-        database_url = database_url.replace(
-            "postgres://",
-            "postgresql://",
-            1,
+    # A plain postgresql:// or postgres:// URL makes SQLAlchemy load psycopg2,
+    # which is not installed; refuse it here with a readable message. The
+    # message is fixed text and never contains the URL.
+    if database_url.startswith(("postgresql://", "postgres://")):
+        raise RuntimeError(
+            "DATABASE_URL must start with postgresql+psycopg:// "
+            "(psycopg 3 is the only driver installed). "
+            "Change the scheme of the URL by hand."
         )
 
     try:

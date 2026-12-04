@@ -1962,7 +1962,7 @@ Three checks for the phase 3 cleanup (section "Phase 3 cleanup: KI-Assistent →
 
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row). A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages".
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages".
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -1978,7 +1978,7 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | HTML and plain text worded differently (links, bullets) | The paragraph is stored twice. Check on real emails first. |
 | Database built from `scripts/migrate.py` | Has no status check; existing tables do not get the unique constraint on chunks. |
 | Resumed batch upload | A failure to report an upload error is only written to the browser console. |
-| `DATABASE_URL` without `+psycopg` | The backend fails at start with an import error for psycopg2, which is hard to read (the cause of the incident on 3 December). Proposed: a startup check in `get_database_url` (`app/database.py`) that refuses a `postgresql://` or `postgres://` URL with a clear message that the URL must start with `postgresql+psycopg://`. Regression test: such a URL raises that message instead of the import error (fails on the current code). |
+| `DATABASE_URL` without `+psycopg` | Fixed. `get_database_url` (`app/database.py`) refuses a `postgresql://` or `postgres://` URL at start with a clear message that the URL must start with `postgresql+psycopg://` (psycopg 3 only), instead of the hard-to-read import error for psycopg2 (the cause of the incident on 3 December). The old `postgres://` → `postgresql://` rewrite is removed; the message never contains the URL. Regression test: `tests/test_database_url.py`. |
 
 ## Decisions and support needed
 
