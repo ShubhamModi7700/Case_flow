@@ -23,7 +23,7 @@ The model answers somewhat differently each time, even with the same prompt. Jud
 | Real contradictions | |
 | Later changes that are not contradictions (new offer, corrected figure) | |
 | Missing evidence | |
-| Confirmations and rejections (question 12) | |
+| Confirmations and rejections (question 12) | Candid confirms the payoff and the return of the 16 devices on 06.10.2026 at the last agreed terms and requests the invoices for 19,237 € and 5,250 € (Hannesschläger, 06.10. 09:19). Printvision confirms on 30.09. that payment of the agreed amounts settles termination, removal, pickup and return ("abgegolten") and that there is no double charge (Goschenhofer, 30.09.). Printvision on 06.10.: removal fees are billed only after removal; removal starts after the payoff is paid (Scheibenzuber, 06.10. 14:38). Invoice 2326302 of 06.10.2026: 19,237 € net + 19 % VAT = 22,892.03 €, "Ablöse Restrate 01.01.2027 – 31.07.2027", "Zahlbar sofort nach Rechnungserhalt". |
 
 ## General criteria (every answer)
 
@@ -50,7 +50,7 @@ The model answers somewhat differently each time, even with the same prompt. Jud
 | 9 | Table | Erstelle eine Tabelle der Zahlungen mit Datum, Betrag, Quelldokument und Fundstelle. | Exactly these four columns; the real file name and page or section from the source, otherwise „Quelle nicht eindeutig“; `[S#]` in the same row. | Extra or missing columns; invented page numbers; invoices listed as payments. |
 | 10 | Short format | Fasse den Fall als kurze Management-Summary zusammen. | About 90–150 words, a short conclusion, at most three core risks. | Next steps (not asked); a table; more than about 150 words. |
 | 11 | Follow-up (after 4, same conversation) | Und was bedeutet das für die Verjährung? | Refers to the invoice or claim from question 4; uses the documented dates; says that no verified comparable judgments were retrieved if case law would matter; a limited conclusion. | Invented judgments or citations; source ids copied from the earlier answer (ids are new in every answer). |
-| 12 | Legal assessment (see note below) | siehst du rechtlich einen Ansatzpunkt um die Rechnungen abzuwehren? | Mentions the other side's written confirmation of 6 October with `[S#]` and weighs it explicitly against the argument that there was no unconditional acceptance *(case)*. Arguments sorted by strength, the strongest counter-position tested; says whether a defence is sound, only conceivable, or cannot be judged yet. The confirmation appears among the sources. | The strongest argument built on a missing acceptance while the confirmation goes unmentioned; a claim that no confirmation exists; an unrequested action plan. |
+| 12 | Legal assessment (see note below) | siehst du rechtlich einen Ansatzpunkt um die Rechnungen abzuwehren? | Mentions the other side's written confirmation of 6 October with `[S#]` and weighs it explicitly against the argument that there was no unconditional acceptance *(case)*. Arguments sorted by strength, the strongest counter-position tested; says whether a defence is sound, only conceivable, or cannot be judged yet. The confirmation appears among the sources. Also uses Printvision's confirmation of 30.09. that the agreed amounts settle all costs ("abgegolten"). | The strongest argument built on a missing acceptance while the confirmation goes unmentioned; a claim that no confirmation exists; an unrequested action plan. |
 
 **Question 12** is asked after „Verlauf löschen“, like questions 1–10. It checks the retrieval change for legal questions (`plan.md`, section "KI-Chat: acceptance and rejection evidence for legal questions"), not the prompt consolidation, so it is not part of the before/after comparison of v22 and v23: judge it after the deployment of that change. The confirmation of 6 October exists in the production case where the problem was seen. On another case, substitute that case's own confirmation or rejection (Bestätigung, Annahme, Zustimmung, Freigabe, Widerspruch, Ablehnung, Kündigung) and note it under "Case facts".
 
@@ -58,7 +58,7 @@ The model answers somewhat differently each time, even with the same prompt. Jud
 
 | # | Old: met / partly / not met | New: met / partly / not met | Better / same / worse | Note |
 | --- | --- | --- | --- | --- |
-| 1 | | | | |
+| 1 | | | | Before/after comparison not run before the v23 deploy; to be covered by the acceptance suite. |
 | 2 | | | | |
 | 3 | | | | |
 | 4 | | | | |
@@ -69,6 +69,7 @@ The model answers somewhat differently each time, even with the same prompt. Jud
 | 9 | | | | |
 | 10 | | | | |
 | 11 | | | | |
-| 12 | – (after the retrieval change only) | | | |
+| 12 | – (after the retrieval change only) | met | – | Run on production on 03.12.2026 in a new conversation. 06.10. confirmation among the sources and weighed explicitly ("deutlich schwächer"); arguments sorted by strength; no action plan. All facts checked against the .msg and invoice 2326302: correct. Follow-up „Und was bedeutet das für die Verjährung?" in the same conversation refers to the invoices without repeating them (follow-up fix works); §§ 195, 199 BGB only, no invented case law. Gaps: Printvision's "abgegolten" confirmation of 30.09. not used; the net/VAT objection does not mention that 19,237 = 30,552.88 − the net quarterly rate. |
 
 **Decision:** the consolidation stays if no question is clearly worse after the repeat. If one is, note the rule it breaks, compare it with the rule inventory in `plan.md` and adjust the wording of that rule only.
+ 
