@@ -93,6 +93,44 @@ export type TaskItem = {
   created_at: string;
 };
 
+/** Deadline types; equal to the backend (services/case_deadlines.py). */
+export const DEADLINE_TYPES = [
+  "Antwortfrist",
+  "Zahlungsfrist",
+  "Gerichtsfrist",
+  "Gerichtstermin",
+  "Vertragsfrist",
+  "Verjährung",
+  "Sonstige",
+] as const;
+
+export type DeadlineType = (typeof DEADLINE_TYPES)[number];
+
+export type DeadlineStatus = "suggested" | "confirmed" | "rejected" | "done";
+
+/** GET /cases/{id}/deadlines (step 25). */
+export type CaseDeadline = {
+  id: number;
+  case_id: number;
+  due_date: string;
+  deadline_type: DeadlineType;
+  description: string | null;
+  preparation_lead_days: number;
+  preparation_start: string;
+  status: DeadlineStatus;
+  source_document_id: number | null;
+  source_file_name: string | null;
+  source_page: number | null;
+  source_passage: string | null;
+  source_suggestion_id: number | null;
+  created_by_name: string | null;
+  created_at: string;
+  confirmed_by_name: string | null;
+  confirmed_at: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
+};
+
 export type DocumentItem = {
   id: number;
   case_id: number | null;

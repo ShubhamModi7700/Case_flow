@@ -375,6 +375,77 @@ class TaskResponse(TaskCreate):
     )
 
 
+# Equal to services/case_deadlines.DEADLINE_TYPES and the SQL check
+# (tests/test_schema_consistency.py).
+DeadlineType = Literal[
+    "Antwortfrist",
+    "Zahlungsfrist",
+    "Gerichtsfrist",
+    "Gerichtstermin",
+    "Vertragsfrist",
+    "Verjährung",
+    "Sonstige",
+]
+DeadlineStatus = Literal["suggested", "confirmed", "rejected", "done"]
+
+
+class CaseDeadlineCreate(BaseModel):
+    due_date: date
+    deadline_type: DeadlineType = "Sonstige"
+    description: str | None = Field(default=None, max_length=500)
+    # None: the default lead of the type (services/case_deadlines.py).
+    preparation_lead_days: int | None = Field(default=None, ge=0, le=60)
+
+    @field_validator("due_date")
+    @classmethod
+    def validate_due_year(cls, value: date) -> date:
+        return validate_case_schedule_year(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def normalize_description(cls, value: str | None) -> str | None:
+        return clean_optional_text(value)
+
+
+class CaseDeadlineUpdate(BaseModel):
+    due_date: date | None = None
+    deadline_type: DeadlineType | None = None
+    description: str | None = Field(default=None, max_length=500)
+    preparation_lead_days: int | None = Field(default=None, ge=0, le=60)
+
+    @field_validator("due_date")
+    @classmethod
+    def validate_due_year(cls, value: date | None) -> date | None:
+        return validate_case_schedule_year(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def normalize_description(cls, value: str | None) -> str | None:
+        return clean_optional_text(value)
+
+
+class CaseDeadlineResponse(BaseModel):
+    id: int
+    case_id: int
+    due_date: date
+    deadline_type: DeadlineType
+    description: str | None = None
+    preparation_lead_days: int
+    preparation_start: date
+    status: DeadlineStatus
+    source_document_id: int | None = None
+    source_file_name: str | None = None
+    source_page: int | None = None
+    source_passage: str | None = None
+    source_suggestion_id: int | None = None
+    created_by_name: str | None = None
+    created_at: datetime
+    confirmed_by_name: str | None = None
+    confirmed_at: datetime | None = None
+    closed_by_name: str | None = None
+    closed_at: datetime | None = None
+
+
 class RankedCaseItem(CaseRankingFields):
     case_id: int
     title: str

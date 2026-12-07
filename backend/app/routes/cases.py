@@ -18,6 +18,7 @@ from app.services.case_access import (
     require_case_view,
     scope_case_query,
 )
+from app.services.case_deadlines import add_confirmed_deadline, sync_primary_deadline
 from app.services.case_ranking import RankedCase, load_ranking, ranking_fields
 from app.services.risk import refresh_risk_suggestion
 
@@ -82,6 +83,15 @@ def create_case(
 
     db.add(new_case)
     db.flush()
+
+    if new_case.primary_deadline is not None:
+        # A Hauptfrist typed in by the person creating the case counts at
+        # once, as before: a confirmed deadline (step 25).
+        add_confirmed_deadline(
+            db, new_case, current_user, new_case.primary_deadline,
+            description="Hauptfrist bei Fallanlage",
+        )
+        sync_primary_deadline(db, new_case)
 
     if has_global_case_access(current_user):
         replace_case_access(db, new_case.id, case_data.access)
@@ -401,9 +411,20 @@ def update_case(
             ),
         )
 
+    if "primary_deadline" in update_values:
+        # The Hauptfrist follows the deadline list (step 25). An unchanged
+        # value, or none when the case is completed, is what an older form
+        # sends: ignored. Anything else must go through the deadline list.
+        requested = update_values.pop("primary_deadline")
+        completing = update_values.get("status") == "Completed"
+        if requested != case.primary_deadline and not (completing and requested is None):
+            raise HTTPException(
+                status_code=422,
+                detail="Fristen werden in der Fristenliste des Falls geändert.",
+            )
+
     if update_values.get("status") == "Completed":
         update_values["next_action"] = None
-        update_values["primary_deadline"] = None
         update_values["follow_up_date"] = None
 
     changes: list[str] = []
@@ -418,6 +439,14 @@ def update_case(
                 f"{field}: {old_value!s} → "
                 f"{new_value!s}",
             )
+
+    # A completed case has no Hauptfrist; reopening it brings it back.
+    old_primary_deadline = case.primary_deadline
+    sync_primary_deadline(db, case)
+    if case.primary_deadline != old_primary_deadline:
+        changes.append(
+            f"primary_deadline: {old_primary_deadline!s} → {case.primary_deadline!s}",
+        )
 
     if changes:
         if "risk" in update_values:

@@ -37,7 +37,7 @@ export interface CaseUpdatePayload {
   financial_amount?: number | null;
   description?: string | null;
   next_action?: string | null;
-  primary_deadline?: string | null;
+  // No primary_deadline: the Hauptfrist follows the deadline list (step 25).
   follow_up_date?: string | null;
   access?: CaseAccessInput[];
 }

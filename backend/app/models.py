@@ -158,6 +158,45 @@ class Case(Base):
         cascade="all, delete-orphan",
     )
 
+    deadlines = relationship(
+        "CaseDeadline",
+        back_populates="case",
+        cascade="all, delete-orphan",
+    )
+
+
+class CaseDeadline(Base):
+    """One deadline of a case (step 25; sql/case_deadlines.sql).
+
+    Status and type values: services/case_deadlines.py. cases.primary_deadline
+    is kept equal to the earliest confirmed deadline of an open case.
+    """
+
+    __tablename__ = "case_deadlines"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(Integer, ForeignKey("cases.id", ondelete="CASCADE"), nullable=False)
+    due_date = Column(Date, nullable=False)
+    deadline_type = Column(String(40), nullable=False, default="Sonstige", server_default="Sonstige")
+    description = Column(String(500), nullable=True)
+    source_document_id = Column(Integer, ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
+    source_page = Column(Integer, nullable=True)
+    source_passage = Column(Text, nullable=True)
+    source_suggestion_id = Column(
+        Integer, ForeignKey("ai_document_suggestions.id", ondelete="SET NULL"), nullable=True
+    )
+    preparation_lead_days = Column(Integer, nullable=False)
+    status = Column(String(20), nullable=False, default="suggested", server_default="suggested")
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    confirmed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    closed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    case = relationship("Case", back_populates="deadlines")
+
 
 class CaseAccess(Base):
     __tablename__ = "case_access"

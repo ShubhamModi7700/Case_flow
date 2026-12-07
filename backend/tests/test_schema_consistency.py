@@ -308,5 +308,80 @@ class ChatConversationsTableTests(unittest.TestCase):
         )
 
 
+CASE_DEADLINES_SQL_FILE = BACKEND_DIR / "sql" / "case_deadlines.sql"
+SECURITY_ALL_TABLES_SQL_FILE = BACKEND_DIR / "sql" / "security_all_tables.sql"
+
+
+def _check_values(sql: str, constraint: str, column: str) -> set[str]:
+    match = re.search(
+        rf"add\s+constraint\s+{constraint}\s+check\s*\(\s*{column}\s+in\s*\((.*?)\)\s*\)",
+        sql, re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        raise AssertionError(f"{constraint} not found")
+    return set(re.findall(r"'([^']*)'", match.group(1)))
+
+
+class CaseDeadlinesTableTests(unittest.TestCase):
+    """sql/case_deadlines.sql matches models.CaseDeadline and the code (step 25)."""
+
+    def _sql(self) -> str:
+        return CASE_DEADLINES_SQL_FILE.read_text(encoding="utf-8")
+
+    def test_columns_nullability_and_foreign_keys_match(self):
+        columns = _assert_table_matches_model(self, CASE_DEADLINES_SQL_FILE, models.CaseDeadline)
+        self.assertIn("DEFAULT 'SONSTIGE'", columns["deadline_type"])
+        self.assertIn("DEFAULT 'SUGGESTED'", columns["status"])
+        table = models.CaseDeadline.__table__
+        self.assertEqual(table.c.deadline_type.server_default.arg, "Sonstige")
+        self.assertEqual(table.c.status.server_default.arg, "suggested")
+
+    def test_on_delete_rules(self):
+        # The case owns its deadlines; a deleted document, suggestion or user only unlinks them.
+        rules = {
+            column.name: next(iter(column.foreign_keys)).ondelete
+            for column in models.CaseDeadline.__table__.columns
+            if column.foreign_keys
+        }
+        self.assertEqual(rules, {
+            "case_id": "CASCADE", "source_document_id": "SET NULL", "source_suggestion_id": "SET NULL",
+            "created_by": "SET NULL", "confirmed_by": "SET NULL", "closed_by": "SET NULL",
+        })
+
+    def test_status_and_type_checks_equal_the_code(self):
+        from app.services import case_deadlines
+
+        sql = self._sql()
+        self.assertEqual(
+            _check_values(sql, "case_deadlines_status_check", "status"),
+            set(case_deadlines.DEADLINE_STATUSES),
+        )
+        self.assertEqual(
+            _check_values(sql, "case_deadlines_type_check", "deadline_type"),
+            set(case_deadlines.DEADLINE_TYPES),
+        )
+        match = re.search(r"preparation_lead_days\s+between\s+0\s+and\s+(\d+)", sql, re.IGNORECASE)
+        self.assertIsNotNone(match)
+        self.assertEqual(int(match.group(1)), case_deadlines.MAX_LEAD_DAYS)
+
+    def test_row_level_security_is_on(self):
+        rls = r"(?i)alter\s+table\s+public\.case_deadlines\s+enable\s+row\s+level\s+security"
+        self.assertRegex(self._sql(), rls)
+        self.assertRegex(SECURITY_ALL_TABLES_SQL_FILE.read_text(encoding="utf-8"), rls)
+
+    def test_backfill_turns_each_hauptfrist_into_a_confirmed_deadline_once(self):
+        from app.services import case_deadlines
+
+        sql = " ".join(self._sql().split())
+        backfill = sql[sql.lower().index("insert into public.case_deadlines"):]
+        self.assertRegex(
+            backfill,
+            rf"(?i)select c\.id, c\.primary_deadline, 'Sonstige', '{case_deadlines.LEGACY_DESCRIPTION}', "
+            rf"{case_deadlines.DEFAULT_LEAD_DAYS['Sonstige']}, 'confirmed'",
+        )
+        self.assertRegex(backfill, r"(?i)where c\.primary_deadline is not null and not exists")
+        self.assertRegex(backfill, r"(?i)d\.case_id = c\.id and d\.due_date = c\.primary_deadline")
+
+
 if __name__ == "__main__":
     unittest.main()

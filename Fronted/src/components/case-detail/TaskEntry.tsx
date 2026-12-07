@@ -208,7 +208,7 @@ export default function TaskEntry({
   );
 }
 
-function getApiErrorMessage(error: unknown, fallback: string): string {
+export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (typeof error === "object" && error !== null && "response" in error) {
     const response = (error as { response?: { data?: { detail?: string | Array<{ msg?: string }> } } }).response;
     const detail = response?.data?.detail;

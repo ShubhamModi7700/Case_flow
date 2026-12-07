@@ -253,6 +253,20 @@ export default function CaseDetail() {
     }
   }
 
+  // The case alone, in the background (e.g. the Hauptfrist after a deadline
+  // change); a failure keeps the current data.
+  async function reloadCaseItem(): Promise<void> {
+    if (!caseId || !/^\d+$/.test(caseId)) {
+      return;
+    }
+    try {
+      const response = await api.get<CaseItem>(`/cases/${caseId}`);
+      setCaseItem(response.data);
+    } catch (requestError) {
+      console.error("Der Fall konnte nicht neu geladen werden:", requestError);
+    }
+  }
+
   function loadTasks(): Promise<void> {
     return loadPart("tasks", setTasks, setTasksState, "Die Aufgaben", false);
   }
@@ -633,6 +647,11 @@ export default function CaseDetail() {
             onTaskDeleted={handleTaskDeleted}
             refreshHistory={() => loadTimeline()}
             onOpenAI={() => openTab("review")}
+            isManager={isManager}
+            onDeadlinesChanged={() => {
+              void reloadCaseItem();
+              void loadTimeline();
+            }}
           />
         )}
 

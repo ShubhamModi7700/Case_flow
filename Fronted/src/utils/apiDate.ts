@@ -26,6 +26,15 @@ export function formatApiDate(value: string): string {
   return `${day}.${month}.${year}`;
 }
 
+const WEEKDAYS = ["So.", "Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa."];
+
+/** "2026-11-16" -> "Mo., 16.11.2026"; anything else is returned unchanged. */
+export function formatApiWeekdayDate(value: string): string {
+  const time = parseApiDate(value);
+  if (time === null) return value;
+  return `${WEEKDAYS[new Date(time).getUTCDay()]}, ${formatApiDate(value)}`;
+}
+
 /** "2026-11-18" + 1 -> "2026-11-19"; null if the date is invalid. */
 export function addDays(value: string, days: number): string | null {
   const time = parseApiDate(value);

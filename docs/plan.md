@@ -1173,7 +1173,7 @@ The simulation is also internally inconsistent in four places that affect implem
 - Rheinwerk is "Im Blick" on p. 3 and "Geplant" on p. 2. The rule that assigns Hoch / Mittel / Im Blick / Geplant is not defined anywhere.
 - Südwerk has no deadline but ranks second. So the ranking is not by date alone; new incoming documents count. That rule also needs defining.
 - P. 1 shows three cases under "Heute wichtig"; p. 3 says two cases need immediate action.
-- P. 2 states that an unconfirmed deadline is not shown as secured. The data model has no "deadline confirmed" attribute. The week page therefore leaves the line out and marks no deadline as confirmed or unconfirmed until that status exists.
+- P. 2 states that an unconfirmed deadline is not shown as secured. The data model has no "deadline confirmed" attribute. The week page therefore leaves the line out and marks no deadline as confirmed or unconfirmed until that status exists. The status exists since step 25, part 1 (`case_deadlines.status`); the week page uses it from part 2 on.
 
 Sources are shown as "Kaufvertrag, Ziff. 4.2" and "Entwurf, Abs. 3". The application stores document and page number per text chunk, so "S. 2" is possible today; clause and paragraph references are not.
 
@@ -1970,6 +1970,130 @@ Old-code check on a scratch copy of HEAD 50b25af with only the new and changed t
 
 Counts: backend 982 → 997 passing, frontend 695 → 709, type check clean.
 
+## Several deadlines per case (step 25)
+
+**Goal.** Heute wichtig and Diese Woche show every deadline found in the documents, each with its preparation start, without anyone typing it in. A deadline from a document stays a suggestion ("unbestätigt") until a person confirms it, but it is never hidden.
+
+**Three parts.** Each can be deployed on its own. They must go out in this order, because suggested deadlines from part 3 would not reach the dashboards before part 2.
+
+| Part | Content | Schema | State |
+| --- | --- | --- | --- |
+| 1. Deadline list | Table `case_deadlines`, migration of `primary_deadline`, preparation lead per type, API, "Fristen" in Was ist zu tun?. The ranking is unchanged. | `sql/case_deadlines.sql`, the only schema change of the step | Done in code on 7 December |
+| 2. Ranking and dashboards | `case_ranking` uses every open deadline (confirmed and suggested), with the preparation start as the relevant date. Heute wichtig and Diese Woche show the deadline, its type, "Vorbereitung ab …" and "unbestätigt". Diese Woche gets back "Eine unbestätigte Frist wird nicht als gesichert dargestellt." | None | Open |
+| 3. Extraction | The document analysis returns every deadline of a document (type, date, description, verbatim passage, page); they are stored as `suggested`. A new analysis outdates only suggestions of the same document. KI-Prüfung points to the deadline list. New prompt version. | None (uses the columns from part 1) | Open |
+
+Part 3 keeps dates that are not deadlines out in four ways:
+- **The prompt** defines a deadline as a future date by which someone in the case must act, or from which a legal consequence follows. It names what is not a deadline: document and invoice dates, service and delivery periods, instalment periods, dates mentioned only as history, and offers that had already expired.
+- **A verbatim quote** containing the date is required for each item.
+- **A code check** after the call drops an item whose quote is not in the analysed text or does not contain the date. The drop is noted in `uncertainty_notes`.
+- **No duplicates:** nothing is suggested when the case already has an open or rejected deadline with the same date and type.
+
+### Part 1: deadline list (done in code on 7 December)
+
+**Schema** (`backend/sql/case_deadlines.sql`; apply in Supabase **before** deploying the backend; safe to run again):
+- Table `case_deadlines`, columns:
+  - case, due date and type;
+  - a short description of up to 500 characters;
+  - source document, page, passage and the AI suggestion it came from;
+  - preparation lead in working days, from 0 to 60;
+  - status;
+  - who created, confirmed, and rejected or closed it, and when.
+- Check constraints:
+  - status: `suggested`, `confirmed`, `rejected`, `done`;
+  - type: Antwortfrist, Zahlungsfrist, Gerichtsfrist, Gerichtstermin, Vertragsfrist, Verjährung, Sonstige;
+  - lead days: 0 to 60.
+- Two indexes and RLS. The table is also added to `security_all_tables.sql`.
+- Source fields hold document, page and passage instead of a chunk id, because chunk ids change on re-indexing (audit 3.9).
+- **Backfill:** every existing Hauptfrist becomes a confirmed deadline of type "Sonstige", described as "Bisherige Hauptfrist", with lead 3 and no creator.
+
+**Hauptfrist** (`services/case_deadlines.py`):
+- `cases.primary_deadline` stays, so ranking, risk, filters, timeline, Fallübersicht and work status are unchanged.
+- It is the earliest confirmed deadline of an open case: none for a completed case, and back on reopening. `sync_primary_deadline` writes it after every deadline change and every case update.
+- A Hauptfrist with no row on its date is turned into a "Bisherige Hauptfrist" row first, so it is never dropped. Example: one written by the old backend after the SQL ran.
+
+**Preparation lead** (marked block `PROVISIONAL PREPARATION LEAD`):
+
+| Type | Working days |
+| --- | --- |
+| Antwortfrist | 3 |
+| Zahlungsfrist | 3 |
+| Gerichtsfrist | 10 |
+| Gerichtstermin | 10 |
+| Vertragsfrist | 10 |
+| Verjährung | 20 |
+| Sonstige | 3 |
+
+- The preparation start counts back from the due date, Monday to Friday. Public holidays are not counted out yet.
+- Each deadline stores its own lead. A new type brings its default unless a lead is given.
+
+**API** (`routes/deadlines.py`):
+- `GET /cases/{id}/deadlines`: for everyone who may view the case.
+  - Open deadlines come first by due date, then closed ones, latest first.
+  - Each row has its preparation start, the source file name and the names of those who created, confirmed and closed it.
+- Manager with edit rights on the case only:
+  - `POST /cases/{id}/deadlines`: creates a confirmed deadline. An open deadline on the same date is confirmed instead.
+  - `PATCH /deadlines/{id}`: open deadlines only; the status does not change.
+  - `POST /deadlines/{id}/confirm`: allowed from suggested.
+  - `POST /deadlines/{id}/reject`: allowed from suggested or confirmed.
+  - `POST /deadlines/{id}/done`: allowed from suggested or confirmed.
+  - Anything else returns 409 "Diese Frist wurde bereits bearbeitet."
+- Every change writes the case history ("Frist angelegt / bestätigt / bearbeitet / verworfen / erledigt").
+
+**Former writers of `primary_deadline`:**
+- **New case with a Hauptfrist** (`POST /cases`, and routing "Neuen Fall anlegen"): becomes a confirmed deadline of the person creating the case, as before; from routing with the document as source.
+- **`PATCH /cases/{id}`:**
+  - A changed Hauptfrist returns 422 "Fristen werden in der Fristenliste des Falls geändert."
+  - The same value, or none together with Completed, is ignored. That is what an older open browser tab sends.
+- **Approval of a document analysis** (Manager, as before): the deadline is added as a confirmed deadline with document, passage and suggestion.
+  - **Behaviour change:** it no longer overwrites an earlier Hauptfrist. Both are kept, and the Hauptfrist is the earlier one. An outdated deadline must be marked done or rejected in the list.
+- **Approval of the management summary** (Manager): `open_deadline` is added as a confirmed "Sonstige" deadline, described by `deadline_comment`.
+
+**Interface:**
+- **"Fristen" at the top of Was ist zu tun?** (`DeadlineList.tsx`). Each deadline shows:
+  - date and type;
+  - "unbestätigt" for a suggested deadline;
+  - its description;
+  - "Vorbereitung ab Mo., 16.11.2026 (3 Arbeitstage)";
+  - the source: "Datei, S. n · „Passage“", "Von Hand erfasst von …" or "Aus bisheriger Hauptfrist übernommen";
+  - "Bestätigt von … am …";
+  - overdue in red, against the server date.
+- **Buttons** for Managers with edit rights:
+  - Bestätigen, for suggested deadlines only;
+  - Bearbeiten, as an inline form;
+  - Als erledigt markieren;
+  - Verwerfen, after a confirmation prompt;
+  - "+ Frist hinzufügen".
+- Done and rejected deadlines sit behind "Erledigte und verworfene Fristen (n)". Others read "Nur Manager können Fristen bestätigen oder ändern."
+- After a change, the case and its history are reloaded, so the Hauptfrist in Fallübersicht follows.
+- **Fall bearbeiten:** the Hauptfrist is shown, no longer editable, with "Fristen werden unter „Was ist zu tun?“ verwaltet."
+
+**Tests.**
+- Backend:
+  - New `tests/test_case_deadlines.py` (33):
+    - the working-day count;
+    - the defaults per type, and the type and status lists against the API;
+    - the Hauptfrist rule;
+    - Manager-only changes, read access for others;
+    - every status change with who and when, and 409 on a second change;
+    - editing and the lead reset;
+    - invalid input (year 0026, unknown type, lead outside 0 to 60);
+    - case creation, the case form's 422, completing and reopening a case, adoption of a Hauptfrist without a row;
+    - approval of a later document deadline;
+    - approval by a User role;
+    - summary approval, also with Completed;
+    - routing "Neuen Fall anlegen".
+  - `tests/test_schema_consistency.py` (+5): the SQL file matches the model, ON DELETE rules, checks equal to the code constants, RLS in both files, the backfill.
+- Frontend:
+  - New `tests/DeadlineList.test.tsx` (10).
+  - New `tests/EditCaseModal.test.tsx` (2).
+  - `tests/TodoTab.test.tsx` (+2; `/cases/1/deadlines` added to the mocked responses).
+
+Old-code check on a scratch copy of HEAD 9e04ebd with only the new and changed test files:
+- **Backend:** all 38 new tests fail and the other 998 pass. The approval test fails because the old code moved the Hauptfrist from 23.11. to 30.11.; the case-form test fails because a changed Hauptfrist was accepted.
+- **Frontend:** all 14 new tests fail (the `DeadlineList` suite does not load) and the other 709 pass.
+
+Counts: backend 998 → 1036 passing, frontend 709 → 723, type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -2048,6 +2172,13 @@ Four checks for the automatic analysis after upload (section "Automatische Analy
 - [ ] Force an analysis failure (for example a wrong model name): the document shows "Analyse fehlgeschlagen", the job is Ready, the worker log has no document text, and "Erneut analysieren" works once the cause is fixed.
 - [ ] The `raw_response` JSON filter in Python and the timestamp comparisons behave the same on PostgreSQL as on SQLite: no refresh runs twice for one batch, and the header shows "abgeschlossen" with the snapshot's time.
 
+Checks for the deadline list (section "Several deadlines per case (step 25)", part 1):
+
+- [ ] Run `sql/case_deadlines.sql` before deploying the backend. Then the check query at the end of the file returns 0, and running the file a second time adds no rows.
+- [ ] Every case with a Hauptfrist shows it in Was ist zu tun? as "Sonstige" with "Aus bisheriger Hauptfrist übernommen". Heute wichtig, Diese Woche and Alle Vorgänge show the same order as before the deployment.
+- [ ] As Manager: add a second, later deadline; the Hauptfrist stays. Mark the first one done; the Hauptfrist moves to the second. As User or Viewer: no buttons.
+- [ ] Approve a document analysis with a later deadline: it appears as a confirmed deadline with its source, and the earlier Hauptfrist stays.
+
 ## Open follow-ups from the audit work
 
 Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages". Four more came from the automatic analysis after upload on 4 December (the rows before the last).
@@ -2069,7 +2200,7 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | Automatic analysis in the cron runner | `routes/cron_processing.py` indexes but neither routes nor analyses automatically; only the worker does. A document indexed by the cron runner keeps the button flow. |
 | Automatic assignment in the worker | Fixed in the repo on 4 December; **`backend/sql/routing_auto_assignment.sql` must be run in Supabase by hand** (after `case_routing_events.sql` and `routing_correction_fix.sql`), until then the problem stays in production. The worker writes `event_type="auto_assignment"`, but the check in `sql/routing_correction_fix.sql` allowed only `suggestion`, `confirmation` and `correction` (confirmed in production). The insert failed and was rolled back, so the document stayed unassigned and only documents assigned at upload were analysed automatically. The new file drops and re-adds `document_case_routing_events_event_type_check` with `auto_assignment` added: same name, widens only, safe to run again. Regression test: `tests/test_correction_consistency.py` checks that every routing `event_type` written in `app/` and `scripts/` is allowed by the newest SQL file that defines the check; it fails on the old code. Still open: the failure is logged with `log.exception` in the worker, which breaks the log rule. |
 | `POST /documents/{id}/analyze` without a case check | The endpoint checks only the role (`require_editor`), not `require_case_edit` on the document's case. The worker checks edit rights before it analyses. "Erneut analysieren" uses the endpoint unchanged. Found on 4 December. |
-| Pending suggestions outdated by a batch | With automatic analysis, each new document analysis sets the other Pending suggestions of the case to Outdated (`run_document_analysis`, `routes/ai.py`). After a batch, KI-Prüfung shows only the newest analysis; the others stay approvable through the API but are not shown. The step "several deadlines per case" must remove this outdating, so that no deadline from a batch is hidden. Found on 4 December. |
+| Pending suggestions outdated by a batch | With automatic analysis, each new document analysis sets the other Pending suggestions of the case to Outdated (`run_document_analysis`, `routes/ai.py`). After a batch, KI-Prüfung shows only the newest analysis; the others stay approvable through the API but are not shown. The step "several deadlines per case" must remove this outdating, so that no deadline from a batch is hidden. Found on 4 December. Planned as part 3 of step 25 (section "Several deadlines per case (step 25)"); part 1 does not change it yet. |
 | `DATABASE_URL` without `+psycopg` | Fixed. `get_database_url` (`app/database.py`) refuses a `postgresql://` or `postgres://` URL at start with a clear message that the URL must start with `postgresql+psycopg://` (psycopg 3 only), instead of the hard-to-read import error for psycopg2 (the cause of the incident on 3 December). The old `postgres://` → `postgresql://` rewrite is removed; the message never contains the URL. Regression test: `tests/test_database_url.py`. |
 
 ## Decisions and support needed
@@ -2085,7 +2216,9 @@ Needed for phase 1:
 
 Needed during phase 1:
 
-- [ ] Whether deadlines get a "confirmed" status, as p. 2 implies, and who confirms.
+- [ ] Whether deadlines get a "confirmed" status, as p. 2 implies, and who confirms. Provisional since 7 December (step 25): yes; only Managers with edit rights on the case confirm, edit, reject, add or close deadlines, as with the Hauptfrist before. A Hauptfrist entered when a case is created counts as confirmed by its creator.
+- [ ] Preparation lead per deadline type (step 25). Provisional, in the marked block of `services/case_deadlines.py`: Antwortfrist 3, Zahlungsfrist 3, Gerichtsfrist 10, Gerichtstermin 10, Vertragsfrist 10, Verjährung 20, Sonstige 3 working days. Public holidays are not yet counted out. Confirm or correct the values and the list of types.
+- [ ] Whether unconfirmed deadlines appear on Heute wichtig (step 25, part 2). Default for part 2: yes, ranked like confirmed ones and marked "unbestätigt".
 - [ ] Whether clause-level sources ("Ziff. 4.2") are required for the pilot or page-level sources are sufficient.
 - [ ] Content of Einstellungen.
 - [ ] "Risiko übernehmen": the block "KI-Vorschlag zur Risikobewertung" with this button (Manager only, `POST /cases/:id/confirm-risk`) and the button "Risikovorschlag aktualisieren" were removed from the overview in commit 807302a. No frontend code calls either endpoint now; `onRiskConfirmed` is passed to `OverviewTab` but unused. Restore them in the Fallübersicht, or not.

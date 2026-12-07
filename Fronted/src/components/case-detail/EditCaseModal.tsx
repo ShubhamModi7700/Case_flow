@@ -12,6 +12,7 @@ import type {
   CaseAccessInput,
   UserItem,
 } from "../../types";
+import { formatApiDate } from "../../utils/apiDate";
 import { getRiskConfig } from "../../utils/riskStyles";
 import Field from "./Field";
 import type { CaseUpdatePayload } from "./types";
@@ -61,9 +62,6 @@ export default function EditCaseModal({
   );
   const [description, setDescription] = useState(caseItem.description ?? "");
   const [nextAction, setNextAction] = useState(caseItem.next_action ?? "");
-  const [primaryDeadline, setPrimaryDeadline] = useState(
-    caseItem.primary_deadline ?? "",
-  );
   const [followUpDate, setFollowUpDate] = useState(
     caseItem.follow_up_date ?? "",
   );
@@ -125,7 +123,6 @@ export default function EditCaseModal({
         risk_reason: riskReason.trim() || null,
         risk_is_manual: true,
         next_action: isCompleted ? null : nextAction.trim() || null,
-        primary_deadline: isCompleted ? null : primaryDeadline || null,
         follow_up_date: isCompleted ? null : followUpDate || null,
         access,
       });
@@ -246,7 +243,6 @@ export default function EditCaseModal({
 
                 if (nextStatus === "Completed") {
                   setNextAction("");
-                  setPrimaryDeadline("");
                   setFollowUpDate("");
                 }
               }}
@@ -321,17 +317,17 @@ export default function EditCaseModal({
             </div>
           )}
 
-          <Field label="Hauptfrist">
-            <input
-              type="date"
-              disabled={!isManager || status === "Completed"}
-              value={primaryDeadline}
-              min="1000-01-01"
-              max="9999-12-31"
-              onChange={(event) => setPrimaryDeadline(event.target.value)}
-              className={`input ${readOnlyClass}`}
-            />
-          </Field>
+          {/* The Hauptfrist is the earliest confirmed deadline (step 25);
+              deadlines are changed in the deadline list, not here. */}
+          <div>
+            <span className="mb-2 block text-sm font-medium text-slate-700">Hauptfrist</span>
+            <p className="text-sm text-slate-700">
+              {caseItem.primary_deadline ? formatApiDate(caseItem.primary_deadline) : "Keine bestätigte Frist"}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Fristen werden unter „Was ist zu tun?“ verwaltet.
+            </p>
+          </div>
 
           <Field label="Nächste Prüfung am">
             <input

@@ -50,6 +50,7 @@ from app.services.document_indexing import (
 from app.services.document_jobs import acquire_lease, enqueue, finish
 from app.clock import berlin_today
 from app.services.case_embeddings import refresh_case_embedding
+from app.services.case_deadlines import add_confirmed_deadline, sync_primary_deadline
 from app.services.case_ranking import new_document_cutoff
 from app.services.document_case_routing import (
     CaseCandidate,
@@ -890,8 +891,16 @@ def confirm_document_case_route(
             responsible_person=new_case.responsible_person,
         )
 
-        refresh_risk_suggestion(new_case)
         document.case_id = new_case.id
+        if new_case.primary_deadline is not None:
+            # The person confirmed the draft with its deadline (step 25).
+            add_confirmed_deadline(
+                db, new_case, current_user, new_case.primary_deadline,
+                description="Frist aus bestätigtem Fallentwurf",
+                source_document_id=document.id,
+            )
+            sync_primary_deadline(db, new_case)
+        refresh_risk_suggestion(new_case)
         db.query(models.DocumentChunk).filter(
             models.DocumentChunk.document_id == document.id
         ).update({"case_id": new_case.id}, synchronize_session=False)

@@ -19,6 +19,7 @@ from app.services.auto_analysis import (
     document_states as document_analysis_states,
     text_fingerprint_from,
 )
+from app.services.case_deadlines import add_confirmed_deadline, sync_primary_deadline
 from app.services.case_embeddings import refresh_case_embedding
 from app.services.document_roles import DRAFT, evidence_only, is_draft
 from app.services.chunk_references import (
@@ -701,7 +702,16 @@ def approve_suggestion(
             if payload.next_action is not None:
                 case.next_action = payload.next_action.strip() or None
             if payload.deadline is not None:
-                case.primary_deadline = payload.deadline
+                # Added to the deadline list; no longer replaces an earlier
+                # Hauptfrist (step 25).
+                add_confirmed_deadline(
+                    db, case, current_user, payload.deadline,
+                    description="Aus Dokumentanalyse übernommen",
+                    source_document_id=document.id,
+                    source_passage=suggestion.deadline_source,
+                    source_suggestion_id=suggestion.id,
+                )
+                sync_primary_deadline(db, case)
 
         document.case_id = case.id
         db.query(models.DocumentChunk).filter(
@@ -1394,13 +1404,15 @@ def approve_management_summary(
 
             if approved_status == "Completed":
                 case.next_action = None
-                case.primary_deadline = None
                 case.follow_up_date = None
             else:
                 if summary.next_required_action:
                     case.next_action = summary.next_required_action
                 if summary.open_deadline:
-                    case.primary_deadline = summary.open_deadline
+                    add_confirmed_deadline(
+                        db, case, current_user, summary.open_deadline,
+                        description=summary.deadline_comment or "Aus KI-Zusammenfassung übernommen",
+                    )
 
             if approved_risk is not None:
                 summary.suggested_risk = approved_risk.value
@@ -1409,6 +1421,8 @@ def approve_management_summary(
                 case.risk_is_manual = True
             if payload.status is not None:
                 case.status = payload.status.value
+            # Hauptfrist from the deadline list; none for a completed case.
+            sync_primary_deadline(db, case)
 
         db.query(models.CaseAISummary).filter(
             models.CaseAISummary.case_id == case.id,

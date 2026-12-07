@@ -8,6 +8,7 @@ import {
   pickApprovedRecommendation,
   useApprovedContent,
 } from "./approvedRecommendation";
+import DeadlineList from "./DeadlineList";
 import RecommendationDetails from "./RecommendationDetails";
 import TaskEntry from "./TaskEntry";
 import { Pill, TodoItemCard } from "./TodoItemCard";
@@ -16,7 +17,8 @@ import { useServerToday } from "./useServerToday";
 
 // Was ist zu tun? (UX simulation V5.2, p. 6).
 //
-// A numbered list: first the approved recommendation (same rule as the
+// At the top the deadlines of the case (DeadlineList, step 25). Then a
+// numbered list: first the approved recommendation (same rule as the
 // Fallübersicht, see approvedRecommendation.ts), then the open tasks in the
 // order of orderOpenTasks. Unapproved AI content is never shown. Data
 // mapping and order are documented in docs/plan.md, section
@@ -32,6 +34,10 @@ interface TodoTabProps {
   onTaskDeleted: (taskId: number) => void;
   refreshHistory: () => Promise<void>;
   onOpenAI: () => void;
+  /** Deadlines are changed by Managers with edit rights only. */
+  isManager?: boolean;
+  /** After a deadline change: reload the case (Hauptfrist) and its history. */
+  onDeadlinesChanged?: () => void;
 }
 
 /** Document and page of a source; unavailable ones by file and reason. */
@@ -160,6 +166,8 @@ export default function TodoTab({
   onTaskDeleted,
   refreshHistory,
   onOpenAI,
+  isManager = false,
+  onDeadlinesChanged,
 }: TodoTabProps) {
   const today = useServerToday();
   const approved = useApprovedContent(caseId, null, { withPending: true });
@@ -197,6 +205,16 @@ export default function TodoTab({
           Priorisierte Empfehlungen · jeweils mit Begründung und Fundstelle
         </p>
       </div>
+
+      <DeadlineList
+        caseId={caseId}
+        today={today}
+        canChange={isManager && canEdit}
+        onChanged={() => {
+          if (onDeadlinesChanged) onDeadlinesChanged();
+          else void refreshHistory();
+        }}
+      />
 
       {approved.loadState === "loading" && (
         <p className="text-sm text-muted">Empfehlung wird geladen …</p>

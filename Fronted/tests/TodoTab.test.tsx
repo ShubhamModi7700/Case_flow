@@ -92,6 +92,7 @@ beforeEach(() => {
     "/cases/1/management-summaries/latest-approved": summary(),
     "/cases/1/ai-suggestions": [],
     "/cases/1/management-summaries": [summary()],
+    "/cases/1/deadlines": [],
   };
   failing = new Set();
   vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {
@@ -110,11 +111,12 @@ afterEach(() => {
 });
 
 /** Holds the tasks the way CaseDetail does. */
-function Harness({ initial, canEdit, onOpenAI, refreshHistory }: {
+function Harness({ initial, canEdit, onOpenAI, refreshHistory, isManager }: {
   initial: TaskItem[];
   canEdit: boolean;
   onOpenAI: () => void;
   refreshHistory: () => Promise<void>;
+  isManager?: boolean;
 }) {
   const [tasks, setTasks] = useState(initial);
   return (
@@ -128,14 +130,23 @@ function Harness({ initial, canEdit, onOpenAI, refreshHistory }: {
       onTaskDeleted={(id) => setTasks((current) => current.filter((t) => t.id !== id))}
       refreshHistory={refreshHistory}
       onOpenAI={onOpenAI}
+      isManager={isManager}
     />
   );
 }
 
-function renderTab({ tasks = TASKS, canEdit = true } = {}) {
+function renderTab({ tasks = TASKS, canEdit = true, isManager = false } = {}) {
   const onOpenAI = vi.fn();
   const refreshHistory = vi.fn(async () => {});
-  render(<Harness initial={tasks} canEdit={canEdit} onOpenAI={onOpenAI} refreshHistory={refreshHistory} />);
+  render(
+    <Harness
+      initial={tasks}
+      canEdit={canEdit}
+      onOpenAI={onOpenAI}
+      refreshHistory={refreshHistory}
+      isManager={isManager}
+    />,
+  );
   return { onOpenAI, refreshHistory };
 }
 
@@ -459,6 +470,40 @@ describe("Was ist zu tun?: dates and states", () => {
     await userEvent.click(screen.getByRole("button", { name: "Erneut versuchen" }));
     expect(await screen.findByRole("article", { name: "Stellungnahme vorbereiten" })).toBeTruthy();
     expect(listedItems()).toEqual(["01 Stellungnahme vorbereiten", "02 Stellungnahme entwerfen"]);
+  });
+
+  it("shows the deadlines of the case above the list, unconfirmed ones marked", async () => {
+    responses["/cases/1/deadlines"] = [{
+      id: 4, case_id: 1, due_date: "2026-11-27", deadline_type: "Antwortfrist", description: "Stellungnahme",
+      preparation_lead_days: 3, preparation_start: "2026-11-24", status: "suggested",
+      source_document_id: 2, source_file_name: "rechnung.pdf", source_page: 2, source_passage: "bis zum 27.11.2026",
+      source_suggestion_id: 9, created_by_name: null, created_at: "2026-11-18T09:00:00Z",
+      confirmed_by_name: null, confirmed_at: null, closed_by_name: null, closed_at: null,
+    }];
+    renderTab({ isManager: true });
+    const deadlines = within(await screen.findByRole("list", { name: "Offene Fristen" }));
+    expect(deadlines.getByRole("article", { name: "27.11.2026 · Antwortfrist" })).toBeTruthy();
+    expect(deadlines.getByText("unbestätigt")).toBeTruthy();
+    expect(deadlines.getByRole("button", { name: "Bestätigen" })).toBeTruthy();
+    // Its own section, before the numbered list, not one of its items.
+    expect(list().queryByRole("article", { name: "27.11.2026 · Antwortfrist" })).toBeNull();
+    const region = screen.getByRole("region", { name: "Fristen" });
+    const numbered = screen.getByRole("list", { name: "Empfehlungen und Aufgaben" });
+    expect(region.compareDocumentPosition(numbered) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("gives deadline buttons to Managers only", async () => {
+    responses["/cases/1/deadlines"] = [{
+      id: 4, case_id: 1, due_date: "2026-11-27", deadline_type: "Sonstige", description: null,
+      preparation_lead_days: 3, preparation_start: "2026-11-24", status: "confirmed",
+      source_document_id: null, source_file_name: null, source_page: null, source_passage: null,
+      source_suggestion_id: null, created_by_name: "Anna Kern", created_at: "2026-11-18T09:00:00Z",
+      confirmed_by_name: "Anna Kern", confirmed_at: "2026-11-18T09:00:00Z", closed_by_name: null, closed_at: null,
+    }];
+    renderTab({ canEdit: true, isManager: false });
+    const deadlines = within(await screen.findByRole("list", { name: "Offene Fristen" }));
+    expect(deadlines.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Nur Manager können Fristen bestätigen oder ändern.")).toBeTruthy();
   });
 
   it("labels the priority field of the task form in German", () => {
