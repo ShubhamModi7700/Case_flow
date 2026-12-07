@@ -8,7 +8,9 @@ from app import models, schemas
 from app.auth import get_current_user, require_manager
 from app.database import get_db
 from app.services import case_deadlines as deadlines
+from app.services.auto_analysis import FAILED as AUTO_ANALYSIS_FAILED
 from app.services.case_access import require_case_edit, require_case_view
+from app.services.document_roles import evidence_only
 from app.services.risk import refresh_risk_suggestion
 
 router = APIRouter(
@@ -113,6 +115,94 @@ def list_deadlines(
     return _responses(db, _ordered(deadlines.case_deadlines(db, case_id)))
 
 
+def _latest_analyses(db: Session, case_id: int) -> list[tuple[models.AIDocumentSuggestion, models.Document]]:
+    """The latest analysis of each evidence document that is still in the case.
+
+    Failure markers of the automatic analysis are not analyses. Rejected
+    analyses count, so a deadline without a fixed date is not lost.
+    """
+    rows = (
+        evidence_only(
+            db.query(models.AIDocumentSuggestion, models.Document)
+            .join(models.Document, models.Document.id == models.AIDocumentSuggestion.document_id)
+            .filter(
+                models.AIDocumentSuggestion.current_case_id == case_id,
+                models.Document.case_id == case_id,
+                models.AIDocumentSuggestion.status != AUTO_ANALYSIS_FAILED,
+            )
+        )
+        .order_by(models.AIDocumentSuggestion.document_id, models.AIDocumentSuggestion.id.desc())
+        .all()
+    )
+    latest: dict[int, tuple[models.AIDocumentSuggestion, models.Document]] = {}
+    for suggestion, document in rows:
+        latest.setdefault(document.id, (suggestion, document))
+    return list(latest.values())
+
+
+def _undated_item(
+    suggestion: models.AIDocumentSuggestion, document: models.Document, item: dict, handled: dict[str, int]
+) -> schemas.UndatedDeadlineItem | None:
+    if item.get("deadline_type") not in deadlines.DEADLINE_TYPES or item.get("kind") not in ("relative", "dropped"):
+        return None
+    return schemas.UndatedDeadlineItem(
+        suggestion_id=suggestion.id,
+        item_key=item["key"],
+        document_id=document.id,
+        file_name=document.file_name,
+        kind=item["kind"],
+        deadline_type=item["deadline_type"],
+        description=item.get("description"),
+        source_quote=item.get("source_quote"),
+        quote_found=bool(item.get("quote_found")),
+        source_page=item.get("source_page"),
+        trigger_event=item.get("trigger_event"),
+        reason=item.get("reason"),
+        ai_due_date=item.get("ai_due_date"),
+        created_deadline_id=handled.get(item["key"]),
+    )
+
+
+@router.get("/cases/{case_id}/undated-deadlines", response_model=list[schemas.UndatedDeadlineItem])
+def list_undated_deadlines(
+    case_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Deadlines without a fixed date in the latest analysis of each document
+    (follow-up to step 25, part 3): relative deadlines and dropped items."""
+    _case_or_404(db, case_id)
+    require_case_view(db, current_user, case_id)
+    result: list[schemas.UndatedDeadlineItem] = []
+    for suggestion, document in _latest_analyses(db, case_id):
+        handled = suggestion.undated_handled
+        for item in suggestion.undated_deadlines:
+            entry = _undated_item(suggestion, document, item, handled)
+            if entry is not None:
+                result.append(entry)
+    return result
+
+
+def _undated_source(db: Session, case_id: int, payload: schemas.CaseDeadlineCreate):
+    """The analysis and item "Als Frist anlegen" refers to, checked."""
+    if (payload.source_suggestion_id is None) != (payload.source_item is None):
+        raise HTTPException(status_code=422, detail="Analyse und Eintrag müssen zusammen angegeben werden.")
+    if payload.source_suggestion_id is None:
+        return None, None
+    suggestion = db.get(models.AIDocumentSuggestion, payload.source_suggestion_id)
+    if suggestion is None or suggestion.current_case_id != case_id:
+        raise HTTPException(status_code=422, detail="Die Dokumentanalyse gehört nicht zu diesem Fall.")
+    item = next((entry for entry in suggestion.undated_deadlines if entry["key"] == payload.source_item), None)
+    if item is None:
+        raise HTTPException(status_code=422, detail="Dieser Eintrag ist in der Dokumentanalyse nicht vorhanden.")
+    if payload.source_item in suggestion.undated_handled:
+        raise HTTPException(status_code=409, detail=UNDATED_ALREADY_CREATED)
+    return suggestion, item
+
+
+UNDATED_ALREADY_CREATED = "Diese Frist wurde bereits angelegt."
+
+
 @router.post(
     "/cases/{case_id}/deadlines",
     response_model=schemas.CaseDeadlineResponse,
@@ -126,6 +216,18 @@ def create_deadline(
 ):
     case = _case_or_404(db, case_id)
     require_case_edit(db, current_user, case_id)
+    suggestion, item = _undated_source(db, case_id, payload)
+    source = {}
+    if suggestion is not None:
+        # From the stored item; a quote not found in the document is not
+        # stored as the passage.
+        found = bool(item.get("quote_found"))
+        source = {
+            "source_document_id": suggestion.document_id,
+            "source_page": item.get("source_page") if found else None,
+            "source_passage": (item.get("source_quote") or None) if found else None,
+            "source_suggestion_id": suggestion.id,
+        }
     deadline = deadlines.add_confirmed_deadline(
         db,
         case,
@@ -134,7 +236,15 @@ def create_deadline(
         deadline_type=payload.deadline_type,
         description=payload.description,
         preparation_lead_days=payload.preparation_lead_days,
+        **source,
     )
+    if suggestion is not None:
+        db.flush()
+        # A new dict, so the JSON column is written.
+        suggestion.raw_response = {
+            **(suggestion.raw_response or {}),
+            "undated_handled": {**suggestion.undated_handled, payload.source_item: deadline.id},
+        }
     return _finish(db, case, deadline)
 
 

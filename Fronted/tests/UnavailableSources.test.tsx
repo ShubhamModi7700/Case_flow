@@ -85,6 +85,7 @@ beforeEach(() => {
     "/cases/1/ai-suggestions": [PENDING_SUGGESTION],
     "/cases/1/management-summaries": [APPROVED_SUMMARY],
     "/cases/1/management-summaries/latest-approved": APPROVED_SUMMARY,
+    "/cases/1/undated-deadlines": [],
   };
   vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {
     if (!(url in responses)) throw new Error(`unexpected GET ${url}`);

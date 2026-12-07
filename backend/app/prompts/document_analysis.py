@@ -3,7 +3,7 @@ from __future__ import annotations
 from app.prompts.common import CORE_RULES, HUMAN_REVIEW_RULE
 
 
-DOCUMENT_ANALYSIS_PROMPT_VERSION = "document-analysis-v11-deadline-list"
+DOCUMENT_ANALYSIS_PROMPT_VERSION = "document-analysis-v12-relative-deadlines"
 
 
 # Step 25, part 3 (docs/plan.md, "Several deadlines per case"): every deadline
@@ -20,12 +20,20 @@ Für `deadlines` gelten folgende Regeln:
   - Raten-, Abrechnungs- und Zahlungszeiträume einer Ratenvereinbarung,
   - Daten, die nur den bisherigen Verlauf beschreiben,
   - Angebote oder Fristen, die zum Datum des Dokuments bereits abgelaufen waren.
-- Das Datum muss im Dokument ausdrücklich genannt sein. Eine nur berechenbare Frist (zum Beispiel „innerhalb von 14 Tagen nach Zugang“) ist kein Eintrag; nenne sie stattdessen in `uncertainty_notes`.
+- Das Datum muss im Dokument ausdrücklich genannt sein. Eine nur berechenbare Frist (zum Beispiel „innerhalb von 14 Tagen nach Zugang“, „binnen eines Monats“) ist kein Eintrag in `deadlines`; erfasse sie stattdessen in `relative_deadlines`.
 - `source_quote`: wörtliches Zitat aus dem neuen Dokument, ein bis zwei Sätze, das das Datum enthält. Übernimm den Text unverändert, ohne Kürzung, Auslassung oder Umformulierung.
 - `page`: die Seite der Quelle, aus der das Zitat stammt.
 - `deadline_type`: Antwortfrist, Zahlungsfrist, Gerichtsfrist, Gerichtstermin, Vertragsfrist, Verjährung; passt keine Art, Sonstige.
 - `description`: was bis zu diesem Datum zu tun ist oder was dann eintritt, höchstens etwa 10 Wörter.
 - Enthält das Dokument keine Frist, gib eine leere Liste zurück.
+
+Für `relative_deadlines` gelten folgende Regeln:
+- Erfasse jede Frist des neuen Dokuments, die als Zeitraum statt als Datum genannt ist (zum Beispiel „innerhalb von 14 Tagen nach Zugang“, „binnen eines Monats nach Zustellung“), als eigenen Eintrag. Es gilt dieselbe Definition einer Frist wie oben.
+- Berechne kein Datum.
+- `source_quote`: wörtliches Zitat aus dem neuen Dokument, ein bis zwei Sätze, das den Zeitraum enthält. Übernimm den Text unverändert, ohne Kürzung, Auslassung oder Umformulierung.
+- `trigger_event`: das Ereignis, mit dem die Frist beginnt (zum Beispiel „Zugang dieses Schreibens“), nur wenn das Dokument es nennt; sonst null.
+- `page`, `deadline_type` und `description` wie bei `deadlines`.
+- Enthält das Dokument keine solche Frist, gib eine leere Liste zurück.
 """.strip()
 
 

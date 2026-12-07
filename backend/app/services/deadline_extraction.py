@@ -7,6 +7,12 @@ text or does not contain the date, and notes the drop. ``store_suggested_deadlin
 then adds each remaining item as a ``suggested`` row unless the case already
 has a deadline with the same date and type (open, rejected or done): a
 rejected deadline is never proposed again.
+
+Deadlines without a fixed date (follow-up to part 3): relative deadlines
+("binnen 14 Tagen nach Zugang", ``vet_relative_deadlines``, same quote check)
+and the dropped items are kept as structured items in
+``raw_response["undated_deadlines"]``. KI-Prüfung shows them; a Manager
+turns one into a deadline and enters the date.
 """
 
 from __future__ import annotations
@@ -139,31 +145,56 @@ def _find_quote(quote: str, chunks: list[dict]) -> tuple[bool, int | None, bool]
     return False, None, False
 
 
-def vet_deadlines(items: Iterable, own_chunks: list[dict]) -> tuple[list[dict], list[str]]:
+REASON_YEAR = "Das Jahr ist unvollständig."
+REASON_QUOTE_MISSING = "Das Zitat steht nicht wörtlich im analysierten Dokument."
+REASON_DATE_MISSING = "Das Zitat enthält dieses Datum nicht."
+
+KIND_RELATIVE = "relative"
+KIND_DROPPED = "dropped"
+
+
+def _clean_quote(quote: str | None) -> str:
+    return (quote or "").strip().strip("\"„“”")
+
+
+def _dropped(item, reason: str, *, found: bool, page: int | None) -> dict:
+    due = getattr(item, "due_date", None)
+    label = _label(item.deadline_type, due) if due is not None else f"{item.deadline_type} ohne festes Datum"
+    return {
+        "deadline_type": item.deadline_type,
+        "ai_due_date": due.isoformat() if due is not None else None,
+        "description": clean_description(item.description),
+        "source_quote": _clean_quote(item.source_quote) or None,
+        "quote_found": found,
+        "source_page": page,
+        "trigger_event": getattr(item, "trigger_event", None),
+        "reason": f"Frist „{label}“ nicht übernommen: {reason}",
+    }
+
+
+def vet_deadline_items(items: Iterable, own_chunks: list[dict]) -> tuple[list[dict], list[dict]]:
     """Keep the deadlines whose quote is in the analysed text and contains the date.
 
     ``own_chunks``: the analysed document's own chunks that were in the
     context (dicts with ``content`` and ``page_number``); chunks of other
     documents do not count. Returns the kept items, as stored in
-    ``raw_response["deadlines"]`` without the outcome, and one German note
-    per dropped item for ``uncertainty_notes``.
+    ``raw_response["deadlines"]`` without the outcome, and the dropped items
+    with their quote, whether the quote was found, and the German reason.
     """
     kept: list[dict] = []
-    notes: list[str] = []
+    dropped: list[dict] = []
     seen: set[tuple[date, str]] = set()
     for item in items:
-        label = _label(item.deadline_type, item.due_date)
-        if item.due_date.year < 1000:
-            notes.append(f"Frist „{label}“ nicht übernommen: Das Jahr ist unvollständig.")
-            continue
         found, page, single_chunk = _find_quote(item.source_quote, own_chunks)
+        page = page if single_chunk else item.page
+        if item.due_date.year < 1000:
+            dropped.append(_dropped(item, REASON_YEAR, found=found, page=page if found else None))
+            continue
         if not found:
-            notes.append(
-                f"Frist „{label}“ nicht übernommen: Das Zitat steht nicht wörtlich im analysierten Dokument."
-            )
+            dropped.append(_dropped(item, REASON_QUOTE_MISSING, found=False, page=None))
             continue
         if not contains_date(item.source_quote, item.due_date):
-            notes.append(f"Frist „{label}“ nicht übernommen: Das Zitat enthält dieses Datum nicht.")
+            dropped.append(_dropped(item, REASON_DATE_MISSING, found=True, page=page))
             continue
         key = (item.due_date, item.deadline_type)
         if key in seen:
@@ -173,10 +204,55 @@ def vet_deadlines(items: Iterable, own_chunks: list[dict]) -> tuple[list[dict], 
             "due_date": item.due_date.isoformat(),
             "deadline_type": item.deadline_type,
             "description": clean_description(item.description),
-            "source_page": page if single_chunk else item.page,
-            "source_passage": (item.source_quote or "").strip().strip("\"„“”"),
+            "source_page": page,
+            "source_passage": _clean_quote(item.source_quote),
         })
-    return kept, notes
+    return kept, dropped
+
+
+def vet_deadlines(items: Iterable, own_chunks: list[dict]) -> tuple[list[dict], list[str]]:
+    """``vet_deadline_items`` with one German note per dropped item, for
+    ``uncertainty_notes``."""
+    kept, dropped = vet_deadline_items(items, own_chunks)
+    return kept, [item["reason"] for item in dropped]
+
+
+def vet_relative_deadlines(items: Iterable, own_chunks: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Keep the relative deadlines whose quote is in the analysed text.
+
+    Same quote check as ``vet_deadline_items``; there is no date to check.
+    The same type and quote twice in one answer becomes one item.
+    """
+    kept: list[dict] = []
+    dropped: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for item in items:
+        found, page, single_chunk = _find_quote(item.source_quote, own_chunks)
+        if not found:
+            dropped.append(_dropped(item, REASON_QUOTE_MISSING, found=False, page=None))
+            continue
+        key = (item.deadline_type, _normalized_quote(item.source_quote))
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append({
+            "deadline_type": item.deadline_type,
+            "description": clean_description(item.description),
+            "source_quote": _clean_quote(item.source_quote),
+            "quote_found": True,
+            "source_page": page if single_chunk else item.page,
+            "trigger_event": (item.trigger_event or "").strip() or None,
+        })
+    return kept, dropped
+
+
+def build_undated_items(relative: list[dict], dropped: list[dict]) -> list[dict]:
+    """One list for ``raw_response["undated_deadlines"]``, each item with a
+    stable ``key`` ("Als Frist anlegen" refers to it) and its ``kind``."""
+    items = [{**item, "kind": KIND_RELATIVE} for item in relative] + [
+        {**item, "kind": KIND_DROPPED} for item in dropped
+    ]
+    return [{"key": f"u{index}", **item} for index, item in enumerate(items)]
 
 
 # --- Storing -----------------------------------------------------------------

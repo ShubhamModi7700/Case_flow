@@ -7,6 +7,7 @@ import type {
   ManagementFactSource,
   RiskLevel,
   UnavailableReason,
+  UndatedDeadline,
 } from "../types";
 
 const AI_TIMEOUT_MS = 120_000;
@@ -109,6 +110,12 @@ export async function getCaseAISuggestions(
     `/cases/${caseId}/ai-suggestions`,
   );
 
+  return data;
+}
+
+/** Deadlines without a fixed date in the latest analysis of each document. */
+export async function getUndatedDeadlines(caseId: number): Promise<UndatedDeadline[]> {
+  const { data } = await api.get<UndatedDeadline[]>(`/cases/${caseId}/undated-deadlines`);
   return data;
 }
 

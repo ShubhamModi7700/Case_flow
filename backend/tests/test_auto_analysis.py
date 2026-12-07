@@ -335,6 +335,50 @@ def test_worker_analysis_adds_the_document_deadlines_as_suggestions(factory, sto
     assert _job(factory, 1).status == "Ready"
 
 
+def test_worker_analysis_keeps_deadlines_without_a_fixed_date(factory, storage, ai_calls, monkeypatch):
+    """Follow-up to part 3: the automatic analysis keeps relative deadlines and
+    dropped items as structured items for KI-Prüfung, like the button."""
+    storage.content = (
+        "Mahnung zum Lieferstreit. Bitte nehmen Sie innerhalb von 14 Tagen nach Zugang dieses "
+        "Schreibens Stellung."
+    ).encode()
+
+    def analyze_document_context(context):
+        ai_calls.analysis.append(context)
+        return schemas.DocumentAIAnalysis(
+            suggested_summary="Mahnung",
+            proposed_case=schemas.SuggestedCaseMatch(case_id=1, confidence=0.9),
+            deadlines=[
+                schemas.ExtractedDeadline(
+                    deadline_type="Zahlungsfrist", due_date="2026-11-02", description="Rechnung",
+                    source_quote="Zahlbar bis 02.11.2026.", page=None,
+                ),
+            ],
+            relative_deadlines=[
+                schemas.RelativeDeadline(
+                    deadline_type="Antwortfrist", description="Stellung nehmen",
+                    source_quote="Bitte nehmen Sie innerhalb von 14 Tagen nach Zugang dieses Schreibens Stellung.",
+                    trigger_event="Zugang dieses Schreibens", page=None,
+                ),
+            ],
+        )
+
+    monkeypatch.setattr(ai, "analyze_document_context", analyze_document_context)
+    _seed(factory, 1, indexed=False)
+
+    assert document_worker.run_once() is True
+
+    [suggestion] = _suggestions(factory, 1)
+    assert [(item["key"], item["kind"], item["deadline_type"], item["quote_found"])
+            for item in suggestion.undated_deadlines] == [
+        ("u0", "relative", "Antwortfrist", True),
+        ("u1", "dropped", "Zahlungsfrist", False),
+    ]
+    assert suggestion.undated_deadlines[0]["trigger_event"] == "Zugang dieses Schreibens"
+    with factory() as db:
+        assert db.query(models.CaseDeadline).filter_by(case_id=1).count() == 0
+
+
 def test_worker_retry_of_the_same_job_does_not_repeat_the_analysis(factory, ai_calls):
     _seed(factory, 1)
 

@@ -15,6 +15,7 @@ vi.mock("../src/services/ai", async (importOriginal) => {
     ...original,
     getCaseAISuggestions: vi.fn(),
     getManagementSummaries: vi.fn(),
+    getUndatedDeadlines: vi.fn(async () => []),
     approveAISuggestion: vi.fn(),
   };
 });

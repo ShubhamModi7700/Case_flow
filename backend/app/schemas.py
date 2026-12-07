@@ -395,6 +395,11 @@ class CaseDeadlineCreate(BaseModel):
     description: str | None = Field(default=None, max_length=500)
     # None: the default lead of the type (services/case_deadlines.py).
     preparation_lead_days: int | None = Field(default=None, ge=0, le=60)
+    # "Als Frist anlegen" in KI-Prüfung: a deadline without a fixed date from
+    # a document analysis (raw_response["undated_deadlines"]). Both or neither.
+    # Document, page and passage are taken from the stored item, not sent.
+    source_suggestion_id: int | None = None
+    source_item: str | None = Field(default=None, max_length=20)
 
     @field_validator("due_date")
     @classmethod
@@ -405,6 +410,30 @@ class CaseDeadlineCreate(BaseModel):
     @classmethod
     def normalize_description(cls, value: str | None) -> str | None:
         return clean_optional_text(value)
+
+
+class UndatedDeadlineItem(BaseModel):
+    """A deadline of the latest analysis of a document that has no fixed
+    date in the list: a relative deadline or a dropped item."""
+
+    suggestion_id: int
+    item_key: str
+    document_id: int
+    file_name: str | None = None
+    kind: Literal["relative", "dropped"]
+    deadline_type: DeadlineType
+    description: str | None = None
+    source_quote: str | None = None
+    # False: the quote is not verbatim in the analysed document.
+    quote_found: bool
+    source_page: int | None = None
+    trigger_event: str | None = None
+    # Dropped items: why the item was not put into the list.
+    reason: str | None = None
+    # Dropped items: the date the AI gave (not checked).
+    ai_due_date: str | None = None
+    # Set once "Als Frist anlegen" was used for this item.
+    created_deadline_id: int | None = None
 
 
 class CaseDeadlineUpdate(BaseModel):
@@ -958,12 +987,26 @@ class ExtractedDeadline(BaseModel):
     page: int | None = None
 
 
+class RelativeDeadline(BaseModel):
+    """A deadline without a written date, e.g. "binnen 14 Tagen nach Zugang"
+    (prompt v12). The person enters the date; the quote is checked in code."""
+
+    deadline_type: DeadlineType
+    description: str
+    source_quote: str
+    # The event that starts the period, if the document names it.
+    trigger_event: str | None = None
+    page: int | None = None
+
+
 class DocumentAIAnalysis(BaseModel):
     suggested_summary: str
     latest_development: str | None = None
     # Every deadline of the document (prompt v11); replaces the single
     # recognized_deadline / deadline_source of v10.
     deadlines: list[ExtractedDeadline] = Field(default_factory=list)
+    # Deadlines that can only be calculated (prompt v12).
+    relative_deadlines: list[RelativeDeadline] = Field(default_factory=list)
     proposed_next_action: str | None = None
     suggested_risk: RiskLevel | None = None
     risk_reason: str | None = None

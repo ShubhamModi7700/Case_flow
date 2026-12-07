@@ -98,10 +98,11 @@ def test_prompt_versions_raised():
             "management-v19-short-action-risk",
             "management-v18-compact-critical-risk",
         ),
-        # Raised again by step 25, part 3 (test_deadline_extraction.py).
+        # Raised again by the part 3 follow-up, relative deadlines
+        # (test_undated_deadlines.py).
         document_analysis.DOCUMENT_ANALYSIS_PROMPT_VERSION: (
+            "document-analysis-v12-relative-deadlines",
             "document-analysis-v11-deadline-list",
-            "document-analysis-v10-short-action-risk",
         ),
         # Raised again by the phase 3 cleanup (test_assistant_cleanup.py).
         case_assistant.CASE_ASSISTANT_PROMPT_VERSION: (

@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api";
-import { type CaseDeadline, DEADLINE_TYPES, type DeadlineType } from "../../types";
+import {
+  type CaseDeadline,
+  DEADLINE_TYPES,
+  type DeadlinePrefill,
+  type DeadlineType,
+  type UndatedDeadline,
+} from "../../types";
 import { formatApiDate, formatApiWeekdayDate } from "../../utils/apiDate";
 import { getApiErrorMessage } from "./TaskEntry";
 import { Pill, TodoItemCard } from "./TodoItemCard";
@@ -73,15 +79,18 @@ function DeadlineSource({ deadline }: { deadline: CaseDeadline }) {
 function DeadlineFields({
   draft,
   setDraft,
+  dateRef,
 }: {
   draft: Draft;
   setDraft: (draft: Draft) => void;
+  dateRef?: RefObject<HTMLInputElement | null>;
 }) {
   return (
     <>
       <label className="text-sm font-medium">
         Datum
         <input
+          ref={dateRef}
           className="input mt-1"
           type="date"
           required
@@ -302,10 +311,69 @@ const EMPTY_DRAFT: Draft = {
   preparation_lead_days: "",
 };
 
-function NewDeadlineForm({ caseId, onCreated }: { caseId: number; onCreated: () => void }) {
-  const [draft, setDraft] = useState<Draft | null>(null);
+function draftFromPrefill(prefill: DeadlinePrefill): Draft {
+  // The date is entered by the person.
+  return { ...EMPTY_DRAFT, deadline_type: prefill.deadline_type, description: prefill.description };
+}
+
+function PrefillSource({ prefill }: { prefill: DeadlinePrefill }) {
+  const file = prefill.file_name ?? "Dokument";
+  if (!prefill.quote_found) {
+    return (
+      <p className="text-sm text-ink-soft">
+        Aus KI-Prüfung ({file}). Zitat nicht im Dokument gefunden – wird nicht als Fundstelle gespeichert.
+      </p>
+    );
+  }
+  const where = prefill.source_page !== null ? `${file}, S. ${prefill.source_page}` : file;
+  return (
+    <p className="min-w-0 break-words text-sm text-ink-soft">
+      Fundstelle: {where}
+      {prefill.source_quote && <> · „{prefill.source_quote}“</>}
+    </p>
+  );
+}
+
+function NewDeadlineForm({
+  caseId,
+  onCreated,
+  prefill,
+  onPrefillDone,
+}: {
+  caseId: number;
+  onCreated: () => void;
+  prefill: DeadlinePrefill | null;
+  onPrefillDone: () => void;
+}) {
+  const [draft, setDraft] = useState<Draft | null>(() => (prefill ? draftFromPrefill(prefill) : null));
+  const [source, setSource] = useState<DeadlinePrefill | null>(prefill);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const dateRef = useRef<HTMLInputElement>(null);
+
+  // A new "Als Frist anlegen" while the list is open.
+  useEffect(() => {
+    if (prefill === null) return;
+    setError("");
+    setSource(prefill);
+    setDraft(draftFromPrefill(prefill));
+  }, [prefill]);
+
+  useEffect(() => {
+    if (source !== null && draft !== null) {
+      dateRef.current?.focus();
+      dateRef.current?.scrollIntoView?.({ block: "center" });
+    }
+    // Only when a prefilled form opens.
+  }, [source]);
+
+  function close() {
+    setDraft(null);
+    if (source !== null) {
+      setSource(null);
+      onPrefillDone();
+    }
+  }
 
   if (draft === null) {
     return (
@@ -332,8 +400,13 @@ function NewDeadlineForm({ caseId, onCreated }: { caseId: number; onCreated: () 
           try {
             setWorking(true);
             setError("");
-            await api.post(`/cases/${caseId}/deadlines`, draftPayload(draft));
-            setDraft(null);
+            await api.post(
+              `/cases/${caseId}/deadlines`,
+              source
+                ? { ...draftPayload(draft), source_suggestion_id: source.suggestion_id, source_item: source.item_key }
+                : draftPayload(draft),
+            );
+            close();
             onCreated();
           } catch (requestError: unknown) {
             setError(getApiErrorMessage(requestError, "Die Frist konnte nicht angelegt werden."));
@@ -343,7 +416,13 @@ function NewDeadlineForm({ caseId, onCreated }: { caseId: number; onCreated: () 
         })();
       }}
     >
-      <DeadlineFields draft={draft} setDraft={setDraft} />
+      {source && (
+        <>
+          <p className="text-sm font-semibold text-ink">Frist aus KI-Prüfung anlegen</p>
+          <PrefillSource prefill={source} />
+        </>
+      )}
+      <DeadlineFields draft={draft} setDraft={setDraft} dateRef={dateRef} />
       {error && (
         <p role="alert" className="rounded-control border border-danger bg-danger-soft p-3 text-sm text-danger">
           {error}
@@ -357,7 +436,7 @@ function NewDeadlineForm({ caseId, onCreated }: { caseId: number; onCreated: () 
         >
           {working ? "Speichern…" : "Frist speichern"}
         </button>
-        <button type="button" disabled={working} onClick={() => setDraft(null)} className={secondaryButton}>
+        <button type="button" disabled={working} onClick={close} className={secondaryButton}>
           Abbrechen
         </button>
       </div>
@@ -370,6 +449,9 @@ export default function DeadlineList({
   today,
   canChange,
   onChanged,
+  prefill = null,
+  onPrefillDone,
+  onOpenReview,
 }: {
   caseId: number;
   /** Server date (Europe/Berlin); null marks nothing as overdue. */
@@ -378,10 +460,17 @@ export default function DeadlineList({
   canChange: boolean;
   /** After a change: the Hauptfrist and the history of the case follow. */
   onChanged: () => void;
+  /** "Als Frist anlegen" in KI-Prüfung: opens the add form, prefilled. */
+  prefill?: DeadlinePrefill | null;
+  /** The prefilled form was saved or cancelled. */
+  onPrefillDone?: () => void;
+  /** Opens KI-Prüfung (hint on deadlines without a fixed date). */
+  onOpenReview?: () => void;
 }) {
   const [deadlines, setDeadlines] = useState<CaseDeadline[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [showClosed, setShowClosed] = useState(false);
+  const [openUndated, setOpenUndated] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -391,6 +480,14 @@ export default function DeadlineList({
     } catch (requestError) {
       console.error("Die Fristen konnten nicht geladen werden:", requestError);
       setLoadState("error");
+    }
+    // The hint is secondary: if it cannot be loaded, the list stays usable.
+    try {
+      const response = await api.get<UndatedDeadline[]>(`/cases/${caseId}/undated-deadlines`);
+      setOpenUndated(response.data.filter((item) => item.created_deadline_id === null).length);
+    } catch (requestError) {
+      console.error("Die Fristen ohne festes Datum konnten nicht geladen werden:", requestError);
+      setOpenUndated(0);
     }
   }, [caseId]);
 
@@ -476,8 +573,28 @@ export default function DeadlineList({
             </div>
           )}
 
+          {openUndated > 0 && (
+            <p className="flex flex-wrap items-center gap-2 rounded-control border border-warning bg-warning-soft p-3 text-sm text-warning">
+              <span>
+                {openUndated === 1
+                  ? "1 Frist ohne festes Datum in KI-Prüfung"
+                  : `${openUndated} Fristen ohne festes Datum in KI-Prüfung`}
+              </span>
+              {onOpenReview && (
+                <button type="button" onClick={onOpenReview} className="font-semibold underline">
+                  Zur KI-Prüfung
+                </button>
+              )}
+            </p>
+          )}
+
           {canChange ? (
-            <NewDeadlineForm caseId={caseId} onCreated={handleChanged} />
+            <NewDeadlineForm
+              caseId={caseId}
+              onCreated={handleChanged}
+              prefill={prefill}
+              onPrefillDone={() => onPrefillDone?.()}
+            />
           ) : (
             <p className="text-sm text-ink-soft">Nur Manager können Fristen bestätigen oder ändern.</p>
           )}

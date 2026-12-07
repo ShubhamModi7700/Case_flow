@@ -560,6 +560,25 @@ class AIDocumentSuggestion(Base):
             return []
         return [item for item in value if isinstance(item, dict) and "outcome" in item]
 
+    @property
+    def undated_deadlines(self) -> list[dict]:
+        """Deadlines without a fixed date (relative or dropped), kept in
+        raw_response. Empty for analyses before prompt v12."""
+        if not isinstance(self.raw_response, dict):
+            return []
+        value = self.raw_response.get("undated_deadlines")
+        if not isinstance(value, list):
+            return []
+        return [item for item in value if isinstance(item, dict) and isinstance(item.get("key"), str)]
+
+    @property
+    def undated_handled(self) -> dict[str, int]:
+        """Item key -> deadline id, set by "Als Frist anlegen"."""
+        if not isinstance(self.raw_response, dict):
+            return {}
+        value = self.raw_response.get("undated_handled")
+        return dict(value) if isinstance(value, dict) else {}
+
 
 class CaseIntelligenceSnapshot(Base):
     """Persisted Step 14 Case-Intelligence snapshot.

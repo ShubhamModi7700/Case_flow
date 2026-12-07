@@ -9,6 +9,7 @@ import {
   generateManagementSummary,
   getCaseAISuggestions,
   getManagementSummaries,
+  getUndatedDeadlines,
   processDocument,
   rejectAISuggestion,
   rejectManagementSummary,
@@ -18,8 +19,10 @@ import type {
   CaseAISummary,
   CaseItem,
   CaseStatus,
+  DeadlinePrefill,
   DocumentItem,
   RiskLevel,
+  UndatedDeadline,
 } from "../../types";
 import { cleanAIText } from "../../utils/aiText";
 import { AnalysisCoverageNote } from "./analysisCoverage";
@@ -33,6 +36,8 @@ type KITabProps = {
   onCaseChanged: () => Promise<void>;
   /** Opens "Was ist zu tun?", where deadlines are confirmed (step 25, part 3). */
   onOpenDeadlines?: () => void;
+  /** "Als Frist anlegen": opens the add form of the deadline list, prefilled. */
+  onCreateDeadline?: (prefill: DeadlinePrefill) => void;
 };
 
 function messageFromError(error: any, fallback: string): string {
@@ -170,6 +175,100 @@ function DocumentDeadlines({
   );
 }
 
+/**
+ * "Fristen ohne festes Datum – bitte prüfen" (follow-up to step 25, part 3):
+ * relative deadlines and items the code check did not put into the list,
+ * from the latest analysis of each document. The person enters the date.
+ */
+function UndatedDeadlines({
+  items,
+  loadFailed,
+  canCreate,
+  onCreate,
+}: {
+  items: UndatedDeadline[];
+  loadFailed: boolean;
+  canCreate: boolean;
+  onCreate: (prefill: DeadlinePrefill) => void;
+}) {
+  if (loadFailed) {
+    return (
+      <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        Die Fristen ohne festes Datum konnten nicht geladen werden.
+      </p>
+    );
+  }
+  if (items.length === 0) return null;
+  return (
+    <section
+      aria-label="Fristen ohne festes Datum"
+      className="rounded-2xl border border-amber-200 bg-amber-50 p-6 shadow-sm"
+    >
+      <h2 className="text-lg font-semibold text-amber-950">Fristen ohne festes Datum – bitte prüfen</h2>
+      <p className="mt-1 text-sm text-amber-800">
+        Diese Fristen stehen nicht in der Fristenliste. Das Datum wird von Hand eingetragen.
+      </p>
+      <ul className="mt-4 space-y-3">
+        {items.map((item) => {
+          const where = item.source_page !== null
+            ? `${item.file_name ?? `Dokument ${item.document_id}`}, S. ${item.source_page}`
+            : item.file_name ?? `Dokument ${item.document_id}`;
+          return (
+            <li
+              key={`${item.suggestion_id}-${item.item_key}`}
+              className="rounded-xl border border-amber-200 bg-white p-4 text-sm text-slate-700"
+            >
+              <p className="font-semibold text-slate-900">
+                {item.deadline_type}
+                {item.description && <> – {item.description}</>}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">{where}</p>
+              {item.kind === "relative" && item.trigger_event && (
+                <p className="mt-1">Fristbeginn: {item.trigger_event}</p>
+              )}
+              {item.kind === "dropped" && item.reason && <p className="mt-1 text-amber-800">{item.reason}</p>}
+              {item.source_quote && (
+                <p className="mt-2 border-l-2 border-amber-200 pl-3 text-slate-600">
+                  „{item.source_quote}“
+                  {!item.quote_found && (
+                    <span className="ml-2 text-xs font-semibold text-red-700">nicht im Dokument gefunden</span>
+                  )}
+                </p>
+              )}
+              <div className="mt-3">
+                {item.created_deadline_id !== null ? (
+                  <span className="text-xs font-semibold text-emerald-700">Als Frist angelegt</span>
+                ) : (
+                  canCreate && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCreate({
+                          suggestion_id: item.suggestion_id,
+                          item_key: item.item_key,
+                          deadline_type: item.deadline_type,
+                          description: item.description ?? "",
+                          file_name: item.file_name,
+                          source_page: item.source_page,
+                          source_quote: item.source_quote,
+                          quote_found: item.quote_found,
+                        })
+                      }
+                      className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Als Frist anlegen
+                    </button>
+                  )
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default function KITab({
   caseItem,
   documents,
@@ -177,9 +276,12 @@ export default function KITab({
   isManager,
   onCaseChanged,
   onOpenDeadlines,
+  onCreateDeadline,
 }: KITabProps) {
   const [summaries, setSummaries] = useState<CaseAISummary[]>([]);
   const [suggestions, setSuggestions] = useState<AISuggestion[]>([]);
+  const [undatedDeadlines, setUndatedDeadlines] = useState<UndatedDeadline[]>([]);
+  const [undatedError, setUndatedError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -243,7 +345,19 @@ export default function KITab({
     risk_reason: "",
   });
 
+  async function loadUndatedDeadlines(): Promise<void> {
+    // Separate from the main load: if it fails, the rest of KI-Prüfung stays.
+    try {
+      setUndatedDeadlines(await getUndatedDeadlines(caseItem.id));
+      setUndatedError(false);
+    } catch (requestError) {
+      console.error("Die Fristen ohne festes Datum konnten nicht geladen werden:", requestError);
+      setUndatedError(true);
+    }
+  }
+
   async function loadAIData(): Promise<void> {
+    void loadUndatedDeadlines();
     try {
       setLoading(true);
       setError("");
@@ -911,6 +1025,13 @@ export default function KITab({
           )}
         </div>
       </section>
+
+      <UndatedDeadlines
+        items={undatedDeadlines}
+        loadFailed={undatedError}
+        canCreate={Boolean(isManager && canEdit && onCreateDeadline)}
+        onCreate={(prefill) => onCreateDeadline?.(prefill)}
+      />
 
       {pendingSuggestion && (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6 shadow-sm">

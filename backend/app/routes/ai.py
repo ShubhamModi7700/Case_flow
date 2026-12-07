@@ -23,8 +23,10 @@ from app.services.auto_analysis import (
 from app.services.case_deadlines import OTHER_TYPE, add_confirmed_deadline, sync_primary_deadline
 from app.services.deadline_extraction import (
     OUTCOME_NO_CASE,
+    build_undated_items,
     store_suggested_deadlines,
-    vet_deadlines,
+    vet_deadline_items,
+    vet_relative_deadlines,
 )
 from app.services.case_embeddings import refresh_case_embedding
 from app.services.document_roles import DRAFT, evidence_only, is_draft
@@ -552,11 +554,16 @@ def run_document_analysis(
 
     # Every deadline of the document (step 25, part 3). The quote check runs
     # against this document's own chunks in the context only.
-    kept_deadlines, dropped_notes = vet_deadlines(
-        analysis.deadlines,
-        [item for item in related if item["document_id"] == document.id],
+    analysed_chunks = [item for item in related if item["document_id"] == document.id]
+    kept_deadlines, dropped_deadlines = vet_deadline_items(analysis.deadlines, analysed_chunks)
+    # Deadlines without a fixed date (follow-up to part 3): relative ones and
+    # the dropped items, shown in KI-Prüfung. The notes stay as before.
+    relative_deadlines, dropped_relative = vet_relative_deadlines(
+        analysis.relative_deadlines, analysed_chunks
     )
-    analysis.uncertainty_notes.extend(dropped_notes)
+    dropped_deadlines += dropped_relative
+    analysis.uncertainty_notes.extend(item["reason"] for item in dropped_deadlines)
+    undated_deadlines = build_undated_items(relative_deadlines, dropped_deadlines)
     earliest = min(kept_deadlines, key=lambda item: item["due_date"], default=None)
     earliest_date = date.fromisoformat(earliest["due_date"]) if earliest else None
 
@@ -614,6 +621,7 @@ def run_document_analysis(
             **analysis.model_dump(mode="json"),
             # The model's own list, before the quote check.
             "ai_deadlines": analysis.model_dump(mode="json")["deadlines"],
+            "undated_deadlines": undated_deadlines,
             "analysis_coverage": coverage,
             # The analysed text version (cost guard of the automatic analysis).
             "trigger": trigger,

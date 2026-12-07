@@ -93,6 +93,7 @@ beforeEach(() => {
     "/cases/1/ai-suggestions": [],
     "/cases/1/management-summaries": [summary()],
     "/cases/1/deadlines": [],
+    "/cases/1/undated-deadlines": [],
   };
   failing = new Set();
   vi.mocked(api.get).mockReset().mockImplementation(async (url: string) => {

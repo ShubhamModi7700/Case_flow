@@ -252,7 +252,7 @@ def test_every_real_deadline_is_suggested_and_the_traps_are_dropped_with_a_note(
     assert body["deadline_source"] == RESPONSE_DEADLINE[2]
     # The model's own list is kept for traceability.
     assert len(suggestion.raw_response["ai_deadlines"]) == 4 + len(TRAPS)
-    assert suggestion.prompt_version == "document-analysis-v11-deadline-list"
+    assert suggestion.prompt_version == "document-analysis-v12-relative-deadlines"
 
     [(change, note)] = world.history()
     assert change == "KI-Fristen vorgeschlagen"
@@ -421,7 +421,7 @@ def test_prompt_v11_defines_deadlines_and_names_the_exclusions():
     from app.prompts import document_analysis
 
     prompt = document_analysis.SYSTEM_PROMPT
-    assert document_analysis.DOCUMENT_ANALYSIS_PROMPT_VERSION == "document-analysis-v11-deadline-list"
+    assert document_analysis.DOCUMENT_ANALYSIS_PROMPT_VERSION == "document-analysis-v12-relative-deadlines"
     assert "Nur eindeutig noch offene Fristen übernehmen; sonst null." not in prompt
     for phrase in (
         "Eine Frist ist ein Datum, bis zu dem jemand im Fall handeln muss",

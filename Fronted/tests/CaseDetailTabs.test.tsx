@@ -38,16 +38,24 @@ vi.mock("../src/components/case-detail/RisksTab", () => ({
   ),
 }));
 vi.mock("../src/components/case-detail/TodoTab", () => ({
-  default: ({ caseId, tasks, canEdit, onOpenAI, onTaskCreated, refreshHistory }: {
+  default: ({ caseId, tasks, canEdit, onOpenAI, onTaskCreated, refreshHistory, deadlinePrefill, onDeadlinePrefillDone }: {
     caseId: number;
     tasks: { id: number; title: string }[];
     canEdit: boolean;
     onOpenAI: () => void;
     onTaskCreated: (task: unknown) => void;
     refreshHistory: () => Promise<void>;
+    deadlinePrefill?: { item_key: string } | null;
+    onDeadlinePrefillDone?: () => void;
   }) => (
     <div>
       <p>Was-ist-zu-tun-Inhalt {caseId} {canEdit ? "bearbeitbar" : "nur-lesen"}</p>
+      {deadlinePrefill && (
+        <p>
+          Vorbelegt: {deadlinePrefill.item_key}
+          <button type="button" onClick={onDeadlinePrefillDone}>Vorbelegung beenden</button>
+        </p>
+      )}
       <ul aria-label="Aufgaben im Tab">
         {tasks.map((task) => <li key={task.id}>{task.title}</li>)}
       </ul>
@@ -111,7 +119,17 @@ vi.mock("../src/components/case-detail/DraftCreateTab", () => ({
   ),
 }));
 vi.mock("../src/components/case-detail/KITab", () => ({
-  default: () => <div>KI-Vorschläge-Inhalt</div>,
+  default: ({ onCreateDeadline }: { onCreateDeadline?: (prefill: unknown) => void }) => (
+    <div>
+      <p>KI-Vorschläge-Inhalt</p>
+      <button
+        type="button"
+        onClick={() => onCreateDeadline?.({ suggestion_id: 4, item_key: "u0", deadline_type: "Antwortfrist" })}
+      >
+        Als Frist anlegen
+      </button>
+    </div>
+  ),
 }));
 
 const CASE = {
@@ -282,6 +300,16 @@ describe("case tab in the URL", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Zu den KI-Vorschlägen" }));
     expect(path()).toBe("/cases/1/ki-pruefung");
     expect(await screen.findByText("KI-Vorschläge-Inhalt")).toBeTruthy();
+  });
+
+  it("\"Als Frist anlegen\" in KI-Prüfung opens Was ist zu tun? with the add form prefilled", async () => {
+    open("/cases/1/ki-pruefung");
+    await userEvent.click(await screen.findByRole("button", { name: "Als Frist anlegen" }));
+    expect(path()).toBe("/cases/1/was-ist-zu-tun");
+    expect(await screen.findByText("Vorbelegt: u0")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Vorbelegung beenden" }));
+    expect(screen.queryByText(/Vorbelegt:/)).toBeNull();
   });
 });
 

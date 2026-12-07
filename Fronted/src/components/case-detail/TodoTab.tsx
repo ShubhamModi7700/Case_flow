@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { DocumentItem, ManagementFactSource, TaskItem } from "../../types";
+import type { DeadlinePrefill, DocumentItem, ManagementFactSource, TaskItem } from "../../types";
 import TaskForm from "../TaskForm";
 import { UnavailableSourceNote, unavailableSourceText } from "../sources/UnavailableSource";
 import {
@@ -38,6 +38,9 @@ interface TodoTabProps {
   isManager?: boolean;
   /** After a deadline change: reload the case (Hauptfrist) and its history. */
   onDeadlinesChanged?: () => void;
+  /** "Als Frist anlegen" from KI-Prüfung: the add form opens prefilled. */
+  deadlinePrefill?: DeadlinePrefill | null;
+  onDeadlinePrefillDone?: () => void;
 }
 
 /** Document and page of a source; unavailable ones by file and reason. */
@@ -168,6 +171,8 @@ export default function TodoTab({
   onOpenAI,
   isManager = false,
   onDeadlinesChanged,
+  deadlinePrefill = null,
+  onDeadlinePrefillDone,
 }: TodoTabProps) {
   const today = useServerToday();
   const approved = useApprovedContent(caseId, null, { withPending: true });
@@ -214,6 +219,9 @@ export default function TodoTab({
           if (onDeadlinesChanged) onDeadlinesChanged();
           else void refreshHistory();
         }}
+        prefill={deadlinePrefill}
+        onPrefillDone={onDeadlinePrefillDone}
+        onOpenReview={onOpenAI}
       />
 
       {approved.loadState === "loading" && (

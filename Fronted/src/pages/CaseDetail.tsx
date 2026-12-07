@@ -45,6 +45,7 @@ import type {
 } from "../components/case-detail/types";
 import {
   type CaseItem,
+  type DeadlinePrefill,
   type DocumentItem,
   type TaskItem,
   type TimelineEvent,
@@ -109,6 +110,9 @@ export default function CaseDetail() {
   const [pendingReviewCount, setPendingReviewCount] = useState<
     number | null
   >(null);
+  // "Als Frist anlegen" in KI-Prüfung opens the deadline list's add form.
+  const [deadlinePrefill, setDeadlinePrefill] = useState<DeadlinePrefill | null>(null);
+  useEffect(() => setDeadlinePrefill(null), [caseId]);
   const reviewOpen = activeTab === "review";
 
   async function loadPendingReviewCount(): Promise<void> {
@@ -652,6 +656,8 @@ export default function CaseDetail() {
               void reloadCaseItem();
               void loadTimeline();
             }}
+            deadlinePrefill={deadlinePrefill}
+            onDeadlinePrefillDone={() => setDeadlinePrefill(null)}
           />
         )}
 
@@ -729,6 +735,10 @@ export default function CaseDetail() {
               void loadPendingReviewCount();
             }}
             onOpenDeadlines={() => openTab("todo")}
+            onCreateDeadline={(prefill) => {
+              setDeadlinePrefill(prefill);
+              openTab("todo");
+            }}
           />
         )}
       </div>

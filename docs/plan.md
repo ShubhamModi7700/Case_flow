@@ -1985,7 +1985,7 @@ Counts: backend 982 → 997 passing, frontend 695 → 709, type check clean.
 Part 3 keeps dates that are not deadlines out in four ways:
 - **The prompt** defines a deadline as a future date by which someone in the case must act, or from which a legal consequence follows. It names what is not a deadline: document and invoice dates, service and delivery periods, instalment periods, dates mentioned only as history, and offers that had already expired.
 - **A verbatim quote** containing the date is required for each item.
-- **A code check** after the call drops an item whose quote is not in the analysed text or does not contain the date. The drop is noted in `uncertainty_notes`.
+- **A code check** after the call drops an item whose quote is not in the analysed text or does not contain the date. The drop is noted in `uncertainty_notes` and, since the part 3 follow-up, kept as an item that KI-Prüfung shows (see "Part 3 follow-up: deadlines without a fixed date").
 - **No duplicates:** nothing is suggested when the case already has an open, rejected or done deadline with the same date and type. Done deadlines were added on 7 December, so a finished deadline is not proposed again.
 
 ### Part 1: deadline list (done in code on 7 December)
@@ -2166,7 +2166,7 @@ No schema change. Rows are written into the part 1 columns `source_document_id`,
   - **Positive definition:** a date by which someone in the case must act, or from which a legal consequence follows.
   - **Named exclusions:** document and letter dates, invoice dates, service and delivery periods, instalment periods, history, and offers or deadlines already expired at the document date.
 - Only deadlines of the new document are wanted.
-- The date must be written in the text. A deadline that can only be computed ("14 Tage nach Zugang") goes into `uncertainty_notes`.
+- The date must be written in the text. A deadline that can only be computed ("14 Tage nach Zugang") went into `uncertainty_notes`; since the part 3 follow-up (prompt v12) it goes into its own list `relative_deadlines`.
 - The quote is one or two verbatim sentences that contain the date.
 
 **Code check** (`services/deadline_extraction.py`, `vet_deadlines`). An item is dropped, with a German line in `uncertainty_notes`, when:
@@ -2257,6 +2257,83 @@ Old-code check on a scratch copy of HEAD 111f057 with only the new and changed t
 - **Frontend:** all 8 new tests fail; the other 730 pass.
 
 Counts: backend 1055 → 1083 passing, frontend 730 → 738, type check clean.
+
+### Part 3 follow-up: deadlines without a fixed date (done in code on 7 December)
+
+**Problem.** Two kinds of deadlines were written only into a document analysis's `uncertainty_notes`, and KI-Prüfung does not show them:
+- items the code check dropped (quote not in the text, quote without the date, year incomplete);
+- relative deadlines without a written date ("innerhalb von 14 Tagen nach Zugang", "binnen eines Monats").
+
+So they could get lost.
+
+No schema change. Everything is stored in `ai_document_suggestions.raw_response` (JSONB) and in the `case_deadlines.source_*` columns from part 1.
+
+**AI answer** (prompt `document-analysis-v12-relative-deadlines`):
+- `DocumentAIAnalysis.relative_deadlines` is a new list. Each item has `deadline_type`, `description`, `source_quote` (verbatim, containing the period), `trigger_event` (the event that starts the period, only if the document names it, otherwise null) and `page`.
+- The prompt now sends a calculable deadline into this list instead of `uncertainty_notes`. It also says: "Berechne kein Datum."
+
+**Code check** (`services/deadline_extraction.py`):
+- `vet_deadline_items` returns the dropped items with their quote, `quote_found`, page, the AI's date and the German reason. `vet_deadlines` keeps its signature and turns them into the same notes as before.
+- `vet_relative_deadlines` applies the same quote check (the document's own chunks only):
+  - an item whose quote is in the text is kept, with the page of its chunk;
+  - an item whose quote is not in the text is dropped with the usual reason;
+  - the same type and quote twice in one answer become one item.
+- `raw_response["undated_deadlines"]` holds the relative and the dropped items, each with a stable `key` (`u0`, `u1`, …) and `kind` (`relative` or `dropped`).
+- `uncertainty_notes` still gets one line per dropped item.
+- Nothing without a date goes into the deadline list.
+
+**API:**
+- `GET /cases/{id}/undated-deadlines`, for everyone who may view the case. It lists the items of the **latest analysis of each document** that is still in the case and is not a draft.
+  - Failure markers of the automatic analysis are skipped.
+  - A rejected latest analysis still counts, so nothing gets lost.
+  - Each item has file, page, kind, type, description, quote, `quote_found`, trigger event, reason, the AI's date for dropped items, and `created_deadline_id`.
+- `POST /cases/{id}/deadlines` accepts `source_suggestion_id` and `source_item`, both or neither (Manager with edit rights, as before).
+  - The server takes document, page and passage from the stored item. The client sends no passage.
+  - A quote that was not found in the document is not stored as the passage. Only the document is stored.
+  - The deadline is created confirmed through `add_confirmed_deadline`. As before, an open deadline on the same date is confirmed instead.
+  - The item is marked in `raw_response["undated_handled"]` (key → deadline id).
+- Errors:
+  - only one of the two fields: 422 "Analyse und Eintrag müssen zusammen angegeben werden.";
+  - an analysis of another case: 422 "Die Dokumentanalyse gehört nicht zu diesem Fall.";
+  - an unknown key: 422 "Dieser Eintrag ist in der Dokumentanalyse nicht vorhanden.";
+  - an item already created: 409 "Diese Frist wurde bereits angelegt.".
+
+**Interface:**
+- **KI-Prüfung** (`KITab.tsx`): the section "Fristen ohne festes Datum – bitte prüfen" sits above the document suggestions and is shown only when there are items. Each item shows:
+  - type and description, then file and page;
+  - "Fristbeginn: …" for a relative deadline with a named trigger event;
+  - the reason for a dropped item;
+  - the quote, marked "nicht im Dokument gefunden" when the check did not find it.
+- **Buttons:** Managers with edit rights get "Als Frist anlegen". A created item reads "Als Frist angelegt" instead. If the list cannot be loaded, the section says so; the rest of KI-Prüfung stays.
+- **"Als Frist anlegen"** opens Was ist zu tun? (`CaseDetail.tsx` holds the prefill). The add form of the deadline list opens with type and description filled, the date empty and focused, and the line "Fundstelle: Datei, S. n · „Zitat“". For a quote that was not found, the line reads "Zitat nicht im Dokument gefunden – wird nicht als Fundstelle gespeichert".
+- **Deadline list** (`DeadlineList.tsx`): "n Fristen ohne festes Datum in KI-Prüfung" (singular "1 Frist …") counts the items not yet created, with "Zur KI-Prüfung". If this request fails, the hint is left out and the list stays usable.
+
+**Tests:**
+- Backend:
+  - New `tests/test_undated_deadlines.py` (18), with mocked AI answers:
+    - the relative and dropped items with quote, `quote_found`, page, trigger and reason;
+    - the notes as before;
+    - the latest analysis per document, with failure markers skipped and a rejected analysis included;
+    - drafts and moved documents left out;
+    - read access for Users;
+    - creating from an item: the source comes from the item, the client's passage is ignored, an unverified quote is not stored, the item is marked, 409 on a second try, an open deadline on the same date is confirmed;
+    - the 422 cases;
+    - 403 for non-Managers;
+    - the prompt and JSON schema;
+    - the quote comparison for relative quotes.
+  - `tests/test_auto_analysis.py` (+1): the worker stores the items.
+- Changed on purpose: `test_prompt_output_format.py::test_prompt_versions_raised` and two version asserts in `test_deadline_extraction.py`, from v11 to v12.
+- Frontend:
+  - New `tests/KITabUndatedDeadlines.test.tsx` (7).
+  - `tests/DeadlineList.test.tsx` (+6): hint and singular; no hint when nothing is open or the request fails; prefilled form and payload; unverified quote and cancel; no source when added by hand.
+  - `tests/CaseDetailTabs.test.tsx` (+1): "Als Frist anlegen" leads to Was ist zu tun? with the prefill.
+  - Setup only: `/undated-deadlines` added to the mocked responses or services in `TodoTab`, `UnavailableSources`, `KITabDeadlines`, `KITabAnalysisCoverage` and `KITabGenerateSummary`, and to the two mocked tabs in `CaseDetailTabs`.
+
+Old-code check on a scratch copy of HEAD 88d2bbd with only the new and changed test files:
+- **Backend:** `test_undated_deadlines.py` does not load (`schemas.RelativeDeadline` is missing), so all 18 of its tests fail. The 4 new and changed tests in other files fail. The other 1080 pass.
+- **Frontend:** 11 of the 14 new tests fail; the other 741 pass. The three that pass are guards against regressions: no section without items, no hint without open items or after a failed request, and no source sent for a deadline added by hand.
+
+Counts: backend 1083 → 1102 passing, frontend 738 → 752, type check clean.
 
 ## To verify on staging
 
@@ -2354,9 +2431,15 @@ Checks for the extraction (same section, part 3):
 - [ ] Upload a batch of five documents into one case through the worker. All five analyses stay "Prüfung ausstehend" and the deadlines of all five are in the list.
 - [ ] Analyse one of them again with "KI analysieren": no deadline appears twice, and a rejected one does not come back.
 
+Checks for deadlines without a fixed date (section "Part 3 follow-up: deadlines without a fixed date"):
+
+- [ ] Analyse three real letters with a relative deadline ("innerhalb von 14 Tagen nach Zugang", "binnen eines Monats nach Zustellung", a notice period in a contract). Each appears under "Fristen ohne festes Datum – bitte prüfen" with the right type, the verbatim quote and the trigger event. No dated deadline appears there twice, and no date is calculated.
+- [ ] As Manager, "Als Frist anlegen" on one item: the form opens in Was ist zu tun? with type, description and Fundstelle. After saving, the deadline is confirmed with file, page and passage. KI-Prüfung shows "Als Frist angelegt", and the hint in the deadline list counts one less.
+- [ ] On the real PostgreSQL database, the change to `raw_response["undated_handled"]` is stored (JSONB), and `GET /cases/{id}/undated-deadlines` answers quickly for a case with many analyses.
+
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages". Four more came from the automatic analysis after upload on 4 December (the rows before the last). One of them, the outdating of Pending suggestions by a batch, was fixed in step 25, part 3, which added three new rows after it.
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages". Four more came from the automatic analysis after upload on 4 December (the rows before the last). One of them, the outdating of Pending suggestions by a batch, was fixed in step 25, part 3, which added three new rows after it. The part 3 follow-up (deadlines without a fixed date) added three more, before the last row.
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -2379,6 +2462,9 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | Management summary "Offene Frist" | Approving a management summary still adds its `open_deadline` as a confirmed "Sonstige" deadline (part 1). Step 25, part 3 changed only the document analysis (decision of 7 December). Decide whether the summary should also only point to the deadline list. |
 | Suggested deadlines after a re-analysis | When a re-analysis of a document no longer finds a deadline, the suggested row from the earlier analysis stays in the list until someone rejects it. A new analysis adds no duplicate (same date and type). Found in step 25, part 3. |
 | Deadlines of an analysed document without a case | `POST /documents/{id}/analyze` on a document without a case keeps its checked deadlines in `raw_response` (`outcome: no_case`) and stores no rows; approving it later does not add them. Neither button nor the worker analyses such a document. Found in step 25, part 3. |
+| Deadlines without a fixed date in older analyses | Analyses from before prompt v12 have no `undated_deadlines`; their relative and dropped deadlines remain only as text in `uncertainty_notes`, which KI-Prüfung does not show. A new analysis of the document lists them. Found in the part 3 follow-up. |
+| Deadlines without a fixed date of a document without a case | As with dated deadlines (row above), an analysis without a case keeps them only in `raw_response`; `GET /cases/{id}/undated-deadlines` lists analyses whose `current_case_id` is the case. Found in the part 3 follow-up. |
+| Item created and its deadline rejected later | "Als Frist angelegt" stays when the created deadline is later rejected or edited; the item does not come back into the hint. Found in the part 3 follow-up. |
 | `DATABASE_URL` without `+psycopg` | Fixed. `get_database_url` (`app/database.py`) refuses a `postgresql://` or `postgres://` URL at start with a clear message that the URL must start with `postgresql+psycopg://` (psycopg 3 only), instead of the hard-to-read import error for psycopg2 (the cause of the incident on 3 December). The old `postgres://` → `postgresql://` rewrite is removed; the message never contains the URL. Regression test: `tests/test_database_url.py`. |
 
 ## Decisions and support needed

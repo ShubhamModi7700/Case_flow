@@ -131,6 +131,42 @@ export type CaseDeadline = {
   closed_at: string | null;
 };
 
+/**
+ * GET /cases/{id}/undated-deadlines: a deadline without a fixed date in the
+ * latest analysis of a document (follow-up to step 25, part 3).
+ */
+export type UndatedDeadline = {
+  suggestion_id: number;
+  item_key: string;
+  document_id: number;
+  file_name: string | null;
+  /** relative: "binnen 14 Tagen nach Zugang"; dropped: not put into the list by the check. */
+  kind: "relative" | "dropped";
+  deadline_type: DeadlineType;
+  description: string | null;
+  source_quote: string | null;
+  /** False: the quote is not verbatim in the analysed document. */
+  quote_found: boolean;
+  source_page: number | null;
+  trigger_event: string | null;
+  reason: string | null;
+  ai_due_date: string | null;
+  /** Set once "Als Frist anlegen" was used. */
+  created_deadline_id: number | null;
+};
+
+/** Opens the add form of the deadline list from KI-Prüfung ("Als Frist anlegen"). */
+export type DeadlinePrefill = {
+  suggestion_id: number;
+  item_key: string;
+  deadline_type: DeadlineType;
+  description: string;
+  file_name: string | null;
+  source_page: number | null;
+  source_quote: string | null;
+  quote_found: boolean;
+};
+
 export type DocumentItem = {
   id: number;
   case_id: number | null;

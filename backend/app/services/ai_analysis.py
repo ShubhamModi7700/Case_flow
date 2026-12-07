@@ -95,6 +95,9 @@ def _clean_deadline_descriptions(result: schemas.DocumentAIAnalysis) -> None:
     # (services/deadline_extraction.py).
     for item in result.deadlines:
         item.description = clean_user_facing_text(item.description) or ""
+    for relative in result.relative_deadlines:
+        relative.description = clean_user_facing_text(relative.description) or ""
+        relative.trigger_event = clean_user_facing_text(relative.trigger_event)
 
 
 def analyze_document_context(context: str) -> schemas.DocumentAIAnalysis:
