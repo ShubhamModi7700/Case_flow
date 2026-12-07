@@ -66,6 +66,9 @@ TABLES = [
     models.AIQueryLog.__table__,
     models.AIQuerySourceLog.__table__,
     models.CaseIntelligenceSnapshot.__table__,
+    # Suggested deadlines of the analysis (step 25, part 3) and their history.
+    models.CaseDeadline.__table__,
+    models.History.__table__,
 ]
 
 OWNER_ID = 5
@@ -286,6 +289,50 @@ def test_worker_analyses_an_indexed_case_document_once(factory, storage, ai_call
         db.commit()
     assert document_worker.run_once() is True
     assert len(ai_calls.analysis) == 2
+
+
+def test_worker_analysis_adds_the_document_deadlines_as_suggestions(factory, storage, ai_calls, monkeypatch):
+    """Step 25, part 3: the automatic analysis fills the deadline list like the button."""
+    storage.content = (
+        "Mahnung zum Lieferstreit. Bitte zahlen Sie den offenen Betrag bis zum 15.01.2027. "
+        "Rechnungsdatum: 02.11.2026."
+    ).encode()
+
+    def analyze_document_context(context):
+        ai_calls.analysis.append(context)
+        return schemas.DocumentAIAnalysis(
+            suggested_summary="Mahnung",
+            proposed_case=schemas.SuggestedCaseMatch(case_id=1, confidence=0.9),
+            deadlines=[
+                schemas.ExtractedDeadline(
+                    deadline_type="Zahlungsfrist", due_date="2027-01-15", description="Betrag zahlen",
+                    source_quote="Bitte zahlen Sie den offenen Betrag bis zum 15.01.2027.", page=None,
+                ),
+                # The invoice date with an invented quote: dropped by the code check.
+                schemas.ExtractedDeadline(
+                    deadline_type="Zahlungsfrist", due_date="2026-11-02", description="Rechnung",
+                    source_quote="Zahlbar bis 02.11.2026.", page=None,
+                ),
+            ],
+        )
+
+    monkeypatch.setattr(ai, "analyze_document_context", analyze_document_context)
+    _seed(factory, 1, indexed=False)
+
+    assert document_worker.run_once() is True
+
+    [suggestion] = _suggestions(factory, 1)
+    assert suggestion.status == "Pending"
+    with factory() as db:
+        rows = db.query(models.CaseDeadline).filter_by(case_id=1).all()
+    assert [(row.due_date.isoformat(), row.deadline_type, row.status) for row in rows] == [
+        ("2027-01-15", "Zahlungsfrist", "suggested")
+    ]
+    assert rows[0].source_document_id == 1
+    assert rows[0].source_suggestion_id == suggestion.id
+    assert rows[0].created_by == OWNER_ID
+    assert any("02.11.2026" in note for note in suggestion.raw_response["uncertainty_notes"])
+    assert _job(factory, 1).status == "Ready"
 
 
 def test_worker_retry_of_the_same_job_does_not_repeat_the_analysis(factory, ai_calls):

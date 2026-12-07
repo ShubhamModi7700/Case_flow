@@ -394,8 +394,11 @@ def _document(world, case_id=None) -> int:
     ))[0]
 
 
-def test_approving_a_later_document_deadline_keeps_the_earlier_hauptfrist(world):
-    """Before step 25 the approval overwrote primary_deadline with the later date."""
+def test_approving_an_older_document_analysis_suggests_its_deadline(world):
+    """Before step 25 the approval overwrote primary_deadline with the later date;
+    in part 1 it added a confirmed deadline. Since part 3 approval confirms no
+    deadline: the one date of an analysis from before prompt v11 becomes a
+    suggested deadline, confirmed in the list (test_deadline_extraction.py)."""
     case_id = world.new_case(primary_deadline=d(5))
     document_id = _document(world, case_id)
     [suggestion_id] = world.add(models.AIDocumentSuggestion(
@@ -414,7 +417,8 @@ def test_approving_a_later_document_deadline_keeps_the_earlier_hauptfrist(world)
     rows = {row["due_date"]: row for row in world.deadlines(case_id)}
     assert set(rows) == {d(5).isoformat(), d(12).isoformat()}
     new = rows[d(12).isoformat()]
-    assert new["status"] == "confirmed"
+    assert new["status"] == "suggested"
+    assert new["deadline_type"] == "Sonstige"
     assert new["source_file_name"] == "schreiben.pdf"
     assert new["source_passage"] == "Zahlung bis 30.11.2026"
     assert new["source_suggestion_id"] == suggestion_id

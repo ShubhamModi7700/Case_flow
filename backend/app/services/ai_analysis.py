@@ -90,6 +90,13 @@ def _parse_document_analysis(
     return response.output_parsed
 
 
+def _clean_deadline_descriptions(result: schemas.DocumentAIAnalysis) -> None:
+    # The quote stays untouched: it is compared with the document text
+    # (services/deadline_extraction.py).
+    for item in result.deadlines:
+        item.description = clean_user_facing_text(item.description) or ""
+
+
 def analyze_document_context(context: str) -> schemas.DocumentAIAnalysis:
     if not context.strip():
         raise ValueError("Für die Dokumentanalyse fehlen Inhalte.")
@@ -100,7 +107,7 @@ def analyze_document_context(context: str) -> schemas.DocumentAIAnalysis:
         field_name="Dokumentzusammenfassung",
     )
     result.latest_development = clean_user_facing_text(result.latest_development)
-    result.deadline_source = clean_user_facing_text(result.deadline_source)
+    _clean_deadline_descriptions(result)
     result.proposed_next_action = clean_user_facing_text(result.proposed_next_action)
     result.risk_reason = clean_user_facing_text(result.risk_reason)
     result.status_reason = clean_user_facing_text(result.status_reason)
@@ -129,7 +136,7 @@ def analyze_document_context(context: str) -> schemas.DocumentAIAnalysis:
             field_name="Dokumentzusammenfassung",
         )
         result.latest_development = clean_user_facing_text(result.latest_development)
-        result.deadline_source = clean_user_facing_text(result.deadline_source)
+        _clean_deadline_descriptions(result)
         result.proposed_next_action = clean_user_facing_text(result.proposed_next_action)
         for item in result.relevant_documents:
             item.reason = clean_user_facing_text(item.reason) or item.reason

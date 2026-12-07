@@ -31,6 +31,8 @@ type KITabProps = {
   canEdit: boolean;
   isManager: boolean;
   onCaseChanged: () => Promise<void>;
+  /** Opens "Was ist zu tun?", where deadlines are confirmed (step 25, part 3). */
+  onOpenDeadlines?: () => void;
 };
 
 function messageFromError(error: any, fallback: string): string {
@@ -110,12 +112,71 @@ function displayValue(value: string | null | undefined, fallback = "Nicht angege
   return value?.trim() || fallback;
 }
 
+/**
+ * Deadlines of one document analysis (step 25, part 3). The analysis has put
+ * them into the deadline list as "unbestätigt"; they are confirmed there, not
+ * by approving the analysis.
+ */
+function DocumentDeadlines({
+  suggestion,
+  pending,
+  onOpenDeadlines,
+}: {
+  suggestion: AISuggestion;
+  pending: boolean;
+  onOpenDeadlines?: () => void;
+}) {
+  const items = suggestion.extracted_deadlines ?? [];
+  const legacy = items.length === 0 && suggestion.suggested_deadline;
+  return (
+    <div className="rounded-xl border border-amber-200 bg-white p-4 text-sm text-slate-700">
+      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Fristen aus diesem Dokument</p>
+      {items.length > 0 ? (
+        <ul className="mt-2 space-y-2">
+          {items.map((item) => (
+            <li key={`${item.due_date}-${item.deadline_type}`}>
+              <span className="font-semibold text-slate-900">
+                {item.deadline_type} · {formatDate(item.due_date)}
+              </span>
+              {item.description && <> – {item.description}</>}
+              {item.source_page !== null && <> (S. {item.source_page})</>}
+              {item.outcome === "duplicate" && (
+                <span className="ml-2 text-xs text-slate-500">bereits in der Fristenliste</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : legacy ? (
+        <p className="mt-2">
+          Erkannte Frist (ältere Analyse): {formatDate(suggestion.suggested_deadline)}
+          {pending && " – wird bei Bestätigung als unbestätigte Frist in die Fristenliste übernommen."}
+        </p>
+      ) : (
+        <p className="mt-2">Keine Fristen erkannt</p>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <p className="text-xs text-slate-500">Fristen werden unter „Was ist zu tun?“ bestätigt.</p>
+        {onOpenDeadlines && (
+          <button
+            type="button"
+            onClick={onOpenDeadlines}
+            className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Zur Fristenliste
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function KITab({
   caseItem,
   documents,
   canEdit,
   isManager,
   onCaseChanged,
+  onOpenDeadlines,
 }: KITabProps) {
   const [summaries, setSummaries] = useState<CaseAISummary[]>([]);
   const [suggestions, setSuggestions] = useState<AISuggestion[]>([]);
@@ -137,6 +198,12 @@ export default function KITab({
   );
   const pendingSuggestion = useMemo(
     () => suggestions.find((item) => item.status === "Pending"),
+    [suggestions],
+  );
+  // Since step 25, part 3 a new analysis outdates only analyses of the same
+  // document, so several can wait for review; they are shown one at a time.
+  const furtherPendingCount = useMemo(
+    () => Math.max(0, suggestions.filter((item) => item.status === "Pending").length - 1),
     [suggestions],
   );
   const approvedSuggestion = useMemo(
@@ -171,7 +238,6 @@ export default function KITab({
   const [suggestionForm, setSuggestionForm] = useState({
     summary: "",
     latest_development: "",
-    deadline: "",
     next_action: "",
     risk: "" as "" | RiskLevel,
     risk_reason: "",
@@ -229,7 +295,6 @@ export default function KITab({
       summary: cleanAIText(pendingSuggestion.suggested_summary),
       latest_development:
         cleanAIText(pendingSuggestion.suggested_latest_development),
-      deadline: pendingSuggestion.suggested_deadline || "",
       next_action: cleanAIText(pendingSuggestion.suggested_next_action).replace(/^(?:Als\s+)?KI[- ]Vorschlag\s*:\s*/i, ""),
       risk: (pendingSuggestion.suggested_risk || "") as "" | RiskLevel,
       risk_reason: cleanAIText(pendingSuggestion.suggested_risk_reason),
@@ -372,7 +437,6 @@ export default function KITab({
         selected_case_id: caseItem.id,
         summary: suggestionForm.summary || null,
         latest_development: suggestionForm.latest_development || null,
-        deadline: suggestionForm.deadline || null,
         next_action: suggestionForm.next_action || null,
         risk:
           isManager && suggestionForm.risk
@@ -857,6 +921,9 @@ export default function KITab({
               <p className="mt-1 text-sm text-amber-800">
                 Vorgeschlagener Fall: CF-{String(pendingSuggestion.suggested_case_id || caseItem.id).padStart(4, "0")}
               </p>
+              {furtherPendingCount > 0 && (
+                <p className="mt-1 text-sm text-amber-800">Weitere Dokumentanalysen zur Prüfung: {furtherPendingCount}</p>
+              )}
             </div>
             {pendingSuggestion.case_match_confidence !== null && (
               <div className="rounded-xl border border-amber-200 bg-white px-4 py-3 text-right">
@@ -870,9 +937,6 @@ export default function KITab({
             <div className="rounded-xl border border-amber-200 bg-white p-4 text-sm text-slate-700">
               <p className="font-semibold text-slate-900">Quelle</p>
               <p className="mt-1">{documentsById.get(pendingSuggestion.document_id)?.file_name || `Dokument ${pendingSuggestion.document_id}`}</p>
-              {pendingSuggestion.deadline_source && (
-                <p className="mt-2 text-xs leading-5 text-slate-500">Fristquelle: {pendingSuggestion.deadline_source}</p>
-              )}
               <AnalysisCoverageNote coverage={pendingSuggestion.analysis_coverage} beforeApproval />
             </div>
             <div className="rounded-xl border border-amber-200 bg-white p-4 text-sm text-slate-700">
@@ -904,10 +968,9 @@ export default function KITab({
               Nächste Maßnahme
               <textarea rows={3} value={suggestionForm.next_action} onChange={(event) => setSuggestionForm((current) => ({ ...current, next_action: event.target.value }))} className="mt-2 w-full rounded-xl border border-amber-200 bg-white p-3 font-normal" />
             </label>
-            <label className="text-sm font-semibold text-slate-700">
-              Erkannte Frist
-              <input type="date" value={suggestionForm.deadline} onChange={(event) => setSuggestionForm((current) => ({ ...current, deadline: event.target.value }))} className="mt-2 w-full rounded-xl border border-amber-200 bg-white p-3 font-normal" />
-            </label>
+            <div className="lg:col-span-2">
+              <DocumentDeadlines suggestion={pendingSuggestion} pending onOpenDeadlines={onOpenDeadlines} />
+            </div>
             <label className="text-sm font-semibold text-slate-700">
               Vorgeschlagenes Risiko
               <select disabled={!isManager} value={suggestionForm.risk} onChange={(event) => setSuggestionForm((current) => ({ ...current, risk: event.target.value as "" | RiskLevel }))} className="mt-2 w-full rounded-xl border border-amber-200 bg-white p-3 font-normal disabled:bg-slate-100">
@@ -964,10 +1027,7 @@ export default function KITab({
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Nächste Maßnahme</p>
               <p className="mt-2 text-sm leading-6 text-slate-700">{cleanAIText(approvedSuggestion.suggested_next_action) || "Nicht angegeben"}</p>
             </div>
-            <div className="rounded-xl border border-emerald-100 bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Erkannte Frist</p>
-              <p className="mt-2 text-sm font-semibold text-slate-900">{formatDate(approvedSuggestion.suggested_deadline)}</p>
-            </div>
+            <DocumentDeadlines suggestion={approvedSuggestion} pending={false} onOpenDeadlines={onOpenDeadlines} />
             <div className="rounded-xl border border-emerald-100 bg-white p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Risikohinweis</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">{approvedSuggestion.suggested_risk || "Nicht angegeben"}</p>

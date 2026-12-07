@@ -226,6 +226,19 @@ export type AISuggestion = {
   reviewed_at: string | null;
   /** Which part of the document the AI saw (audit 1.8a); null for older analyses. */
   analysis_coverage?: AnalysisCoverage | null;
+  /** Every deadline of the document (step 25, part 3); empty for older analyses. */
+  extracted_deadlines?: ExtractedDeadline[];
+};
+
+/** A deadline found by the document analysis and what happened to it. */
+export type ExtractedDeadline = {
+  due_date: string;
+  deadline_type: DeadlineType;
+  description: string | null;
+  source_page: number | null;
+  source_passage: string | null;
+  /** suggested: in the deadline list; duplicate: the case already had it; no_case: not stored. */
+  outcome: "suggested" | "duplicate" | "no_case";
 };
 
 /** Automatic analysis after upload, per document (GET /cases/:id/analysis-status). */

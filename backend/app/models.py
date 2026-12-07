@@ -549,6 +549,17 @@ class AIDocumentSuggestion(Base):
         value = self.raw_response.get("analysis_coverage")
         return value if isinstance(value, dict) else None
 
+    @property
+    def extracted_deadlines(self) -> list[dict]:
+        """Deadlines found by the analysis and their outcome (step 25, part 3),
+        kept in raw_response. Empty for analyses before prompt v11."""
+        if not isinstance(self.raw_response, dict):
+            return []
+        value = self.raw_response.get("deadlines")
+        if not isinstance(value, list):
+            return []
+        return [item for item in value if isinstance(item, dict) and "outcome" in item]
+
 
 class CaseIntelligenceSnapshot(Base):
     """Persisted Step 14 Case-Intelligence snapshot.

@@ -728,6 +728,7 @@ export default function CaseDetail() {
               await loadCaseDetail();
               void loadPendingReviewCount();
             }}
+            onOpenDeadlines={() => openTab("todo")}
           />
         )}
       </div>

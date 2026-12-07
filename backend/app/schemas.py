@@ -946,11 +946,24 @@ class RelevantDocumentResult(BaseModel):
     reason: str
 
 
+class ExtractedDeadline(BaseModel):
+    """One deadline of the analysed document (step 25, part 3)."""
+
+    deadline_type: DeadlineType
+    due_date: date
+    description: str
+    # Verbatim passage of the analysed document that contains the date;
+    # checked in code (services/deadline_extraction.py).
+    source_quote: str
+    page: int | None = None
+
+
 class DocumentAIAnalysis(BaseModel):
     suggested_summary: str
     latest_development: str | None = None
-    recognized_deadline: date | None = None
-    deadline_source: str | None = None
+    # Every deadline of the document (prompt v11); replaces the single
+    # recognized_deadline / deadline_source of v10.
+    deadlines: list[ExtractedDeadline] = Field(default_factory=list)
     proposed_next_action: str | None = None
     suggested_risk: RiskLevel | None = None
     risk_reason: str | None = None
@@ -1046,6 +1059,20 @@ class AnalysisCoverage(BaseModel):
     complete: bool
 
 
+class ExtractedDeadlineResult(BaseModel):
+    """A deadline the analysis found, and what was done with it."""
+
+    due_date: date
+    deadline_type: DeadlineType
+    description: str | None = None
+    source_page: int | None = None
+    source_passage: str | None = None
+    # suggested: added to the deadline list; duplicate: the case already had
+    # a deadline with this date and type (open, rejected or done); no_case:
+    # the document had no case, so nothing was stored.
+    outcome: Literal["suggested", "duplicate", "no_case"]
+
+
 class AISuggestionResponse(BaseModel):
     id: int
     document_id: int
@@ -1067,6 +1094,8 @@ class AISuggestionResponse(BaseModel):
     created_at: datetime
     reviewed_at: datetime | None = None
     analysis_coverage: AnalysisCoverage | None = None
+    # From raw_response["deadlines"]; empty for analyses before prompt v11.
+    extracted_deadlines: list[ExtractedDeadlineResult] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -1085,10 +1114,13 @@ class CaseAnalysisStatusResponse(BaseModel):
 
 
 class AISuggestionApproval(BaseModel):
+    """Approval of a document analysis. Deadlines are confirmed in the
+    deadline list (step 25, part 3); a ``deadline`` sent by an older browser
+    tab is ignored as an unknown field."""
+
     selected_case_id: int
     summary: str | None = None
     latest_development: str | None = None
-    deadline: date | None = None
     next_action: str | None = None
     risk: RiskLevel | None = None
     risk_reason: str | None = None

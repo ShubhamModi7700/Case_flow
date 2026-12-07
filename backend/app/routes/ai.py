@@ -1,4 +1,5 @@
 from copy import copy
+from datetime import date
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -19,7 +20,12 @@ from app.services.auto_analysis import (
     document_states as document_analysis_states,
     text_fingerprint_from,
 )
-from app.services.case_deadlines import add_confirmed_deadline, sync_primary_deadline
+from app.services.case_deadlines import OTHER_TYPE, add_confirmed_deadline, sync_primary_deadline
+from app.services.deadline_extraction import (
+    OUTCOME_NO_CASE,
+    store_suggested_deadlines,
+    vet_deadlines,
+)
 from app.services.case_embeddings import refresh_case_embedding
 from app.services.document_roles import DRAFT, evidence_only, is_draft
 from app.services.chunk_references import (
@@ -544,6 +550,16 @@ def run_document_analysis(
         suggested_case_id = int(candidates[0]["case_id"])
         confidence = float(candidates[0]["similarity"])
 
+    # Every deadline of the document (step 25, part 3). The quote check runs
+    # against this document's own chunks in the context only.
+    kept_deadlines, dropped_notes = vet_deadlines(
+        analysis.deadlines,
+        [item for item in related if item["document_id"] == document.id],
+    )
+    analysis.uncertainty_notes.extend(dropped_notes)
+    earliest = min(kept_deadlines, key=lambda item: item["due_date"], default=None)
+    earliest_date = date.fromisoformat(earliest["due_date"]) if earliest else None
+
     risk_case = current_case or (
         _case(suggested_case_id, db) if suggested_case_id else None
     )
@@ -553,7 +569,7 @@ def run_document_analysis(
     if risk_case:
         simulated_case = copy(risk_case)
         simulated_case.primary_deadline = (
-            analysis.recognized_deadline or risk_case.primary_deadline
+            earliest_date or risk_case.primary_deadline
         )
         simulated_case.management_summary = analysis.suggested_summary
         simulated_case.next_action = (
@@ -580,8 +596,10 @@ def run_document_analysis(
         case_match_confidence=confidence,
         suggested_summary=analysis.suggested_summary,
         suggested_latest_development=analysis.latest_development,
-        suggested_deadline=analysis.recognized_deadline,
-        deadline_source=analysis.deadline_source,
+        # The earliest deadline: read by the management context and its
+        # deadline check. The full list is in raw_response["deadlines"].
+        suggested_deadline=earliest_date,
+        deadline_source=earliest["source_passage"] if earliest else None,
         suggested_next_action=analysis.proposed_next_action,
         suggested_risk=suggested_risk,
         suggested_risk_reason=suggested_risk_reason,
@@ -594,6 +612,8 @@ def run_document_analysis(
         prompt_version=DOCUMENT_ANALYSIS_PROMPT_VERSION,
         raw_response={
             **analysis.model_dump(mode="json"),
+            # The model's own list, before the quote check.
+            "ai_deadlines": analysis.model_dump(mode="json")["deadlines"],
             "analysis_coverage": coverage,
             # The analysed text version (cost guard of the automatic analysis).
             "trigger": trigger,
@@ -601,15 +621,23 @@ def run_document_analysis(
         },
         created_by=current_user.id,
     )
-    target_case_id = document.case_id or suggested_case_id
-    if target_case_id is not None:
-        db.query(models.AIDocumentSuggestion).filter(
-            models.AIDocumentSuggestion.status == "Pending",
-            (models.AIDocumentSuggestion.current_case_id == target_case_id)
-            | (models.AIDocumentSuggestion.suggested_case_id == target_case_id),
-        ).update({"status": "Outdated"}, synchronize_session=False)
+    # Only earlier analyses of the same document are outdated, so a batch
+    # no longer hides the analyses of other documents (step 25, part 3).
+    db.query(models.AIDocumentSuggestion).filter(
+        models.AIDocumentSuggestion.status == "Pending",
+        models.AIDocumentSuggestion.document_id == document.id,
+    ).update({"status": "Outdated"}, synchronize_session=False)
 
     db.add(suggestion)
+    db.flush()
+    if current_case is not None:
+        results = store_suggested_deadlines(
+            db, current_case, current_user, suggestion, kept_deadlines
+        )
+    else:
+        # No case to hold the rows (only possible through the API).
+        results = [{**item, "outcome": OUTCOME_NO_CASE} for item in kept_deadlines]
+    suggestion.raw_response = {**suggestion.raw_response, "deadlines": results}
     db.commit()
     db.refresh(suggestion)
     return suggestion
@@ -664,6 +692,34 @@ def list_case_suggestions(
     )
 
 
+LEGACY_DEADLINE_DESCRIPTION = "Aus Dokumentanalyse übernommen"
+
+
+def _suggest_legacy_deadline(
+    db: Session,
+    case: models.Case,
+    user: models.User,
+    suggestion: models.AIDocumentSuggestion,
+) -> None:
+    """An analysis from before prompt v11 holds one deadline and no list.
+
+    On approval that date becomes a suggested deadline (type Sonstige), so it
+    is not lost; a person confirms it in the deadline list. Same duplicate
+    check as the analysis. Does not commit.
+    """
+    raw = suggestion.raw_response if isinstance(suggestion.raw_response, dict) else {}
+    if isinstance(raw.get("deadlines"), list) or suggestion.suggested_deadline is None:
+        return
+    results = store_suggested_deadlines(db, case, user, suggestion, [{
+        "due_date": suggestion.suggested_deadline.isoformat(),
+        "deadline_type": OTHER_TYPE,
+        "description": LEGACY_DEADLINE_DESCRIPTION,
+        "source_page": None,
+        "source_passage": suggestion.deadline_source,
+    }])
+    suggestion.raw_response = {**raw, "deadlines": results}
+
+
 @router.post("/ai-suggestions/{suggestion_id}/approve")
 def approve_suggestion(
     suggestion_id: int,
@@ -692,7 +748,6 @@ def approve_suggestion(
     try:
         suggestion.suggested_summary = payload.summary
         suggestion.suggested_latest_development = payload.latest_development
-        suggestion.suggested_deadline = payload.deadline
         suggestion.suggested_next_action = payload.next_action
         if approved_risk is not None:
             suggestion.suggested_risk = approved_risk.value
@@ -701,17 +756,10 @@ def approve_suggestion(
         if normalized_role == "Manager" and case.status != "Completed":
             if payload.next_action is not None:
                 case.next_action = payload.next_action.strip() or None
-            if payload.deadline is not None:
-                # Added to the deadline list; no longer replaces an earlier
-                # Hauptfrist (step 25).
-                add_confirmed_deadline(
-                    db, case, current_user, payload.deadline,
-                    description="Aus Dokumentanalyse übernommen",
-                    source_document_id=document.id,
-                    source_passage=suggestion.deadline_source,
-                    source_suggestion_id=suggestion.id,
-                )
-                sync_primary_deadline(db, case)
+
+        # Deadlines are not taken over here: the analysis has put them into
+        # the deadline list as suggestions, confirmed there (step 25, part 3).
+        _suggest_legacy_deadline(db, case, current_user, suggestion)
 
         document.case_id = case.id
         db.query(models.DocumentChunk).filter(
@@ -734,14 +782,6 @@ def approve_suggestion(
         if payload.latest_development:
             approved_changes.append(
                 f"Letzte Entwicklung: {payload.latest_development}"
-            )
-        if payload.deadline:
-            approved_changes.append(
-                (
-                    f"Offene Frist übernommen: {payload.deadline.strftime('%d.%m.%Y')}"
-                    if normalized_role == "Manager"
-                    else f"Erkannte Frist bestätigt: {payload.deadline.strftime('%d.%m.%Y')}"
-                )
             )
         if payload.next_action:
             approved_changes.append(

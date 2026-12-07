@@ -1980,13 +1980,13 @@ Counts: backend 982 → 997 passing, frontend 695 → 709, type check clean.
 | --- | --- | --- | --- |
 | 1. Deadline list | Table `case_deadlines`, migration of `primary_deadline`, preparation lead per type, API, "Fristen" in Was ist zu tun?. The ranking is unchanged. | `sql/case_deadlines.sql`, the only schema change of the step | Done in code on 7 December |
 | 2. Ranking and dashboards | `case_ranking` uses every open deadline (confirmed and suggested), with the preparation start as the relevant date. Heute wichtig and Diese Woche show the deadline, its type, "Vorbereitung ab …" and "unbestätigt". Diese Woche gets back "Eine unbestätigte Frist wird nicht als gesichert dargestellt." | None | Done in code on 7 December |
-| 3. Extraction | The document analysis returns every deadline of a document (type, date, description, verbatim passage, page); they are stored as `suggested`. A new analysis outdates only suggestions of the same document. KI-Prüfung points to the deadline list. New prompt version. | None (uses the columns from part 1) | Open |
+| 3. Extraction | The document analysis returns every deadline of a document (type, date, description, verbatim passage, page); they are stored as `suggested`. A new analysis outdates only suggestions of the same document. KI-Prüfung points to the deadline list. New prompt version. | None (uses the columns from part 1) | Done in code on 7 December |
 
 Part 3 keeps dates that are not deadlines out in four ways:
 - **The prompt** defines a deadline as a future date by which someone in the case must act, or from which a legal consequence follows. It names what is not a deadline: document and invoice dates, service and delivery periods, instalment periods, dates mentioned only as history, and offers that had already expired.
 - **A verbatim quote** containing the date is required for each item.
 - **A code check** after the call drops an item whose quote is not in the analysed text or does not contain the date. The drop is noted in `uncertainty_notes`.
-- **No duplicates:** nothing is suggested when the case already has an open or rejected deadline with the same date and type.
+- **No duplicates:** nothing is suggested when the case already has an open, rejected or done deadline with the same date and type. Done deadlines were added on 7 December, so a finished deadline is not proposed again.
 
 ### Part 1: deadline list (done in code on 7 December)
 
@@ -2046,6 +2046,7 @@ Part 3 keeps dates that are not deadlines out in four ways:
   - The same value, or none together with Completed, is ignored. That is what an older open browser tab sends.
 - **Approval of a document analysis** (Manager, as before): the deadline is added as a confirmed deadline with document, passage and suggestion.
   - **Behaviour change:** it no longer overwrites an earlier Hauptfrist. Both are kept, and the Hauptfrist is the earlier one. An outdated deadline must be marked done or rejected in the list.
+  - **Since part 3** the approval adds no deadline. The analysis has already put the document's deadlines into the list as suggestions (see part 3).
 - **Approval of the management summary** (Manager): `open_deadline` is added as a confirmed "Sonstige" deadline, described by `deadline_comment`.
 
 **Interface:**
@@ -2154,6 +2155,109 @@ Old-code check on a scratch copy of HEAD 59921c9 with only the new and changed t
 
 Counts: backend 1036 → 1055 passing, frontend 723 → 730, type check clean.
 
+### Part 3: extraction (done in code on 7 December)
+
+No schema change. Rows are written into the part 1 columns `source_document_id`, `source_page`, `source_passage` and `source_suggestion_id`.
+
+**AI answer** (`schemas.DocumentAIAnalysis`, prompt `document-analysis-v11-deadline-list`):
+- `deadlines` is a list. Each item has `deadline_type` (the seven types), `due_date`, `description`, `source_quote` and `page`.
+- It replaces `recognized_deadline` and `deadline_source`.
+- The prompt block `DEADLINE_RULES` (`prompts/document_analysis.py`) holds the positive definition and the named exclusions:
+  - **Positive definition:** a date by which someone in the case must act, or from which a legal consequence follows.
+  - **Named exclusions:** document and letter dates, invoice dates, service and delivery periods, instalment periods, history, and offers or deadlines already expired at the document date.
+- Only deadlines of the new document are wanted.
+- The date must be written in the text. A deadline that can only be computed ("14 Tage nach Zugang") goes into `uncertainty_notes`.
+- The quote is one or two verbatim sentences that contain the date.
+
+**Code check** (`services/deadline_extraction.py`, `vet_deadlines`). An item is dropped, with a German line in `uncertainty_notes`, when:
+- its quote is not in the analysed text. That means the analysed document's own chunks in the context; a quote from another document of the case does not count;
+- its quote does not contain the date;
+- its year is before 1000.
+
+How the comparison works:
+- Whitespace, case, typographic quotes and dashes, soft hyphens and hyphens at line breaks are ignored.
+- The date is recognised as 15.01.2027, 15.1.2027, 15.01.27, 15. Januar 2027, 15. Jan. 2027 (März/Maerz) or 2027-01-15.
+- A date without a year in the quote ("bis 15.01.") is dropped.
+
+What the check cannot do:
+- It cannot recognise a correctly quoted date that is not a deadline, for example the invoice date quoted correctly. Keeping those out is the prompt's part (staging check below).
+
+Where the page comes from:
+- From the chunk that holds the quote. The model's page is used only when the quote spans two chunks.
+
+The same date and type twice in one answer becomes one item.
+
+**Storing** (`store_suggested_deadlines`, called in `run_document_analysis`; the "KI analysieren" button and the automatic analysis after upload both use it):
+- Each remaining item becomes a `suggested` row of the document's case:
+  - source document, page, passage (the quote) and suggestion;
+  - the default lead of its type;
+  - `created_by` is the person who ran the analysis, which for the worker is the owner of the upload.
+- **No duplicates:** no row is added when the case has a deadline with the same date and type in status suggested, confirmed, rejected or done. A rejected deadline is therefore never proposed again. The same date with another type is a new suggestion.
+- **History:** one entry "KI-Fristen vorgeschlagen" per analysis that adds rows, with the file and one line per deadline. The "KI-" prefix keeps it out of the management context.
+- After adding rows, `sync_primary_deadline` runs as after every deadline change. Suggested rows do not change the Hauptfrist.
+
+**`raw_response`:**
+- `deadlines` holds the checked items with their `outcome`:
+  - `suggested`;
+  - `duplicate`;
+  - `no_case`, for a document without a case. That is possible only through the API; nothing is stored.
+- `ai_deadlines` holds the model's own list before the check.
+- `suggested_deadline` and `deadline_source` take the earliest checked deadline, for the management context and its deadline check.
+
+**Outdating:** a new analysis sets only earlier Pending analyses of the **same document** to Outdated. After a batch every document's analysis stays Pending, and all their deadlines are in the list.
+
+**Approval** (`POST /ai-suggestions/{id}/approve`):
+- It confirms no deadline any more, and it does not overwrite `suggested_deadline`.
+- `deadline` is no longer part of the payload. An older open tab that still sends it is ignored.
+- The history lines "Offene Frist übernommen" and "Erkannte Frist bestätigt" are removed.
+- **Older analyses** (before v11, no `deadlines` list): on approval their single `suggested_deadline` becomes a suggested row of type Sonstige, with `deadline_source` as passage and the same duplicate check, so it is not lost.
+
+**API:** `AISuggestionResponse.extracted_deadlines` contains date, type, description, page, passage and outcome. Older analyses return `[]`.
+
+**Interface (KI-Prüfung, `KITab.tsx`):**
+- The date field "Erkannte Frist" and the line "Fristquelle" are replaced by "Fristen aus diesem Dokument":
+  - each deadline as "Antwortfrist · 15.1.2027 – description (S. 2)";
+  - "bereits in der Fristenliste" for a duplicate;
+  - "Keine Fristen erkannt" when there are none.
+  - Below: "Fristen werden unter „Was ist zu tun?“ bestätigt." and the button "Zur Fristenliste", which opens Was ist zu tun?.
+- An older analysis reads "Erkannte Frist (ältere Analyse): … – wird bei Bestätigung als unbestätigte Frist in die Fristenliste übernommen."
+- The confirmed analysis shows the same list, read-only.
+- With several pending analyses: "Weitere Dokumentanalysen zur Prüfung: n". They are shown one at a time, newest first.
+- The management summary's "Offene Frist" is unchanged (open follow-up below).
+
+**Tests:**
+- Backend:
+  - New `tests/test_deadline_extraction.py` (27). Mocked AI answers with these traps:
+    - an invoice date with an invented quote;
+    - an instalment date under another date than the quoted one;
+    - an expired offer, paraphrased;
+    - a quote missing from the text;
+    - a quote from another document;
+    - the same deadline twice;
+    - duplicates of a confirmed, a rejected and a done deadline;
+    - the same date with another type.
+  - Further tests in the same file:
+    - re-analysis without duplicates;
+    - a rejected suggestion not proposed again;
+    - outdating per document;
+    - approval without a deadline, including the older payload with `deadline`;
+    - an older analysis on approval;
+    - a document without a case;
+    - the prompt text and the JSON schema;
+    - the date forms and the quote comparison.
+  - `tests/test_auto_analysis.py` (+1): the worker stores the suggestions and drops the invoice-date trap.
+- Existing tests changed on purpose:
+  - `test_case_deadlines.py`: `test_approving_a_later_document_deadline_keeps_the_earlier_hauptfrist` becomes `test_approving_an_older_document_analysis_suggests_its_deadline`. The row is now `suggested` (type Sonstige) instead of confirmed.
+  - `test_prompt_output_format.py::test_prompt_versions_raised`: v10 → v11.
+  - `test_auto_analysis.py`: `case_deadlines` and `history` added to the SQLite tables (setup only).
+- Frontend: new `tests/KITabDeadlines.test.tsx` (8).
+
+Old-code check on a scratch copy of HEAD 111f057 with only the new and changed test files:
+- **Backend:** all 30 new and changed tests fail; the other 1053 pass.
+- **Frontend:** all 8 new tests fail; the other 730 pass.
+
+Counts: backend 1055 → 1083 passing, frontend 730 → 738, type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -2237,16 +2341,22 @@ Checks for the deadline list (section "Several deadlines per case (step 25)", pa
 - [ ] Run `sql/case_deadlines.sql` before deploying the backend. Then the check query at the end of the file returns 0, and running the file a second time adds no rows.
 - [ ] Every case with a Hauptfrist shows it in Was ist zu tun? as "Sonstige" with "Aus bisheriger Hauptfrist übernommen". Heute wichtig, Diese Woche and Alle Vorgänge show the same order as before the deployment.
 - [ ] As Manager: add a second, later deadline; the Hauptfrist stays. Mark the first one done; the Hauptfrist moves to the second. As User or Viewer: no buttons.
-- [ ] Approve a document analysis with a later deadline: it appears as a confirmed deadline with its source, and the earlier Hauptfrist stays.
+- [ ] Approve a document analysis with a later deadline: it appears as a confirmed deadline with its source, and the earlier Hauptfrist stays. Superseded by part 3: approval adds no deadline; check instead that a Pending analysis from before the deployment adds its deadline as "unbestätigt" on approval.
 
 Checks for ranking and dashboards (same section, part 2):
 
 - [ ] On real data, Heute wichtig and Diese Woche show the deciding deadline with type, "Vorbereitung ab …" and, for a suggested one, "unbestätigt". A Verjährung or Gerichtsfrist whose preparation has started ranks Hoch although its due date is weeks away. Check with a lawyer that this order is wanted.
 - [ ] `GET /dashboard/today` on the real PostgreSQL database: four queries, and the response time is unchanged for the number of cases in production.
 
+Checks for the extraction (same section, part 3):
+
+- [ ] Analyse five real documents with several deadlines and typical traps: an invoice with a payment term, an instalment plan, a letter that names an expired offer, a court summons and a contract with a notice period. Every real deadline appears as "unbestätigt" with the right type, page and passage. No invoice date, instalment date, delivery period, history date or expired offer appears; they are the prompt's part, which the code check cannot catch when the quote is correct. Record how many items `uncertainty_notes` reports as dropped and why.
+- [ ] Upload a batch of five documents into one case through the worker. All five analyses stay "Prüfung ausstehend" and the deadlines of all five are in the list.
+- [ ] Analyse one of them again with "KI analysieren": no deadline appears twice, and a rejected one does not come back.
+
 ## Open follow-ups from the audit work
 
-Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages". Four more came from the automatic analysis after upload on 4 December (the rows before the last).
+Twelve gaps were noticed while fixing P1; all were deliberately left for later. None loses content silently; each is small. A thirteenth, from the monitoring step (older log lines with names in them), is fixed; see "Log lines without personal data". A fourteenth came from the deployment on 3 December (last row); it is fixed. A fifteenth, from the KI-Chat history list (more than 200 messages), is fixed; see "KI-Chat: follow-up search text and newest 200 messages". Four more came from the automatic analysis after upload on 4 December (the rows before the last). One of them, the outdating of Pending suggestions by a batch, was fixed in step 25, part 3, which added three new rows after it.
 
 | Follow-up | Effect today |
 | --- | --- |
@@ -2265,7 +2375,10 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | Automatic analysis in the cron runner | `routes/cron_processing.py` indexes but neither routes nor analyses automatically; only the worker does. A document indexed by the cron runner keeps the button flow. |
 | Automatic assignment in the worker | Fixed in the repo on 4 December; **`backend/sql/routing_auto_assignment.sql` must be run in Supabase by hand** (after `case_routing_events.sql` and `routing_correction_fix.sql`), until then the problem stays in production. The worker writes `event_type="auto_assignment"`, but the check in `sql/routing_correction_fix.sql` allowed only `suggestion`, `confirmation` and `correction` (confirmed in production). The insert failed and was rolled back, so the document stayed unassigned and only documents assigned at upload were analysed automatically. The new file drops and re-adds `document_case_routing_events_event_type_check` with `auto_assignment` added: same name, widens only, safe to run again. Regression test: `tests/test_correction_consistency.py` checks that every routing `event_type` written in `app/` and `scripts/` is allowed by the newest SQL file that defines the check; it fails on the old code. Still open: the failure is logged with `log.exception` in the worker, which breaks the log rule. |
 | `POST /documents/{id}/analyze` without a case check | The endpoint checks only the role (`require_editor`), not `require_case_edit` on the document's case. The worker checks edit rights before it analyses. "Erneut analysieren" uses the endpoint unchanged. Found on 4 December. |
-| Pending suggestions outdated by a batch | With automatic analysis, each new document analysis sets the other Pending suggestions of the case to Outdated (`run_document_analysis`, `routes/ai.py`). After a batch, KI-Prüfung shows only the newest analysis; the others stay approvable through the API but are not shown. The step "several deadlines per case" must remove this outdating, so that no deadline from a batch is hidden. Found on 4 December. Planned as part 3 of step 25 (section "Several deadlines per case (step 25)"); part 1 does not change it yet. |
+| Pending suggestions outdated by a batch | Fixed in step 25, part 3 (7 December). A new analysis outdates only earlier analyses of the same document, so after a batch every analysis stays Pending and KI-Prüfung shows them one after another. Every deadline of every document is in the deadline list as a suggestion. Regression test: `tests/test_deadline_extraction.py::test_a_new_analysis_outdates_only_analyses_of_the_same_document`. Found on 4 December. |
+| Management summary "Offene Frist" | Approving a management summary still adds its `open_deadline` as a confirmed "Sonstige" deadline (part 1). Step 25, part 3 changed only the document analysis (decision of 7 December). Decide whether the summary should also only point to the deadline list. |
+| Suggested deadlines after a re-analysis | When a re-analysis of a document no longer finds a deadline, the suggested row from the earlier analysis stays in the list until someone rejects it. A new analysis adds no duplicate (same date and type). Found in step 25, part 3. |
+| Deadlines of an analysed document without a case | `POST /documents/{id}/analyze` on a document without a case keeps its checked deadlines in `raw_response` (`outcome: no_case`) and stores no rows; approving it later does not add them. Neither button nor the worker analyses such a document. Found in step 25, part 3. |
 | `DATABASE_URL` without `+psycopg` | Fixed. `get_database_url` (`app/database.py`) refuses a `postgresql://` or `postgres://` URL at start with a clear message that the URL must start with `postgresql+psycopg://` (psycopg 3 only), instead of the hard-to-read import error for psycopg2 (the cause of the incident on 3 December). The old `postgres://` → `postgresql://` rewrite is removed; the message never contains the URL. Regression test: `tests/test_database_url.py`. |
 
 ## Decisions and support needed

@@ -3,7 +3,30 @@ from __future__ import annotations
 from app.prompts.common import CORE_RULES, HUMAN_REVIEW_RULE
 
 
-DOCUMENT_ANALYSIS_PROMPT_VERSION = "document-analysis-v10-short-action-risk"
+DOCUMENT_ANALYSIS_PROMPT_VERSION = "document-analysis-v11-deadline-list"
+
+
+# Step 25, part 3 (docs/plan.md, "Several deadlines per case"): every deadline
+# of the document, with a verbatim quote that the code checks afterwards
+# (services/deadline_extraction.py).
+DEADLINE_RULES = """
+Für `deadlines` gelten folgende Regeln:
+- Eine Frist ist ein Datum, bis zu dem jemand im Fall handeln muss (zum Beispiel antworten, zahlen, einreichen, widersprechen, Stellung nehmen, erscheinen), oder ab dem eine rechtliche Folge eintritt (zum Beispiel Verjährung, Verzug, Wirksamkeit einer Kündigung, Ausschluss eines Rechts).
+- Erfasse jede solche Frist des neuen Dokuments als eigenen Eintrag, auch wenn es mehrere sind. Fristen aus anderen Quellen des Kontexts gehören nicht in `deadlines`.
+- Keine Fristen sind:
+  - das Datum des Dokuments oder Schreibens,
+  - Rechnungsdaten,
+  - Leistungs- und Lieferzeiträume,
+  - Raten-, Abrechnungs- und Zahlungszeiträume einer Ratenvereinbarung,
+  - Daten, die nur den bisherigen Verlauf beschreiben,
+  - Angebote oder Fristen, die zum Datum des Dokuments bereits abgelaufen waren.
+- Das Datum muss im Dokument ausdrücklich genannt sein. Eine nur berechenbare Frist (zum Beispiel „innerhalb von 14 Tagen nach Zugang“) ist kein Eintrag; nenne sie stattdessen in `uncertainty_notes`.
+- `source_quote`: wörtliches Zitat aus dem neuen Dokument, ein bis zwei Sätze, das das Datum enthält. Übernimm den Text unverändert, ohne Kürzung, Auslassung oder Umformulierung.
+- `page`: die Seite der Quelle, aus der das Zitat stammt.
+- `deadline_type`: Antwortfrist, Zahlungsfrist, Gerichtsfrist, Gerichtstermin, Vertragsfrist, Verjährung; passt keine Art, Sonstige.
+- `description`: was bis zu diesem Datum zu tun ist oder was dann eintritt, höchstens etwa 10 Wörter.
+- Enthält das Dokument keine Frist, gib eine leere Liste zurück.
+""".strip()
 
 
 SYSTEM_PROMPT = f"""
@@ -42,7 +65,7 @@ Eine fehlende übergreifende Fallverantwortung allein rechtfertigt kein hohes Ri
 
 Bewerte `suggested_risk` als aktuelles Restrisiko (High/Medium/Low) und `suggested_status` nach aktuellem Arbeitsstand (New/Under Review/In Progress/Waiting/Completed/Critical), jeweils mit Begründung. Aufbau von `risk_reason`: Der erste Satz hat höchstens etwa 15 Wörter und benennt den kritischen Punkt; Einzelheiten folgen erst danach.
 
-Nur eindeutig noch offene Fristen übernehmen; sonst null.
+{DEADLINE_RULES}
 
 Interne Dokument-/Chunk-IDs nur in strukturierten Quellenfeldern, nie im Fließtext.
 

@@ -15,7 +15,7 @@ export type AISuggestionApprovalPayload = {
   selected_case_id: number;
   summary: string | null;
   latest_development: string | null;
-  deadline: string | null;
+  // No deadline: deadlines are confirmed in the deadline list (step 25, part 3).
   next_action: string | null;
   risk: RiskLevel | null;
   risk_reason: string | null;
