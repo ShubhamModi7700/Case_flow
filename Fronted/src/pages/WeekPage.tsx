@@ -7,8 +7,10 @@ import {
   CARD_CLASS,
   ClassificationBadge,
   DATE_KIND_LABEL,
+  DeadlineLine,
   LoadError,
   caseTitle,
+  isOptionalRankingDeadline,
   isRankedCaseItem,
 } from "../components/ranking/rankingDisplay";
 import type {
@@ -25,9 +27,11 @@ import { addDays, formatApiDate } from "../utils/apiDate";
 // once under its earliest date in that window. The window start is derived
 // from the API's `today`, never from the browser clock.
 //
-// Left out on purpose: the simulation's "Eine unbestätigte Frist wird nicht als
-// gesichert dargestellt" - the data has no "confirmed deadline" status
-// (docs/plan.md).
+// A deadline counts with its preparation start and its due date (step 25,
+// part 2). Each card shows the deadline it is listed under, or else the case's
+// deciding deadline, with "unbestätigt" for a suggested one.
+
+export const UNCONFIRMED_NOTE = "Eine unbestätigte Frist wird nicht als gesichert dargestellt.";
 
 function isWeekItem(value: unknown): value is DashboardWeekItem {
   if (!isRankedCaseItem(value)) return false;
@@ -35,7 +39,8 @@ function isWeekItem(value: unknown): value is DashboardWeekItem {
   return (
     typeof item.entry_kind === "string" &&
     Object.prototype.hasOwnProperty.call(DATE_KIND_LABEL, item.entry_kind) &&
-    typeof item.entry_step === "string"
+    typeof item.entry_step === "string" &&
+    isOptionalRankingDeadline(item.entry_deadline)
   );
 }
 
@@ -150,6 +155,9 @@ export default function WeekPage() {
           ))}
         </div>
       )}
+
+      {/* p. 2: below the cards. */}
+      <p className="mt-8 text-[15px] text-muted">{UNCONFIRMED_NOTE}</p>
     </div>
   );
 }
@@ -176,6 +184,7 @@ function WeekGroup({ group }: { group: DashboardWeekGroup }) {
 function WeekCard({ item, day }: { item: DashboardWeekItem; day: string }) {
   const title = caseTitle(item);
   const step = `${DATE_KIND_LABEL[item.entry_kind]} · ${item.entry_step}`;
+  const deadline = item.entry_deadline ?? item.deadline ?? null;
 
   // Long titles and steps are cut after two lines, as on Heute wichtig; the
   // full text stays in the DOM and in the title attribute.
@@ -198,6 +207,7 @@ function WeekCard({ item, day }: { item: DashboardWeekItem; day: string }) {
         <p title={step} className="mt-1 line-clamp-2 break-words text-[17px] text-muted">
           {step}
         </p>
+        {deadline && <DeadlineLine deadline={deadline} className="mt-1 text-[15px] text-muted" />}
       </div>
       {/* p. 2: a wide filled box at the right, 263 x 45 px. */}
       <ClassificationBadge

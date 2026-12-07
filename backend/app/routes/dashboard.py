@@ -9,7 +9,7 @@ from app.auth import get_current_user
 from app.database import get_db
 from app.clock import berlin_today
 from app.services.case_access import scope_case_query
-from app.services.case_ranking import load_ranking, ranked_item_fields, week_groups
+from app.services.case_ranking import deadline_fields, load_ranking, ranked_item_fields, week_groups
 
 router = APIRouter(
     prefix="/dashboard",
@@ -55,6 +55,7 @@ def dashboard_week(
                         **ranked_item_fields(item),
                         entry_kind=entry.kind,
                         entry_step=entry.step,
+                        entry_deadline=deadline_fields(entry.deadline),
                     )
                     for item, entry in entries
                 ],

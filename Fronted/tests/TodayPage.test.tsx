@@ -568,6 +568,52 @@ describe("invalid API answer", () => {
   });
 });
 
+describe("deciding deadline (step 25, part 2)", () => {
+  const antwortfrist = {
+    due_date: "2026-11-19", deadline_type: "Antwortfrist",
+    preparation_start: "2026-11-16", status: "confirmed" as const,
+  };
+
+  it("shows date, type and preparation start of the deciding deadline", async () => {
+    mockToday(response([
+      { ...simulation[0], deadline: antwortfrist },
+      { ...simulation[1], deadline: null },
+      simulation[2],
+    ]));
+    open();
+
+    const [first, second, third] = await rows();
+    const line = within(first).getByTestId("ranking-deadline");
+    expect(line.textContent).toBe("Antwortfrist · 19.11.2026 · Vorbereitung ab Mo., 16.11.2026");
+    expect(within(first).queryByText("unbestätigt")).toBeNull();
+    // No open deadline (null) or an older API (field missing): no line.
+    expect(within(second).queryByTestId("ranking-deadline")).toBeNull();
+    expect(within(third).queryByTestId("ranking-deadline")).toBeNull();
+  });
+
+  it("marks a suggested deadline as unbestätigt", async () => {
+    mockToday(response([{ ...simulation[0], deadline: { ...antwortfrist, status: "suggested" } }]));
+    open();
+
+    const [first] = await rows();
+    const line = within(first).getByTestId("ranking-deadline");
+    expect(within(line).getByText("unbestätigt").className).toContain("bg-warning-soft");
+    expect(line.getAttribute("title")).toBe(
+      "Antwortfrist · 19.11.2026 · Vorbereitung ab Mo., 16.11.2026 · unbestätigt",
+    );
+  });
+
+  it("rejects a malformed deadline", () => {
+    expect(isDashboardTodayData(response([{ ...simulation[0], deadline: antwortfrist }]))).toBe(true);
+    expect(
+      isDashboardTodayData(response([{ ...simulation[0], deadline: { ...antwortfrist, status: "done" as never } }])),
+    ).toBe(false);
+    expect(
+      isDashboardTodayData(response([{ ...simulation[0], deadline: { ...antwortfrist, due_date: "morgen" } }])),
+    ).toBe(false);
+  });
+});
+
 describe("greeting and API dates", () => {
   it("greets by time of day", () => {
     expect(greetingFor(7)).toBe("Guten Morgen.");

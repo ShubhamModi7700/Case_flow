@@ -14,3 +14,8 @@ BERLIN = ZoneInfo("Europe/Berlin")
 
 def berlin_today(now: datetime | None = None) -> date:
     return (now or datetime.now(BERLIN)).astimezone(BERLIN).date()
+
+
+def format_calendar_date(value: date) -> str:
+    """Format years including legacy years 0001-0999 without ambiguity."""
+    return f"{value.day:02d}.{value.month:02d}.{value.year:04d}"

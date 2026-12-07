@@ -40,6 +40,7 @@ TABLES = [
     models.Document.__table__,
     models.AIDocumentSuggestion.__table__,
     models.CaseAISummary.__table__,
+    models.CaseDeadline.__table__,  # read by the ranking since step 25, part 2
 ]
 
 TODAY = date(2026, 11, 18)
@@ -151,10 +152,12 @@ def mixed(world):
     return world
 
 
-EXPECTED_ORDER = ["Delta", "Theta", "Gamma", "Iota", "Eta", "Beta", "Kappa", "Lambda", "Alpha"]
+# Step 25 part 2: Lambda's Hauptfrist 27.11. starts its preparation on 24.11.
+# (3 working days), so it is Mittel after Gamma (was Geplant before Alpha).
+EXPECTED_ORDER = ["Delta", "Theta", "Gamma", "Lambda", "Iota", "Eta", "Beta", "Kappa", "Alpha"]
 EXPECTED_CLASS = {
-    "Delta": "Hoch", "Theta": "Hoch", "Gamma": "Mittel", "Iota": "Mittel", "Eta": "Mittel",
-    "Beta": "Im Blick", "Kappa": "Im Blick", "Lambda": "Geplant", "Alpha": "Geplant",
+    "Delta": "Hoch", "Theta": "Hoch", "Gamma": "Mittel", "Lambda": "Mittel", "Iota": "Mittel",
+    "Eta": "Mittel", "Beta": "Im Blick", "Kappa": "Im Blick", "Alpha": "Geplant",
 }
 
 
@@ -228,6 +231,7 @@ def test_dashboard_week_groups_by_date_once_per_case(mixed):
         d(1).isoformat(): ["Delta"],
         d(2).isoformat(): ["Beta", "Kappa"],
         d(5).isoformat(): ["Gamma"],
+        d(6).isoformat(): ["Lambda"],  # preparation start of 27.11. (step 25 part 2)
     }
     assert [group["day"] for group in body["groups"]] == sorted(groups)
     gamma = body["groups"][2]["items"][0]
@@ -241,8 +245,10 @@ def test_week_lists_a_case_under_its_earliest_date_inside_the_window(world):
     world.add(new_case("Heute", primary_deadline=d(0), follow_up_date=d(1)),
               new_case("Spaeter", primary_deadline=d(8)))
     body = world.get("/dashboard/week")
+    # Step 25 part 2: "Spaeter" (due 26.11.) is listed under its preparation start 23.11.
     assert [(group["day"], world.names(group["items"], "case_id")) for group in body["groups"]] == [
         (d(1).isoformat(), ["Heute"]),
+        (d(5).isoformat(), ["Spaeter"]),
     ]
     item = body["groups"][0]["items"][0]
     assert item["next_date"] == d(0).isoformat() and item["entry_kind"] == "follow_up"
@@ -339,15 +345,76 @@ def test_query_count_is_constant_for_dashboard_endpoints(world, count):
     world.add(
         *[models.Task(case_id=case_id, title="Aufgabe", due_date=d(2), status="Open") for case_id in case_ids],
         *[document(case_id, datetime(2026, 11, 18, 8, 0, tzinfo=timezone.utc)) for case_id in case_ids],
+        *[deadline(case_id, d(index % 20), status="suggested" if index % 2 else "confirmed")
+          for index, case_id in enumerate(case_ids)],
     )
-    assert _count_queries(world, "/dashboard/today") == 3
-    assert _count_queries(world, "/dashboard/week") == 3
-    # /cases: 1 filtered query + 3 ranking queries + the existing per-case
+    # Step 25 part 2: four ranking queries (cases, tasks, documents, deadlines; was three).
+    assert _count_queries(world, "/dashboard/today") == 4
+    assert _count_queries(world, "/dashboard/week") == 4
+    # /cases: 1 filtered query + 4 ranking queries + the existing per-case
     # load of access entries during serialization (manager: no edit check).
-    assert _count_queries(world, "/cases/", sort="priority") == 4 + count
+    assert _count_queries(world, "/cases/", sort="priority") == 5 + count
     world.user = models.User(id=2, role="User", is_active=True, full_name="Ben")
     # Non-manager: plus the existing per-case edit-permission query.
-    assert _count_queries(world, "/cases/", sort="priority") == 4 + 2 * count
+    assert _count_queries(world, "/cases/", sort="priority") == 5 + 2 * count
+
+
+def deadline(case_id, due, type="Sonstige", lead=3, status="confirmed"):
+    return models.CaseDeadline(case_id=case_id, due_date=due, deadline_type=type,
+                               preparation_lead_days=lead, status=status, created_at=OLD)
+
+
+def test_dashboard_rows_show_the_deciding_deadline(world):
+    world.add(new_case("Fristen"), new_case("Ohne"), new_case("Alt", primary_deadline=d(9)))
+    fristen = world.ids["Fristen"]
+    world.add(
+        # Suggested Antwortfrist due Sun 22.11., preparation from Wed 18.11.
+        deadline(fristen, d(4), "Antwortfrist", status="suggested"),
+        deadline(fristen, d(30), "Gerichtsfrist", lead=10),
+        deadline(fristen, d(-1), status="done"),
+        deadline(fristen, d(-2), status="rejected"),
+    )
+    expected = {"due_date": d(4).isoformat(), "deadline_type": "Antwortfrist",
+                "preparation_start": d(0).isoformat(), "status": "suggested"}
+
+    items = {world.names([item], "case_id")[0]: item for item in world.get("/dashboard/today", limit=10)["items"]}
+    row = items["Fristen"]
+    assert row["deadline"] == expected
+    assert row["classification"] == "Hoch"
+    assert row["classification_reasons"] == ["Unbestätigte Frist am 22.11.2026"]
+    assert (row["next_date"], row["next_date_kind"]) == (d(4).isoformat(), "deadline")
+    assert items["Ohne"]["deadline"] is None
+    # A Hauptfrist without a row: "Sonstige", confirmed, 3 working days.
+    assert items["Alt"]["deadline"] == {"due_date": d(9).isoformat(), "deadline_type": "Sonstige",
+                                        "preparation_start": d(6).isoformat(), "status": "confirmed"}
+
+    week = world.get("/dashboard/week")
+    listed = {(group["day"], world.names([item], "case_id")[0]): item
+              for group in week["groups"] for item in group["items"]}
+    assert set(listed) == {(d(4).isoformat(), "Fristen"), (d(6).isoformat(), "Alt")}
+    card = listed[(d(4).isoformat(), "Fristen")]
+    assert card["entry_kind"] == "deadline" and card["entry_deadline"] == expected
+    assert card["deadline"] == expected
+
+    # The case list keeps its fields; the deadline is a dashboard field only.
+    assert all("deadline" not in item for item in world.get("/cases/", sort="priority"))
+
+
+def test_later_suggested_deadline_with_near_preparation_raises_a_case(world):
+    world.add(new_case("Erste", primary_deadline=d(10)), new_case("Zweite", primary_deadline=d(10)))
+    with world.factory() as db:
+        for name in ("Erste", "Zweite"):
+            db.add(deadline(world.ids[name], d(10)))
+        # Verjährung due 18.12., 20 working days back: preparation from 20.11.
+        db.add(deadline(world.ids["Zweite"], d(30), "Verjährung", lead=20, status="suggested"))
+        db.commit()
+    items = world.get("/dashboard/today", limit=10)["items"]
+    assert [(world.names([item], "case_id")[0], item["classification"]) for item in items] == [
+        ("Zweite", "Hoch"), ("Erste", "Mittel"),
+    ]
+    assert items[0]["deadline"]["deadline_type"] == "Verjährung"
+    assert items[0]["deadline"]["status"] == "suggested"
+    assert items[0]["classification_reasons"] == ["Unbestätigte Frist am 18.12.2026"]
 
 
 def test_old_task_worklist_endpoint_is_removed():

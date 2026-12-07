@@ -8,6 +8,7 @@ import {
   CARD_CLASS,
   ClassificationDot,
   DATE_KIND_LABEL,
+  DeadlineLine,
   LoadError,
   TODAY_MIN_ROWS,
   caseTitle,
@@ -298,6 +299,9 @@ function TodayRow({ item, today, primary }: TodayRowProps) {
           {dateLabel}
         </p>
         {reasons && <p className="sr-only">{reasons}</p>}
+        {item.deadline && (
+          <DeadlineLine deadline={item.deadline} className="mt-1 text-sm text-muted" />
+        )}
       </div>
 
       <Link

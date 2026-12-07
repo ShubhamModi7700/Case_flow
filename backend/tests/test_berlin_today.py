@@ -50,6 +50,7 @@ TABLES = [
     models.Document.__table__,
     models.AIDocumentSuggestion.__table__,
     models.CaseAISummary.__table__,
+    models.CaseDeadline.__table__,  # read by the ranking since step 25, part 2
 ]
 
 # Every module that reads the clock to decide deadline status (old or new code).
@@ -149,6 +150,7 @@ def world(request, monkeypatch):
         "factory": factory,
         "ids": ids,
         "berlin": berlin,
+        "season": request.param,
         "name": {value: key for key, value in ids.items()},
     }
     engine.dispose()
@@ -156,6 +158,17 @@ def world(request, monkeypatch):
 
 def _keys(world, items, field="id"):
     return [world["name"][item[field]] for item in items]
+
+
+# Since step 25, part 2 the ranking orders deadlines by their preparation start
+# (Sonstige: 3 working days before the due date). Winter: Berlin today is
+# Fri 16.01.2026, so "drei" (due Mon 19.01.) starts on Wed 14.01., before the
+# task overdue since 15.01. Summer: Thu 16.07.2026, "drei" (due Sun 19.07.)
+# starts on Wed 15.07., the task's date; the overdue task wins on score.
+RANKED = {
+    "winter": ["gestern", "heute", "drei", "aufgabe", "sieben"],
+    "summer": ["gestern", "heute", "aufgabe", "drei", "sieben"],
+}
 
 
 def test_case_list_filters_and_priority_use_berlin_today(world):
@@ -167,7 +180,7 @@ def test_case_list_filters_and_priority_use_berlin_today(world):
     assert set(_keys(world, overdue)) == {"gestern", "aufgabe"}
 
     ranked = client.get("/cases/", params={"sort": "priority"}).json()
-    assert _keys(world, ranked) == ["gestern", "aufgabe", "heute", "drei", "sieben"]
+    assert _keys(world, ranked) == RANKED[world["season"]]
 
 
 def test_dashboard_today_and_week_use_berlin_today(world):
@@ -176,10 +189,10 @@ def test_dashboard_today_and_week_use_berlin_today(world):
     home = client.get("/dashboard/today", params={"limit": 5}).json()
     assert home["today"] == world["berlin"].isoformat()
     assert home["total_open_cases"] == 5
-    assert _keys(world, home["items"], "case_id") == ["gestern", "aufgabe", "heute", "drei", "sieben"]
+    assert _keys(world, home["items"], "case_id") == RANKED[world["season"]]
     assert _keys(world, home["items"], "case_id") == _keys(world, ranked)
     assert [item["classification"] for item in home["items"]] == ["Hoch"] * 4 + ["Mittel"]
-    assert home["items"][2]["classification_reasons"] == ["Frist heute", "Wiedervorlage am "
+    assert home["items"][1]["classification_reasons"] == ["Frist heute", "Wiedervorlage am "
         + (world["berlin"] + timedelta(days=1)).strftime("%d.%m.%Y")]
 
     week = client.get("/dashboard/week").json()
@@ -188,7 +201,8 @@ def test_dashboard_today_and_week_use_berlin_today(world):
     assert groups == {
         (world["berlin"] + timedelta(days=1)).isoformat(): ["heute"],  # follow-up tomorrow
         (world["berlin"] + timedelta(days=3)).isoformat(): ["drei"],
-        (world["berlin"] + timedelta(days=7)).isoformat(): ["sieben"],
+        # Due on day 7 (Fri 23.01. / Thu 23.07.); preparation starts on day 4.
+        (world["berlin"] + timedelta(days=4)).isoformat(): ["sieben"],
     }
 
 

@@ -34,6 +34,7 @@ TABLES = [
     models.CaseAccess.__table__,
     models.Task.__table__,
     models.Document.__table__,
+    models.CaseDeadline.__table__,  # read by the ranking since step 25, part 2
 ]
 
 TODAY = date(2026, 11, 18)

@@ -2,9 +2,10 @@
 
 A deadline is ``suggested`` (from a document, shown as "unbestätigt"),
 ``confirmed``, ``rejected`` or ``done``. ``cases.primary_deadline`` stays as
-the "Hauptfrist" that ranking, risk, filters and the timeline read: it is the
-earliest confirmed deadline of an open case, written by
-``sync_primary_deadline`` after every change.
+the "Hauptfrist" that risk, filters and the timeline read: it is the earliest
+confirmed deadline of an open case, written by ``sync_primary_deadline`` after
+every change. The ranking (services/case_ranking.py, step 25 part 2) reads
+every open deadline with its ``preparation_start`` instead.
 
 Only Managers change deadlines (decision of 7 December 2026, provisional).
 """
@@ -17,7 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services.case_ranking import format_calendar_date
+from app.clock import format_calendar_date
 
 SUGGESTED, CONFIRMED, REJECTED, DONE = "suggested", "confirmed", "rejected", "done"
 DEADLINE_STATUSES = (SUGGESTED, CONFIRMED, REJECTED, DONE)

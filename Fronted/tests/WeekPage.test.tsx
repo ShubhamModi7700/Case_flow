@@ -249,6 +249,63 @@ describe("comparison with p. 2", () => {
   });
 });
 
+describe("deadlines (step 25, part 2)", () => {
+  const antwortfrist = {
+    due_date: "2026-11-19", deadline_type: "Antwortfrist",
+    preparation_start: "2026-11-16", status: "suggested" as const,
+  };
+  const verjaehrung = {
+    due_date: "2026-12-18", deadline_type: "Verjährung",
+    preparation_start: "2026-11-20", status: "confirmed" as const,
+  };
+
+  it("shows the deadline the card is listed under, marked unbestätigt when suggested", async () => {
+    mockWeek(week([
+      { day: "2026-11-19", items: [{ ...nordwerk, entry_deadline: antwortfrist, deadline: verjaehrung }] },
+    ]));
+    open();
+
+    const card = within(await screen.findByRole("listitem"));
+    const line = card.getByTestId("ranking-deadline");
+    expect(line.textContent).toBe("Antwortfrist · 19.11.2026 · Vorbereitung ab Mo., 16.11.2026unbestätigt");
+    expect(within(line).getByText("unbestätigt").className).toContain("bg-warning-soft");
+    expect(card.queryByText(/Verjährung/)).toBeNull();
+  });
+
+  it("falls back to the case's deciding deadline, and shows none without one", async () => {
+    mockWeek(week([
+      { day: "2026-11-20", items: [{ ...westpark, entry_deadline: null, deadline: verjaehrung }] },
+      { day: "2026-11-25", items: [rheinwerk] },
+    ]));
+    open();
+
+    await screen.findAllByRole("listitem");
+    const line = within(groupSection("20.11.2026")).getByTestId("ranking-deadline");
+    expect(line.textContent).toBe("Verjährung · 18.12.2026 · Vorbereitung ab Fr., 20.11.2026");
+    expect(within(line).queryByText("unbestätigt")).toBeNull();
+    expect(within(groupSection("25.11.2026")).queryByTestId("ranking-deadline")).toBeNull();
+  });
+
+  it("says below the list that an unconfirmed deadline is not shown as secured (p. 2)", async () => {
+    mockWeek(week([{ day: "2026-11-19", items: [nordwerk] }]));
+    open();
+
+    const note = await screen.findByText("Eine unbestätigte Frist wird nicht als gesichert dargestellt.");
+    const list = screen.getByRole("list");
+    expect(list.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("validates the deadline fields; items without them stay valid", () => {
+    const ok = (extra: Partial<DashboardWeekItem>) =>
+      isDashboardWeekData(week([{ day: "2026-11-19", items: [{ ...nordwerk, ...extra }] }]));
+    expect(ok({})).toBe(true);
+    expect(ok({ deadline: null, entry_deadline: null })).toBe(true);
+    expect(ok({ deadline: verjaehrung, entry_deadline: antwortfrist })).toBe(true);
+    expect(ok({ entry_deadline: { ...antwortfrist, preparation_start: "bald" } })).toBe(false);
+    expect(ok({ deadline: { ...verjaehrung, status: "rejected" as never } })).toBe(false);
+  });
+});
+
 describe("long texts from real data", () => {
   const LONG_STEP = Array.from(
     { length: 8 },

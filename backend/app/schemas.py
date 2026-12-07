@@ -446,6 +446,15 @@ class CaseDeadlineResponse(BaseModel):
     closed_at: datetime | None = None
 
 
+class RankingDeadline(BaseModel):
+    """An open deadline as a dashboard row shows it (step 25, part 2)."""
+
+    due_date: date
+    deadline_type: DeadlineType
+    preparation_start: date
+    status: Literal["suggested", "confirmed"]
+
+
 class RankedCaseItem(CaseRankingFields):
     case_id: int
     title: str
@@ -453,6 +462,8 @@ class RankedCaseItem(CaseRankingFields):
     responsible_person: str | None = None
     rank: int
     classification: RankingClass
+    # The open deadline that decides the row; none if the case has no open deadline.
+    deadline: RankingDeadline | None = None
 
 
 class DashboardToday(BaseModel):
@@ -467,6 +478,8 @@ class DashboardWeekItem(RankedCaseItem):
 
     entry_kind: RankingDateKind
     entry_step: str
+    # The deadline of the entry this item is listed under (entry_kind "deadline").
+    entry_deadline: RankingDeadline | None = None
 
 
 class DashboardWeekGroup(BaseModel):

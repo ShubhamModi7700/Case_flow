@@ -37,6 +37,14 @@ export interface DashboardData {
 export type RankingClass = "Hoch" | "Mittel" | "Im Blick" | "Geplant";
 export type RankingDateKind = "deadline" | "task" | "follow_up";
 
+// An open deadline as the dashboard rows show it (step 25, part 2).
+export interface RankingDeadline {
+  due_date: string;
+  deadline_type: string;
+  preparation_start: string;
+  status: "suggested" | "confirmed";
+}
+
 export interface RankedCaseItem {
   case_id: number;
   title: string;
@@ -48,6 +56,8 @@ export interface RankedCaseItem {
   next_step: string | null;
   next_date: string | null;
   next_date_kind: RankingDateKind | null;
+  // The open deadline that decides the row (dashboard endpoints only).
+  deadline?: RankingDeadline | null;
 }
 
 // GET /dashboard/today
@@ -63,6 +73,8 @@ export interface DashboardTodayData {
 export interface DashboardWeekItem extends RankedCaseItem {
   entry_kind: RankingDateKind;
   entry_step: string;
+  // The deadline of the entry the item is listed under (entry_kind "deadline").
+  entry_deadline?: RankingDeadline | null;
 }
 
 export interface DashboardWeekGroup {

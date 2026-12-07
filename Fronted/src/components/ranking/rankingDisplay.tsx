@@ -1,8 +1,16 @@
-import type { RankedCaseItem, RankingClass, RankingDateKind } from "../../types/dashboard";
+import type {
+  RankedCaseItem,
+  RankingClass,
+  RankingDateKind,
+  RankingDeadline,
+} from "../../types/dashboard";
+import { formatApiDate, formatApiWeekdayDate } from "../../utils/apiDate";
+import { UNCONFIRMED_LABEL } from "../case-detail/DeadlineList";
+import { Pill } from "../case-detail/TodoItemCard";
 
 // Display pieces shared by the case-level ranking pages
 // (Heute wichtig, Diese Woche, Alle Vorgänge): classification colours,
-// date kinds, case title, card style and the load error box.
+// date kinds, case title, deciding deadline, card style and the load error box.
 
 // One colour scheme for the Einstufung on every page, taken from the badges
 // on Alle Vorgänge (simulation p. 3): Hoch red, Mittel amber, Im Blick blue,
@@ -35,6 +43,25 @@ export const DATE_KIND_LABEL: Record<RankingDateKind, string> = {
 const CLASSES = new Set<string>(["Hoch", "Mittel", "Im Blick", "Geplant"]);
 export const API_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** True for a deadline as the dashboard endpoints send it. */
+export function isRankingDeadline(value: unknown): value is RankingDeadline {
+  if (typeof value !== "object" || value === null) return false;
+  const deadline = value as Record<string, unknown>;
+  return (
+    typeof deadline.due_date === "string" &&
+    API_DATE.test(deadline.due_date) &&
+    typeof deadline.preparation_start === "string" &&
+    API_DATE.test(deadline.preparation_start) &&
+    typeof deadline.deadline_type === "string" &&
+    (deadline.status === "suggested" || deadline.status === "confirmed")
+  );
+}
+
+/** A missing or null deadline is fine (no open deadline, or an older API). */
+export function isOptionalRankingDeadline(value: unknown): boolean {
+  return value === undefined || value === null || isRankingDeadline(value);
+}
+
 /** True for a ranked case as the dashboard endpoints send it. */
 export function isRankedCaseItem(value: unknown): value is RankedCaseItem {
   if (typeof value !== "object" || value === null) return false;
@@ -44,7 +71,38 @@ export function isRankedCaseItem(value: unknown): value is RankedCaseItem {
     typeof item.title === "string" &&
     typeof item.classification === "string" &&
     CLASSES.has(item.classification) &&
-    Array.isArray(item.classification_reasons)
+    Array.isArray(item.classification_reasons) &&
+    isOptionalRankingDeadline(item.deadline)
+  );
+}
+
+/** "Antwortfrist · 19.11.2026 · Vorbereitung ab Mo., 16.11.2026" */
+export function deadlineText(deadline: RankingDeadline): string {
+  return (
+    `${deadline.deadline_type} · ${formatApiDate(deadline.due_date)}` +
+    ` · Vorbereitung ab ${formatApiWeekdayDate(deadline.preparation_start)}`
+  );
+}
+
+type DeadlineLineProps = { deadline: RankingDeadline; className?: string };
+
+// The deadline that decides a row (step 25, part 2): date, type, preparation
+// start, and "unbestätigt" for a suggested deadline, as in "Fristen" on
+// Was ist zu tun?. A suggested deadline is never shown as secured.
+export function DeadlineLine({ deadline, className = "" }: DeadlineLineProps) {
+  const text = deadlineText(deadline);
+  const suggested = deadline.status === "suggested";
+  return (
+    <p
+      data-testid="ranking-deadline"
+      title={suggested ? `${text} · ${UNCONFIRMED_LABEL}` : text}
+      className={`flex min-w-0 items-center gap-2 ${className}`}
+    >
+      <span className="truncate">{text}</span>
+      {suggested && (
+        <Pill className="shrink-0 bg-warning-soft text-warning">{UNCONFIRMED_LABEL}</Pill>
+      )}
+    </p>
   );
 }
 

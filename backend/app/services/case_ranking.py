@@ -1,8 +1,13 @@
 """One ranking at case level for Heute wichtig, Diese Woche and Alle Vorgänge.
 
-One row per case: a case's open tasks feed into its row instead of appearing as
-separate rows. Each row carries rank, Einstufung (Hoch, Mittel, Im Blick,
-Geplant), the German reasons for it, the next step and the next relevant date.
+One row per case: a case's open tasks and open deadlines feed into its row
+instead of appearing as separate rows. Each row carries rank, Einstufung (Hoch,
+Mittel, Im Blick, Geplant), the German reasons for it, the next step, the next
+relevant date and the deadline that decides the row.
+
+Every open deadline of a case counts, confirmed and suggested (step 25, part
+2). The relevant date of a deadline is its preparation start
+(services/case_deadlines.preparation_start), not its due date.
 
 The classification rule is provisional (docs/plan.md, "Provisional ranking
 rule"). Every threshold and weight sits in the marked block below; callers only
@@ -17,23 +22,44 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import models
-from app.clock import BERLIN, berlin_today
+from app.clock import BERLIN, berlin_today, format_calendar_date  # noqa: F401 (re-exported)
+from app.services import case_deadlines as deadline_rules
 from app.services.case_access import scope_case_query
 
 
-def format_calendar_date(value: date) -> str:
-    """Format years including legacy years 0001-0999 without ambiguity."""
-    return f"{value.day:02d}.{value.month:02d}.{value.year:04d}"
+@dataclass(frozen=True)
+class RankingDeadline:
+    """One open deadline of a case as the ranking sees it."""
+
+    id: int  # 0 for a Hauptfrist that has no row in case_deadlines
+    due_date: date
+    deadline_type: str
+    preparation_start: date
+    status: str  # "confirmed" | "suggested"
+
+    @property
+    def suggested(self) -> bool:
+        return self.status == deadline_rules.SUGGESTED
 
 
 @dataclass(frozen=True)
 class DatedEntry:
-    """One relevant date of a case: its deadline, follow-up or an open task."""
+    """One date of a case: a deadline, its follow-up or an open task.
+
+    ``day`` is the date shown (a deadline's due date); ``relevant`` the date the
+    ranking orders by (a deadline's preparation start; otherwise ``day``).
+    """
 
     day: date
     kind: str  # "deadline" | "task" | "follow_up"
     step: str
     task_id: int | None = None
+    relevant: date | None = None
+    deadline: RankingDeadline | None = None
+
+    @property
+    def relevant_day(self) -> date:
+        return self.relevant or self.day
 
 
 @dataclass(frozen=True)
@@ -43,7 +69,7 @@ class CaseSignals:
     today: date
     status: str
     risk: str
-    deadline: date | None
+    deadline: RankingDeadline | None  # the deciding open deadline
     follow_up: date | None
     first_task_due: date | None
     has_high_priority_task: bool
@@ -59,9 +85,14 @@ class CaseSignals:
 HOCH, MITTEL, IM_BLICK, GEPLANT = "Hoch", "Mittel", "Im Blick", "Geplant"
 CLASS_ORDER = {HOCH: 0, MITTEL: 1, IM_BLICK: 2, GEPLANT: 3}
 
-HIGH_DAYS = 3  # deadline / task due within today..today+3 (or overdue) -> Hoch
-WATCH_DAYS = 7  # deadline / task due in 4..7 days -> Mittel; follow-up in 1..7 days -> Im Blick
+HIGH_DAYS = 3  # preparation start / task due within today..today+3 (or earlier) -> Hoch
+WATCH_DAYS = 7  # preparation start / task due in 4..7 days -> Mittel; follow-up in 1..7 days -> Im Blick
 NEW_DOCUMENT_DAYS = 3  # documents uploaded on the last 3 Berlin calendar days -> Mittel
+
+# Open decision (docs/plan.md, step 25 part 2): suggested ("unbestätigt")
+# deadlines rank like confirmed ones and are marked. False leaves them out of
+# the ranking (Heute wichtig, Diese Woche and Alle Vorgänge alike).
+RANK_SUGGESTED_DEADLINES = True
 
 # Tie-break inside a class and date; the weights of the former SQL score.
 SCORE_WEIGHTS = {
@@ -74,15 +105,35 @@ SCORE_WEIGHTS = {
 }
 
 
-def _deadline_reason(day: date, today: date) -> str:
+def counts_for_ranking(deadline: RankingDeadline) -> bool:
+    return RANK_SUGGESTED_DEADLINES or not deadline.suggested
+
+
+def deciding_deadline(deadlines, today: date) -> RankingDeadline | None:
+    """The deadline that decides the row: an overdue one first (earliest due
+    date), otherwise the earliest preparation start. Ties: earlier due date,
+    confirmed before suggested, lower id."""
+
+    def key(item: RankingDeadline):
+        overdue = item.due_date < today
+        first = item.due_date if overdue else item.preparation_start
+        return (0 if overdue else 1, first, item.due_date, item.suggested, item.id)
+
+    return min(deadlines, key=key, default=None)
+
+
+def _deadline_reason(deadline: RankingDeadline, today: date) -> str:
+    # Due-date wording; a suggested deadline is never presented as secured.
+    noun = "Unbestätigte Frist" if deadline.suggested else "Frist"
+    day = deadline.due_date
     delta = (day - today).days
     if delta < 0:
-        return f"Frist überfällig seit {format_calendar_date(day)}"
+        return f"{noun} überfällig seit {format_calendar_date(day)}"
     if delta == 0:
-        return "Frist heute"
+        return f"{noun} heute"
     if delta == 1:
-        return "Frist morgen"
-    return f"Frist am {format_calendar_date(day)}"
+        return f"{noun} morgen"
+    return f"{noun} am {format_calendar_date(day)}"
 
 
 def _task_reason(day: date, today: date) -> str:
@@ -108,7 +159,8 @@ def _date_class(day: date, today: date) -> str | None:
 def classify(s: CaseSignals) -> tuple[str, list[str]]:
     """Return the Einstufung and every matching reason, most severe first."""
     hits: list[tuple[str, str]] = []
-    if s.deadline is not None and (level := _date_class(s.deadline, s.today)):
+    # A deadline's class comes from its preparation start (never after its due date).
+    if s.deadline is not None and (level := _date_class(s.deadline.preparation_start, s.today)):
         hits.append((level, _deadline_reason(s.deadline, s.today)))
     if s.first_task_due is not None and (level := _date_class(s.first_task_due, s.today)):
         hits.append((level, _task_reason(s.first_task_due, s.today)))
@@ -140,7 +192,9 @@ def classify(s: CaseSignals) -> tuple[str, list[str]]:
 
 
 def score(s: CaseSignals) -> int:
-    dates = [day for day in (s.deadline, s.first_task_due) if day is not None]
+    # The deciding deadline is overdue whenever any ranked deadline is.
+    deadline_due = s.deadline.due_date if s.deadline is not None else None
+    dates = [day for day in (deadline_due, s.first_task_due) if day is not None]
     total = 0
     if any(day < s.today for day in dates):
         total += SCORE_WEIGHTS["overdue"]
@@ -157,9 +211,10 @@ def score(s: CaseSignals) -> int:
     return total
 
 
-def order_key(classification: str, next_date: date | None, case_score: int, case_id: int):
-    """Class, then next relevant date (none last), then score, then case id."""
-    return (CLASS_ORDER[classification], next_date or date.max, -case_score, case_id)
+def order_key(classification: str, relevant_date: date | None, case_score: int, case_id: int):
+    """Class, then next relevant date (a deadline's preparation start; none
+    last), then score, then case id."""
+    return (CLASS_ORDER[classification], relevant_date or date.max, -case_score, case_id)
 # =====================================================================
 # === END OF PROVISIONAL RANKING RULE ===
 # =====================================================================
@@ -180,6 +235,8 @@ class RankedCase:
     next_date_kind: str | None
     score: int
     entries: tuple[DatedEntry, ...] = ()
+    order_date: date | None = None  # relevant date of the next entry (preparation start)
+    deadline: RankingDeadline | None = None  # the deciding open deadline
     rank: int = 0
     case: object = field(default=None, compare=False, repr=False)
 
@@ -188,26 +245,78 @@ def _text(value) -> str:
     return (value or "").strip()
 
 
-def _evaluate(case, open_tasks: list, new_documents: int, today: date) -> RankedCase:
+def _ranking_deadlines(case, rows: list) -> list[RankingDeadline]:
+    """The open deadlines of a case that count for the ranking.
+
+    A Hauptfrist without a counted row on its date (written before the
+    case_deadlines backfill) counts as a confirmed "Sonstige" deadline with the
+    default lead, as ``_adopt_legacy_primary_deadline`` would store it. Nothing
+    is written here.
+    """
+    deadlines = [
+        RankingDeadline(
+            id=row.id,
+            due_date=row.due_date,
+            deadline_type=row.deadline_type,
+            preparation_start=deadline_rules.preparation_start(row.due_date, row.preparation_lead_days),
+            status=row.status,
+        )
+        for row in rows
+        if row.status in deadline_rules.OPEN_STATUSES
+    ]
+    deadlines = [item for item in deadlines if counts_for_ranking(item)]
+    primary = getattr(case, "primary_deadline", None)
+    if primary is not None and not any(item.due_date == primary for item in deadlines):
+        lead = deadline_rules.default_lead_days(deadline_rules.OTHER_TYPE)
+        deadlines.append(RankingDeadline(
+            id=0,
+            due_date=primary,
+            deadline_type=deadline_rules.OTHER_TYPE,
+            preparation_start=deadline_rules.preparation_start(primary, lead),
+            status=deadline_rules.CONFIRMED,
+        ))
+    return deadlines
+
+
+def _entry_key(entry: DatedEntry):
+    deadline = entry.deadline
+    return (
+        entry.relevant_day,
+        _KIND_ORDER[entry.kind],
+        entry.day,
+        deadline.suggested if deadline is not None else False,
+        deadline.id if deadline is not None else (entry.task_id or 0),
+    )
+
+
+def _evaluate(case, open_tasks: list, deadline_rows: list, new_documents: int, today: date) -> RankedCase:
     next_action = _text(case.next_action)
     case_step = next_action or (NEW_DOCUMENT_NEXT_STEP if new_documents else FALLBACK_NEXT_STEP)
-    entries = []
-    if case.primary_deadline is not None:
-        entries.append(DatedEntry(case.primary_deadline, "deadline", case_step))
+    deadlines = _ranking_deadlines(case, deadline_rows)
+    deciding = deciding_deadline(deadlines, today)
+    entries = [
+        DatedEntry(item.due_date, "deadline", case_step, relevant=item.preparation_start, deadline=item)
+        for item in deadlines
+    ]
     if case.follow_up_date is not None:
         entries.append(DatedEntry(case.follow_up_date, "follow_up", case_step))
     for task in open_tasks:
         if task.due_date is not None:
             entries.append(DatedEntry(task.due_date, "task", _text(task.title) or case_step, task.id))
-    entries.sort(key=lambda entry: (entry.day, _KIND_ORDER[entry.kind], entry.task_id or 0))
-    first = entries[0] if entries else None
-    task_dates = [entry.day for entry in entries if entry.kind == "task"]
+    entries.sort(key=_entry_key)
+    # Of the deadlines, only the deciding one may set the next date, so the
+    # row's date and its deadline always agree.
+    first = next(
+        (entry for entry in entries if entry.kind != "deadline" or entry.deadline == deciding),
+        None,
+    )
+    task_dates = sorted(entry.day for entry in entries if entry.kind == "task")
 
     signals = CaseSignals(
         today=today,
         status=case.status,
         risk=case.risk,
-        deadline=case.primary_deadline,
+        deadline=deciding,
         follow_up=case.follow_up_date,
         first_task_due=task_dates[0] if task_dates else None,
         has_high_priority_task=any(task.priority == "High" for task in open_tasks),
@@ -226,23 +335,37 @@ def _evaluate(case, open_tasks: list, new_documents: int, today: date) -> Ranked
         next_date_kind=first.kind if first else None,
         score=score(signals),
         entries=tuple(entries),
+        order_date=first.relevant_day if first else None,
+        deadline=deciding,
         case=case,
     )
 
 
-def rank_cases(*, cases, tasks, new_document_counts: dict[int, int], today: date) -> list[RankedCase]:
-    """Rank open, non-archived cases; pure function, ranks are 1..n."""
+def rank_cases(
+    *, cases, tasks, new_document_counts: dict[int, int], today: date, deadlines=(),
+) -> list[RankedCase]:
+    """Rank open, non-archived cases; pure function, ranks are 1..n.
+
+    ``deadlines`` are case_deadlines rows; rows that are not open are ignored.
+    """
     open_cases = [case for case in cases if not case.is_archived and case.status != "Completed"]
     open_ids = {case.id for case in open_cases}
     tasks_by_case: dict[int, list] = defaultdict(list)
     for task in tasks:
         if task.case_id in open_ids and task.status == "Open":
             tasks_by_case[task.case_id].append(task)
+    deadlines_by_case: dict[int, list] = defaultdict(list)
+    for row in deadlines:
+        if row.case_id in open_ids:
+            deadlines_by_case[row.case_id].append(row)
     ranked = [
-        _evaluate(case, tasks_by_case[case.id], new_document_counts.get(case.id, 0), today)
+        _evaluate(
+            case, tasks_by_case[case.id], deadlines_by_case[case.id],
+            new_document_counts.get(case.id, 0), today,
+        )
         for case in open_cases
     ]
-    ranked.sort(key=lambda item: order_key(item.classification, item.next_date, item.score, item.case_id))
+    ranked.sort(key=lambda item: order_key(item.classification, item.order_date, item.score, item.case_id))
     for position, item in enumerate(ranked, start=1):
         item.rank = position
     return ranked
@@ -255,7 +378,7 @@ def new_document_cutoff(today: date) -> datetime:
 
 
 def load_ranking(db: Session, user: models.User, today: date | None = None) -> list[RankedCase]:
-    """Rank every case the user may see; three queries regardless of case count."""
+    """Rank every case the user may see; four queries regardless of case count."""
     today = today or berlin_today()
     visible = scope_case_query(db.query(models.Case), user).filter(
         models.Case.status != "Completed",
@@ -276,7 +399,13 @@ def load_ranking(db: Session, user: models.User, today: date | None = None) -> l
         .group_by(models.Document.case_id)
         .all()
     )
-    return rank_cases(cases=cases, tasks=tasks, new_document_counts=counts, today=today)
+    deadlines = db.query(models.CaseDeadline).filter(
+        models.CaseDeadline.case_id.in_(visible_ids),
+        models.CaseDeadline.status.in_(deadline_rules.OPEN_STATUSES),
+    ).all()
+    return rank_cases(
+        cases=cases, tasks=tasks, new_document_counts=counts, today=today, deadlines=deadlines,
+    )
 
 
 def ranking_fields(item: RankedCase | None) -> dict:
@@ -293,16 +422,37 @@ def ranking_fields(item: RankedCase | None) -> dict:
     }
 
 
+def deadline_fields(deadline: RankingDeadline | None) -> dict | None:
+    """A deadline as the dashboard rows show it (date, type, preparation, status)."""
+    if deadline is None:
+        return None
+    return {
+        "due_date": deadline.due_date,
+        "deadline_type": deadline.deadline_type,
+        "preparation_start": deadline.preparation_start,
+        "status": deadline.status,
+    }
+
+
 def ranked_item_fields(item: RankedCase) -> dict:
-    """Fields of a dashboard row: ranking plus the case's name and owner."""
+    """Fields of a dashboard row: ranking, the deciding deadline and the case's
+    name and owner."""
     case = item.case
     return {
         **ranking_fields(item),
+        "deadline": deadline_fields(item.deadline),
         "case_id": item.case_id,
         "title": case.title,
         "company": case.company,
         "responsible_person": _text(case.responsible_person) or None,
     }
+
+
+def _window_day(entry: DatedEntry, today: date, through: date) -> date | None:
+    """The earliest date of the entry inside the window; a deadline counts with
+    its preparation start and its due date."""
+    days = sorted({entry.relevant_day, entry.day})
+    return next((day for day in days if today < day <= through), None)
 
 
 def week_groups(ranking: list[RankedCase], today: date, days: int = 7):
@@ -311,7 +461,11 @@ def week_groups(ranking: list[RankedCase], today: date, days: int = 7):
     through = today + timedelta(days=days)
     groups: dict[date, list[tuple[RankedCase, DatedEntry]]] = defaultdict(list)
     for item in ranking:
-        entry = next((entry for entry in item.entries if today < entry.day <= through), None)
-        if entry is not None:
-            groups[entry.day].append((item, entry))
+        best: tuple[date, DatedEntry] | None = None
+        for entry in item.entries:
+            day = _window_day(entry, today, through)
+            if day is not None and (best is None or day < best[0]):
+                best = (day, entry)
+        if best is not None:
+            groups[best[0]].append((item, best[1]))
     return through, sorted(groups.items(), key=lambda group: group[0])
