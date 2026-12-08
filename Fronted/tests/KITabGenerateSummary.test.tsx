@@ -103,6 +103,105 @@ describe("KI-Tab: Dokumente analysieren & Zusammenfassung", () => {
   });
 });
 
+describe("KI-Tab: summary while document analyses are unconfirmed (CF-0007)", () => {
+  const SUMMARY = {
+    id: 8, case_id: 12, short_case_summary: "Lieferstreit offen.", document_facts: [],
+    document_fact_sources: [], interpretation: null, responsible_role: null,
+    action_justification: null, uncertainty_notes: [], latest_development: null,
+    next_required_action: null, open_deadline: null, deadline_comment: null,
+    suggested_risk: null, risk_comment: null, suggested_status: null, status_reason: null,
+    relevant_document_ids: [], relevant_chunk_ids: [], status: "Pending",
+    created_at: "2026-11-20T10:00:00Z", reviewed_at: null,
+  } as CaseAISummary;
+  const DOCUMENTS = [doc(1, "Ready", "Ready"), doc(2, "Ready", "Ready")];
+
+  function renderTab() {
+    render(
+      <KITab caseItem={CASE} documents={DOCUMENTS} canEdit isManager onCaseChanged={vi.fn().mockResolvedValue(undefined)} />,
+    );
+  }
+
+  it("asks first and does not generate while analyses are pending", async () => {
+    vi.mocked(getCaseAISuggestions).mockResolvedValue([suggestion(51, 1, "Pending"), suggestion(52, 2, "Pending")]);
+    renderTab();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dokumente analysieren & KI-Zusammenfassung erstellen" }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("2 Dokumentanalysen sind noch nicht bestätigt.");
+    expect(alert.textContent).toContain("berücksichtigt nur bestätigte Dokumentanalysen");
+    expect(generateManagementSummary).not.toHaveBeenCalled();
+  });
+
+  it("uses the singular for one pending analysis", async () => {
+    vi.mocked(getCaseAISuggestions).mockResolvedValue([suggestion(51, 1, "Pending"), suggestion(50, 2, "Approved")]);
+    renderTab();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dokumente analysieren & KI-Zusammenfassung erstellen" }),
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toContain("1 Dokumentanalyse ist noch nicht bestätigt.");
+  });
+
+  it("„Trotzdem erstellen“ generates the summary", async () => {
+    vi.mocked(getCaseAISuggestions).mockResolvedValue([suggestion(51, 1, "Pending"), suggestion(52, 2, "Pending")]);
+    renderTab();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dokumente analysieren & KI-Zusammenfassung erstellen" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Trotzdem erstellen" }));
+
+    await waitFor(() => expect(generateManagementSummary).toHaveBeenCalledWith(12));
+    expect(screen.queryByRole("button", { name: "Trotzdem erstellen" })).toBeNull();
+  });
+
+  it("„Erst Dokumentanalysen prüfen“ scrolls to the pending analyses and generates nothing", async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.mocked(getCaseAISuggestions).mockResolvedValue([suggestion(51, 1, "Pending")]);
+    renderTab();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dokumente analysieren & KI-Zusammenfassung erstellen" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Erst Dokumentanalysen prüfen" }));
+
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole("region", { name: "Dokumentvorschläge prüfen" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(generateManagementSummary).not.toHaveBeenCalled();
+  });
+
+  it("the summary card says how many analyses were unconfirmed when it was built, with file names", async () => {
+    vi.mocked(getManagementSummaries).mockResolvedValue([{ ...SUMMARY, pending_analysis_ids: [51, 52] }]);
+    vi.mocked(getCaseAISuggestions).mockResolvedValue([suggestion(51, 1, "Approved"), suggestion(52, 2, "Pending")]);
+    renderTab();
+
+    expect(await screen.findByText("Erstellt, während 2 Dokumentanalysen noch nicht bestätigt waren")).toBeTruthy();
+    expect(screen.getByText(/Betroffen: dokument-1\.pdf · dokument-2\.pdf/)).toBeTruthy();
+  });
+
+  it("uses the singular on the card and keeps the hint on an approved summary", async () => {
+    vi.mocked(getManagementSummaries).mockResolvedValue([{ ...SUMMARY, status: "Approved", pending_analysis_ids: [51] }]);
+    vi.mocked(getCaseAISuggestions).mockResolvedValue([suggestion(51, 1, "Approved")]);
+    renderTab();
+
+    expect(await screen.findByText("Erstellt, während 1 Dokumentanalyse noch nicht bestätigt war")).toBeTruthy();
+  });
+
+  it("shows no hint when every analysis was confirmed", async () => {
+    vi.mocked(getManagementSummaries).mockResolvedValue([{ ...SUMMARY, pending_analysis_ids: [] }]);
+    renderTab();
+
+    await screen.findByDisplayValue("Lieferstreit offen.");
+    expect(document.body.textContent).not.toContain("Erstellt, während");
+  });
+});
+
 describe("KI-Tab: points to the tab „Was ist zu tun?“", () => {
   const PENDING_SUMMARY = {
     id: 7, case_id: 12, short_case_summary: "Lieferstreit offen.", document_facts: [],

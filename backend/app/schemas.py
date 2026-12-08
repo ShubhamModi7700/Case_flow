@@ -1191,6 +1191,9 @@ class CaseAISummaryResponse(BaseModel):
     relevant_chunk_ids: list[int] = Field(default_factory=list)
     # Stored chunk ids that no longer exist (audit 3.9); not in relevant_chunk_ids.
     unavailable_chunk_ids: list[int] = Field(default_factory=list)
+    # Document analyses not yet confirmed when the summary was built; derived
+    # on read (services/summary_pending_analyses.py), not stored.
+    pending_analysis_ids: list[int] = Field(default_factory=list)
     status: str
     created_at: datetime
     reviewed_at: datetime | None = None

@@ -2335,6 +2335,28 @@ Old-code check on a scratch copy of HEAD 88d2bbd with only the new and changed t
 
 Counts: backend 1083 → 1102 passing, frontend 738 → 752, type check clean.
 
+## KI-Prüfung: Zusammenfassung trotz unbestätigter Dokumentanalysen (done in code on 7 December)
+
+The management summary uses confirmed document analyses only. On CF-0007 a summary was built with "Dokumente analysieren & Zusammenfassung aktualisieren" while analyses were still pending; its recommendation "Bestätigung fehlt" was wrong and was approved.
+
+Behaviour:
+- **Before generating** (button in KI-Prüfung): if analyses of the case are "Prüfung ausstehend", an amber notice replaces the run: "n Dokumentanalysen sind noch nicht bestätigt." (singular: "1 Dokumentanalyse ist …"), "Die Management-Zusammenfassung berücksichtigt nur bestätigte Dokumentanalysen." Two choices:
+  - "Erst Dokumentanalysen prüfen": closes the notice and scrolls to "Dokumentvorschläge prüfen"; nothing is generated.
+  - "Trotzdem erstellen": runs the button's existing flow unchanged.
+  - Without pending analyses the button behaves as before. The count is the same as the "Weitere Dokumentanalysen zur Prüfung" count plus the one shown.
+- **On the summary card** (pending or approved summary): "Erstellt, während n Dokumentanalysen noch nicht bestätigt waren" (singular: "… 1 Dokumentanalyse noch nicht bestätigt war"), "Ihre Ergebnisse sind in dieser Zusammenfassung nicht berücksichtigt." and the file names.
+- The automatic case refresh after upload and the summary created on approving an analysis get no notice (they run without a person at the button), but their summaries carry the same hint.
+
+No schema change: `CaseAISummaryResponse.pending_analysis_ids` is derived on read (`services/summary_pending_analyses.py`, called from `chunk_references.summary_responses`). An analysis counts for a summary created at T when it is in the scope of `GET /cases/{id}/ai-suggestions` (current or suggested case, no `Failed` marker), was created up to T, was not approved or rejected up to T (`reviewed_at` empty or later), and was not outdated by a newer analysis of the same document created up to T. An analysis approved after the summary therefore still counts: it was pending when the summary was built. Because nothing is stored, the three ways a summary is created are covered without changing them. Limit: if a document is deleted, its analyses disappear and the count shrinks.
+
+Tests:
+- Backend: new `tests/test_summary_pending_analyses.py` (4, SQLite through `GET /cases/1/management-summaries`): pending, approved before/after, rejected after, outdated before/after, `Failed` marker, created after, another case; each summary its own moment, the hint stays on an approved summary; empty list when all were confirmed.
+- Frontend: `tests/KITabGenerateSummary.test.tsx` (+7): notice with count and no run, singular, "Trotzdem erstellen" runs, "Erst Dokumentanalysen prüfen" scrolls to the pending section and does not run, card hint plural with file names, singular on an approved summary, no hint for an empty list.
+
+Old-code check on a scratch copy of HEAD with only the new and changed test files: backend, all 4 new tests fail (`KeyError: 'pending_analysis_ids'`); frontend, 6 of the 7 new tests fail, the guard "no hint for an empty list" passes.
+
+Counts: backend 1102 → 1106 passing, frontend 752 → 759, type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -2436,6 +2458,11 @@ Checks for deadlines without a fixed date (section "Part 3 follow-up: deadlines 
 - [ ] Analyse three real letters with a relative deadline ("innerhalb von 14 Tagen nach Zugang", "binnen eines Monats nach Zustellung", a notice period in a contract). Each appears under "Fristen ohne festes Datum – bitte prüfen" with the right type, the verbatim quote and the trigger event. No dated deadline appears there twice, and no date is calculated.
 - [ ] As Manager, "Als Frist anlegen" on one item: the form opens in Was ist zu tun? with type, description and Fundstelle. After saving, the deadline is confirmed with file, page and passage. KI-Prüfung shows "Als Frist angelegt", and the hint in the deadline list counts one less.
 - [ ] On the real PostgreSQL database, the change to `raw_response["undated_handled"]` is stored (JSONB), and `GET /cases/{id}/undated-deadlines` answers quickly for a case with many analyses.
+
+Checks for summaries built while analyses were unconfirmed (section "KI-Prüfung: Zusammenfassung trotz unbestätigter Dokumentanalysen"):
+
+- [ ] Repeat the CF-0007 flow: with two analyses "Prüfung ausstehend", the button shows the notice with 2; "Erst Dokumentanalysen prüfen" scrolls to them; "Trotzdem erstellen" builds a summary whose card says "Erstellt, während 2 Dokumentanalysen noch nicht bestätigt waren". Approving the first analysis creates a summary with "1 Dokumentanalyse"; approving the second creates one without a hint.
+- [ ] Upload two documents through the worker: the summary of the automatic refresh shows the hint with both file names.
 
 ## Open follow-ups from the audit work
 

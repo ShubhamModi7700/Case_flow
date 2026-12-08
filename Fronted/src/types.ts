@@ -338,6 +338,8 @@ export type CaseAISummary = {
   relevant_chunk_ids: number[];
   /** Stored chunk ids that no longer exist (audit 3.9); not in relevant_chunk_ids. */
   unavailable_chunk_ids?: number[];
+  /** Document analyses not yet confirmed when the summary was built (derived by the backend). */
+  pending_analysis_ids?: number[];
   status: string;
   created_at: string;
   reviewed_at: string | null;

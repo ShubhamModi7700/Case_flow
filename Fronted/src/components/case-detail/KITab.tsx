@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 
 import {
@@ -115,6 +115,13 @@ function riskLabel(value: string | null | undefined): string {
 
 function displayValue(value: string | null | undefined, fallback = "Nicht angegeben"): string {
   return value?.trim() || fallback;
+}
+
+/** "1 Dokumentanalyse ist" / "n Dokumentanalysen sind" and the like. */
+function analysesText(count: number, singularVerb: string, pluralVerb: string): string {
+  return count === 1
+    ? `1 Dokumentanalyse ${singularVerb}`
+    : `${count} Dokumentanalysen ${pluralVerb}`;
 }
 
 /**
@@ -286,6 +293,10 @@ export default function KITab({
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Asked before generating while document analyses still wait for review:
+  // the summary uses confirmed analyses only.
+  const [confirmGenerate, setConfirmGenerate] = useState(false);
+  const pendingAnalysesRef = useRef<HTMLElement>(null);
 
   const pendingSummary = useMemo(
     () => summaries.find((item) => item.status === "Pending"),
@@ -304,8 +315,13 @@ export default function KITab({
   );
   // Since step 25, part 3 a new analysis outdates only analyses of the same
   // document, so several can wait for review; they are shown one at a time.
-  const furtherPendingCount = useMemo(
-    () => Math.max(0, suggestions.filter((item) => item.status === "Pending").length - 1),
+  const pendingAnalysesCount = useMemo(
+    () => suggestions.filter((item) => item.status === "Pending").length,
+    [suggestions],
+  );
+  const furtherPendingCount = Math.max(0, pendingAnalysesCount - 1);
+  const suggestionsById = useMemo(
+    () => new Map(suggestions.map((item) => [item.id, item])),
     [suggestions],
   );
   const approvedSuggestion = useMemo(
@@ -467,6 +483,34 @@ export default function KITab({
       setWorking(null);
     }
   }
+
+  function requestSummary(): void {
+    if (pendingAnalysesCount > 0) {
+      setConfirmGenerate(true);
+      return;
+    }
+    void generateSummary();
+  }
+
+  function reviewPendingAnalysesFirst(): void {
+    setConfirmGenerate(false);
+    pendingAnalysesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function generateAnyway(): void {
+    setConfirmGenerate(false);
+    void generateSummary();
+  }
+
+  const summaryPendingIds = visibleSummary?.pending_analysis_ids ?? [];
+  const summaryPendingFiles = Array.from(
+    new Set(
+      summaryPendingIds
+        .map((id) => suggestionsById.get(id)?.document_id)
+        .filter((documentId): documentId is number => documentId !== undefined)
+        .map((documentId) => documentsById.get(documentId)?.file_name || `Dokument ${documentId}`),
+    ),
+  );
 
   async function approveSummary(): Promise<void> {
     if (!pendingSummary) return;
@@ -670,7 +714,7 @@ export default function KITab({
             <button
               type="button"
               disabled={working !== null || documents.length === 0}
-              onClick={() => void generateSummary()}
+              onClick={requestSummary}
               className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {working === "summary"
@@ -682,6 +726,35 @@ export default function KITab({
           )}
         </div>
 
+        {confirmGenerate && canEdit && pendingAnalysesCount > 0 && (
+          <div role="alert" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-semibold">
+              {analysesText(pendingAnalysesCount, "ist", "sind")} noch nicht bestätigt.
+            </p>
+            <p className="mt-1">
+              Die Management-Zusammenfassung berücksichtigt nur bestätigte Dokumentanalysen.
+              Prüfen Sie die Dokumentanalysen zuerst, damit ihre Ergebnisse einfließen.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={reviewPendingAnalysesFirst}
+                className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                Erst Dokumentanalysen prüfen
+              </button>
+              <button
+                type="button"
+                disabled={working !== null}
+                onClick={generateAnyway}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                Trotzdem erstellen
+              </button>
+            </div>
+          </div>
+        )}
+
         {!visibleSummary ? (
           <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
             Noch keine KI-Management-Zusammenfassung vorhanden. Mindestens ein
@@ -689,6 +762,17 @@ export default function KITab({
           </div>
         ) : (
           <>
+            {summaryPendingIds.length > 0 && (
+              <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p className="font-semibold">
+                  Erstellt, während {analysesText(summaryPendingIds.length, "noch nicht bestätigt war", "noch nicht bestätigt waren")}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-amber-800">
+                  Ihre Ergebnisse sind in dieser Zusammenfassung nicht berücksichtigt.
+                  {summaryPendingFiles.length > 0 && ` Betroffen: ${summaryPendingFiles.join(" · ")}`}
+                </p>
+              </div>
+            )}
             {pendingSummary && (
               <div className="mt-6 rounded-2xl border border-violet-200 bg-violet-50 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1034,7 +1118,11 @@ export default function KITab({
       />
 
       {pendingSuggestion && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
+        <section
+          ref={pendingAnalysesRef}
+          aria-label="Dokumentvorschläge prüfen"
+          className="scroll-mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-6 shadow-sm"
+        >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">✦ KI-Vorschlag</p>

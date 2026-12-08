@@ -20,6 +20,7 @@ from typing import Any, Iterable
 from sqlalchemy.orm import Session
 
 from app import models, schemas
+from app.services.summary_pending_analyses import pending_analysis_ids
 
 REPROCESSED = "reprocessed"
 DOCUMENT_DELETED = "document_deleted"
@@ -154,10 +155,12 @@ def summary_responses(
     chunk_ids, document_ids = _source_keys(sources)
     chunk_ids += [cid for item in summaries for cid in (item.relevant_chunk_ids or [])]
     state = load_chunk_state(db, chunk_ids, document_ids)
+    pending = pending_analysis_ids(db, summaries)
 
     responses = []
     for item in summaries:
         response = schemas.CaseAISummaryResponse.model_validate(item)
+        response.pending_analysis_ids = pending.get(item.id, [])
         available, unavailable = _split(item.relevant_chunk_ids, state)
         response.relevant_chunk_ids = available
         response.unavailable_chunk_ids = unavailable
