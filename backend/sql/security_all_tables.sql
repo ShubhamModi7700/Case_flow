@@ -14,7 +14,8 @@
 --
 -- A new table must get RLS too: add it here and to its own SQL file.
 -- Since step 25 the application has 22 tables: case_deadlines was added after
--- check 1 and is listed at the end (17 tables beyond security.sql).
+-- check 1 and is listed at the end (17 tables beyond security.sql). Since
+-- step 31 it has 23: login_throttles follows it (18 beyond security.sql).
 --
 -- What it changes: RLS on, without policies, for the remaining 16 tables. The
 -- backend is not affected as long as it connects as the table owner (check 1
@@ -59,6 +60,9 @@ ALTER TABLE public.draft_generations ENABLE ROW LEVEL SECURITY;
 -- Added with sql/case_deadlines.sql (step 25, December 2026); that file turns
 -- RLS on as well, so a database built from it is already covered.
 ALTER TABLE public.case_deadlines ENABLE ROW LEVEL SECURITY;
+-- Added with sql/login_throttles.sql (step 31, December 2026); that file turns
+-- RLS on as well.
+ALTER TABLE public.login_throttles ENABLE ROW LEVEL SECURITY;
 
 commit;
 

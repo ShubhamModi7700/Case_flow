@@ -6,6 +6,10 @@ import {
 } from "react-router-dom";
 
 import { useAuth } from "../AuthContext";
+import {
+  httpStatus,
+  TOO_MANY_LOGIN_ATTEMPTS,
+} from "../utils/userFacingErrors";
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -44,8 +48,12 @@ export default function Login() {
       navigate(state?.from ?? "/", {
         replace: true,
       });
-    } catch {
-      setError("E-Mail oder Passwort nicht korrekt.");
+    } catch (loginError) {
+      setError(
+        httpStatus(loginError) === 429
+          ? TOO_MANY_LOGIN_ATTEMPTS
+          : "E-Mail oder Passwort nicht korrekt.",
+      );
     } finally {
       setSubmitting(false);
     }

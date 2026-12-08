@@ -11,6 +11,11 @@ export const SESSION_EXPIRED =
 export const CONNECTION_FAILED =
   "Keine Verbindung. Bitte prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.";
 
+// POST /auth/login answers 429 with this text after too many failed attempts
+// (backend: services/login_throttle.py, TOO_MANY_ATTEMPTS).
+export const TOO_MANY_LOGIN_ATTEMPTS =
+  "Zu viele Anmeldeversuche. Bitte in 15 Minuten erneut versuchen.";
+
 /** HTTP status of an axios error; null for no response or another error. */
 export function httpStatus(error: unknown): number | null {
   if (!axios.isAxiosError(error)) return null;

@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from fastapi import (
     Depends,
     HTTPException,
@@ -40,26 +42,50 @@ def get_user_by_email(
     )
 
 
-def authenticate_user(
+LOGIN_UNKNOWN_EMAIL = "unknown_email"
+LOGIN_INACTIVE_USER = "inactive_user"
+LOGIN_WRONG_PASSWORD = "wrong_password"
+
+
+@lru_cache(maxsize=1)
+def _dummy_password_hash() -> str:
+    return password_hash.hash("caseflow-login-timing-dummy")
+
+
+def check_login(
     db: Session,
     email: str,
     password: str,
-) -> models.User | None:
+) -> tuple[models.User | None, str | None]:
+    """(user, None) on success; otherwise (user or None, reason for the log).
+
+    An unknown or inactive account is checked against a dummy hash, so it
+    takes as long as a wrong password and the answer time does not reveal
+    whether an account exists (step 31).
+    """
     user = get_user_by_email(db, email)
 
-    if user is None:
-        return None
-
-    if not user.is_active:
-        return None
+    if user is None or not user.is_active:
+        verify_password(password, _dummy_password_hash())
+        reason = LOGIN_UNKNOWN_EMAIL if user is None else LOGIN_INACTIVE_USER
+        return user, reason
 
     if not verify_password(
         password,
         user.hashed_password,
     ):
-        return None
+        return user, LOGIN_WRONG_PASSWORD
 
-    return user
+    return user, None
+
+
+def authenticate_user(
+    db: Session,
+    email: str,
+    password: str,
+) -> models.User | None:
+    user, reason = check_login(db, email, password)
+    return user if reason is None else None
 
 
 def get_current_user(

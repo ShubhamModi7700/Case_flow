@@ -69,6 +69,23 @@ class User(Base):
     )
 
 
+class LoginThrottle(Base):
+    """Failed-login counter of one email or IP key (step 31; sql/login_throttles.sql).
+
+    key_hash is a keyed hash, never the email or IP itself. Logic and limits:
+    services/login_throttle.py.
+    """
+
+    __tablename__ = "login_throttles"
+
+    key_hash = Column(String(64), primary_key=True)
+    scope = Column(String(10), nullable=False)
+    failures = Column(Integer, nullable=False, default=0, server_default="0")
+    window_started_at = Column(DateTime(timezone=True), nullable=True)
+    blocked_until = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
 class Case(Base):
     __tablename__ = "cases"
 

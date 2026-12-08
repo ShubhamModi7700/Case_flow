@@ -383,5 +383,48 @@ class CaseDeadlinesTableTests(unittest.TestCase):
         self.assertRegex(backfill, r"(?i)d\.case_id = c\.id and d\.due_date = c\.primary_deadline")
 
 
+LOGIN_THROTTLES_SQL_FILE = BACKEND_DIR / "sql" / "login_throttles.sql"
+
+
+class LoginThrottlesTableTests(unittest.TestCase):
+    """sql/login_throttles.sql matches models.LoginThrottle and the code (step 31)."""
+
+    def _sql(self) -> str:
+        return LOGIN_THROTTLES_SQL_FILE.read_text(encoding="utf-8")
+
+    def _model(self):
+        model = getattr(models, "LoginThrottle", None)
+        self.assertIsNotNone(model, "models.LoginThrottle is missing")
+        return model
+
+    def test_columns_nullability_and_keys_match(self):
+        model = self._model()
+        columns = _assert_table_matches_model(self, LOGIN_THROTTLES_SQL_FILE, model)
+        self.assertIn("PRIMARY KEY", columns["key_hash"])
+        self.assertIn("VARCHAR(64)", columns["key_hash"])
+        self.assertEqual([c.name for c in model.__table__.primary_key.columns], ["key_hash"])
+        self.assertIn("DEFAULT 0", columns["failures"])
+        self.assertEqual(model.__table__.c.failures.server_default.arg, "0")
+
+    def test_scope_check_equals_the_code(self):
+        from app.services import login_throttle
+
+        self.assertEqual(
+            _check_values(self._sql(), "login_throttles_scope_check", "scope"),
+            set(login_throttle.SCOPES),
+        )
+
+    def test_row_level_security_is_on(self):
+        rls = r"(?i)alter\s+table\s+public\.login_throttles\s+enable\s+row\s+level\s+security"
+        self.assertRegex(self._sql(), rls)
+        self.assertRegex(SECURITY_ALL_TABLES_SQL_FILE.read_text(encoding="utf-8"), rls)
+
+    def test_cleanup_index_on_updated_at(self):
+        self.assertRegex(
+            " ".join(self._sql().split()),
+            r"(?i)create index if not exists ix_login_throttles_updated_at on public\.login_throttles\(updated_at\)",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
