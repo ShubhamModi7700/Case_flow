@@ -20,7 +20,7 @@ from app.services.auto_analysis import (
     document_states as document_analysis_states,
     text_fingerprint_from,
 )
-from app.services.case_deadlines import OTHER_TYPE, add_confirmed_deadline, sync_primary_deadline
+from app.services.case_deadlines import OTHER_TYPE, sync_primary_deadline
 from app.services.deadline_extraction import (
     OUTCOME_NO_CASE,
     build_undated_items,
@@ -155,6 +155,9 @@ def _normalize_management_current_state(
     Historical case prose is deliberately not used to decide whether an
     escalation is current. Otherwise old phrases such as "Klage", "42.000 EUR"
     or "Frist überschritten" can keep a settled case at High/Critical forever.
+
+    "Open deadline" means the case's Hauptfrist, i.e. a confirmed deadline in
+    the deadline list; the summary itself has no deadline field anymore.
     """
     newest_text = _newest_evidence_text(newest_confirmed)
 
@@ -180,7 +183,7 @@ def _normalize_management_current_state(
 
     has_resolution = any(term in newest_text for term in resolution_terms)
     has_live_escalation = any(term in newest_text for term in live_escalation_terms)
-    has_open_deadline = result.open_deadline is not None
+    has_open_deadline = case.primary_deadline is not None
     next_action = (result.next_required_action or "").lower()
 
     if newest_confirmed and newest_confirmed.suggested_risk:
@@ -233,7 +236,7 @@ def _normalize_management_current_state(
 
     if has_live_escalation:
         result.suggested_risk = schemas.RiskLevel.HIGH
-        if result.open_deadline is not None:
+        if has_open_deadline:
             result.suggested_status = schemas.CaseStatus.CRITICAL
 
 
@@ -1193,26 +1196,6 @@ def _create_management_summary_record(
             + "; ".join(invalid_references),
         ]
 
-    supported_deadlines = {
-        value
-        for value in [case.primary_deadline, case.follow_up_date]
-        if value is not None
-    }
-    supported_deadlines.update(
-        task.due_date for task in tasks if task.due_date is not None
-    )
-    supported_deadlines.update(
-        item.suggested_deadline
-        for item in confirmed_suggestions
-        if item.suggested_deadline is not None
-    )
-    if result.open_deadline is not None and result.open_deadline not in supported_deadlines:
-        result.uncertainty_notes.append(
-            "Die vorgeschlagene Frist war nicht durch bestätigte strukturierte Falldaten belegt und wurde verworfen."
-        )
-        result.open_deadline = None
-        result.deadline_comment = None
-
     if not result.latest_development:
         for item in confirmed_suggestions:
             if item.suggested_latest_development:
@@ -1247,8 +1230,8 @@ def _create_management_summary_record(
             "uncertainty_notes": result.uncertainty_notes,
             "latest_development": result.latest_development,
             "next_required_action": result.next_required_action,
-            "open_deadline": result.open_deadline,
-            "deadline_comment": result.deadline_comment,
+            # open_deadline / deadline_comment are no longer written:
+            # deadlines live in the deadline list (case_deadlines).
             "suggested_risk": suggested_risk,
             "risk_comment": result.risk_comment,
             "suggested_status": result.suggested_status.value,
@@ -1424,10 +1407,6 @@ def approve_management_summary(
         summary.next_required_action = (
             payload.next_required_action or summary.next_required_action
         )
-        summary.open_deadline = payload.open_deadline or summary.open_deadline
-        summary.deadline_comment = (
-            payload.deadline_comment or summary.deadline_comment
-        )
         summary.risk_comment = payload.risk_comment or summary.risk_comment
         summary.status_reason = payload.status_reason or summary.status_reason
         if payload.status is not None:
@@ -1456,11 +1435,8 @@ def approve_management_summary(
             else:
                 if summary.next_required_action:
                     case.next_action = summary.next_required_action
-                if summary.open_deadline:
-                    add_confirmed_deadline(
-                        db, case, current_user, summary.open_deadline,
-                        description=summary.deadline_comment or "Aus KI-Zusammenfassung übernommen",
-                    )
+                # A deadline stored by an older summary is not applied:
+                # deadlines are confirmed in the deadline list only.
 
             if approved_risk is not None:
                 summary.suggested_risk = approved_risk.value
@@ -1492,10 +1468,6 @@ def approve_management_summary(
         if normalized_role == "Manager" and summary.next_required_action:
             summary_changes.append(
                 f"Nächste Maßnahme übernommen: {summary.next_required_action}"
-            )
-        if normalized_role == "Manager" and summary.open_deadline:
-            summary_changes.append(
-                f"Offene Frist übernommen: {summary.open_deadline.strftime('%d.%m.%Y')}"
             )
         if normalized_role == "Manager" and approved_risk is not None:
             summary_changes.append(

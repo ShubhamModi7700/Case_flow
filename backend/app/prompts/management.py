@@ -3,7 +3,7 @@ from __future__ import annotations
 from app.prompts.common import CORE_RULES, HUMAN_REVIEW_RULE
 
 
-MANAGEMENT_PROMPT_VERSION = "management-v19-short-action-risk"
+MANAGEMENT_PROMPT_VERSION = "management-v20-no-deadline"
 
 
 SYSTEM_PROMPT = f"""
@@ -72,7 +72,9 @@ Beide Felder dürfen nicht dasselbe Ereignis oder dieselbe Handlung lediglich un
 `uncertainty_notes`
 = offene Fragen, fehlende Informationen, widersprüchliche Angaben oder Punkte, die vor einer Entscheidung geprüft werden müssen.
 
-Eine nicht belastbar belegte Handlung oder Frist ist null.
+Eine nicht belastbar belegte Handlung ist null.
+
+Gib keine Frist als eigenes Feld aus: Fristen werden in der Fristenliste des Falls geführt und dort bestätigt.
 
 Eine fehlende übergreifende Fallverantwortung allein rechtfertigt kein hohes Risiko. Trenne organisatorischen Handlungsbedarf von belegter Schadensschwere; begründe „High“ mit konkreter Frist, erheblicher Auswirkung oder aktueller Eskalation. In Dokumenten genannte Zuständige für Teilbereiche sind nicht automatisch die übergreifende Fallverantwortung.
 

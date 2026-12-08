@@ -616,6 +616,8 @@ class CaseAISummary(Base):
     uncertainty_notes = Column(JSONB, nullable=False, default=list)
     latest_development = Column(Text, nullable=True)
     next_required_action = Column(Text, nullable=True)
+    # Legacy: no longer written, returned or applied (deadlines live in
+    # case_deadlines); kept so older summaries stay readable in the table.
     open_deadline = Column(Date, nullable=True)
     deadline_comment = Column(Text, nullable=True)
     suggested_risk = Column(String(20), nullable=True)

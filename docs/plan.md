@@ -2048,6 +2048,7 @@ Part 3 keeps dates that are not deadlines out in four ways:
   - **Behaviour change:** it no longer overwrites an earlier Hauptfrist. Both are kept, and the Hauptfrist is the earlier one. An outdated deadline must be marked done or rejected in the list.
   - **Since part 3** the approval adds no deadline. The analysis has already put the document's deadlines into the list as suggestions (see part 3).
 - **Approval of the management summary** (Manager): `open_deadline` is added as a confirmed "Sonstige" deadline, described by `deadline_comment`.
+  - **Since 8 December** the summary has no deadline and its approval adds none; see "Management summary without Offene Frist".
 
 **Interface:**
 - **"Fristen" at the top of Was ist zu tun?** (`DeadlineList.tsx`). Each deadline shows:
@@ -2223,7 +2224,7 @@ The same date and type twice in one answer becomes one item.
 - An older analysis reads "Erkannte Frist (ältere Analyse): … – wird bei Bestätigung als unbestätigte Frist in die Fristenliste übernommen."
 - The confirmed analysis shows the same list, read-only.
 - With several pending analyses: "Weitere Dokumentanalysen zur Prüfung: n". They are shown one at a time, newest first.
-- The management summary's "Offene Frist" is unchanged (open follow-up below).
+- The management summary's "Offene Frist" was unchanged here; it was removed on 8 December (see "Management summary without Offene Frist").
 
 **Tests:**
 - Backend:
@@ -2357,6 +2358,40 @@ Old-code check on a scratch copy of HEAD with only the new and changed test file
 
 Counts: backend 1102 → 1106 passing, frontend 752 → 759, type check clean.
 
+## Management summary without Offene Frist (done in code on 8 December)
+
+Since step 25 every case has a deadline list, confirmed by a Manager in "Was ist zu tun?". The management summary still had its own "Offene Frist" (CF-0007: "Offene Frist: Keine Frist erkannt"), and a Manager's approval added it to the list. Two places for deadlines confused the reviewer; the list is the source of truth.
+
+No schema change: `case_ai_summaries.open_deadline` and `deadline_comment` stay. Older summaries keep their values in the table, but they are no longer written, returned or applied.
+
+**Backend:**
+- `ManagementSummaryAnalysis` (the structured format sent to the model) has no `open_deadline` / `deadline_comment` any more, so the model is not asked for a deadline. Prompt `management-v20-no-deadline`: "Eine nicht belastbar belegte Handlung ist null." and "Gib keine Frist als eigenes Feld aus: Fristen werden in der Fristenliste des Falls geführt und dort bestätigt."
+- Generation: the check that dropped an unsupported deadline (with its uncertainty note) is removed; the two columns stay empty for new summaries.
+- `CaseAISummaryResponse` and `CaseAISummaryApproval` have no deadline fields. A deadline sent by an older browser tab is ignored.
+- Approval (`POST /case-ai-summaries/{id}/approve`) adds no deadline and writes no history line "Offene Frist übernommen", also for an older pending summary that still has a stored value.
+- **Behaviour change in the status check** (`_normalize_management_current_state`, `routes/ai.py`): "open deadline" now means the case's Hauptfrist (`cases.primary_deadline`, the earliest confirmed deadline of the list) instead of the AI's deadline. A settled case with a Hauptfrist is suggested In Progress or Waiting, not Completed; a live escalation with a Hauptfrist is suggested Critical.
+- Checked, nothing else reads the summary's deadline: ranking, Heute wichtig, Diese Woche, `primary_deadline` (only through the approval, now removed), the case refresh.
+
+**Interface:**
+- **KI-Prüfung** (`KITab.tsx`): the "Frist" card (Aktuell / KI-Vorschlag) in the comparison is removed. Risiko and Status stay side by side, Nächste Maßnahme below. The date field "Offene Frist" in the draft is replaced in the same place by "Fristen: siehe Fristenliste unter „Was ist zu tun?“" and the button "Zur Fristenliste". Pending and approved summaries show the same.
+- **Approved summary** (`RecommendationDetails.tsx`, Details zur Empfehlung in Was ist zu tun?): the block "Frist" reads "Fristen: siehe Fristenliste unter „Was ist zu tun?“". It has no button, because the list is at the top of the same tab.
+
+**Tests:**
+- Backend:
+  - New `tests/test_summary_without_deadline.py` (7): the format sent to the model, the prompt, the response and approval models; the status check with and without a Hauptfrist, for a settled case and a live escalation.
+  - `tests/test_case_deadlines.py`: `test_summary_approval_adds_its_open_deadline_to_the_list` is replaced on purpose by `test_summary_approval_does_not_add_the_old_open_deadline` (no row, Hauptfrist unchanged, no history line, the stored value kept). New: a deadline sent by an older tab is ignored; the responses of `GET …/management-summaries` and `…/latest-approved` have no deadline fields.
+  - `test_prompt_output_format.py::test_prompt_versions_raised`: v19 → v20.
+- Frontend:
+  - New `tests/KITabSummaryDeadline.test.tsx` (4): no "Offene Frist" field, no date field and no date on a pending summary; the button opens the deadline list; the approval sends no deadline; the line on an approved summary.
+  - `tests/TodoTab.test.tsx`: the assert on "01.12.2026" in the details is removed; new test that the block "Frist" shows the line and not an older summary's date or comment.
+  - Setup only: deadline fields removed from the summary fixtures in `KITabGenerateSummary`, `OverviewTab`, `TodoTab` and `UnavailableSources`.
+
+Old-code check on a scratch copy of HEAD with only the new and changed test files:
+- **Backend:** all 9 new and changed tests fail. The two guards in the new file pass (settled case without a Hauptfrist → Completed; escalation without a Hauptfrist → not Critical).
+- **Frontend:** all 5 new tests fail; the other 33 in the two files pass.
+
+Counts: backend 1106 → 1115 passing, frontend 759 → 764, type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -2486,7 +2521,7 @@ Twelve gaps were noticed while fixing P1; all were deliberately left for later. 
 | Automatic assignment in the worker | Fixed in the repo on 4 December; **`backend/sql/routing_auto_assignment.sql` must be run in Supabase by hand** (after `case_routing_events.sql` and `routing_correction_fix.sql`), until then the problem stays in production. The worker writes `event_type="auto_assignment"`, but the check in `sql/routing_correction_fix.sql` allowed only `suggestion`, `confirmation` and `correction` (confirmed in production). The insert failed and was rolled back, so the document stayed unassigned and only documents assigned at upload were analysed automatically. The new file drops and re-adds `document_case_routing_events_event_type_check` with `auto_assignment` added: same name, widens only, safe to run again. Regression test: `tests/test_correction_consistency.py` checks that every routing `event_type` written in `app/` and `scripts/` is allowed by the newest SQL file that defines the check; it fails on the old code. Still open: the failure is logged with `log.exception` in the worker, which breaks the log rule. |
 | `POST /documents/{id}/analyze` without a case check | The endpoint checks only the role (`require_editor`), not `require_case_edit` on the document's case. The worker checks edit rights before it analyses. "Erneut analysieren" uses the endpoint unchanged. Found on 4 December. |
 | Pending suggestions outdated by a batch | Fixed in step 25, part 3 (7 December). A new analysis outdates only earlier analyses of the same document, so after a batch every analysis stays Pending and KI-Prüfung shows them one after another. Every deadline of every document is in the deadline list as a suggestion. Regression test: `tests/test_deadline_extraction.py::test_a_new_analysis_outdates_only_analyses_of_the_same_document`. Found on 4 December. |
-| Management summary "Offene Frist" | Approving a management summary still adds its `open_deadline` as a confirmed "Sonstige" deadline (part 1). Step 25, part 3 changed only the document analysis (decision of 7 December). Decide whether the summary should also only point to the deadline list. |
+| Management summary "Offene Frist" | Fixed on 8 December: the summary has no deadline any more and points to the deadline list; its approval adds no deadline. See "Management summary without Offene Frist". Regression test: `tests/test_case_deadlines.py::test_summary_approval_does_not_add_the_old_open_deadline`. |
 | Suggested deadlines after a re-analysis | When a re-analysis of a document no longer finds a deadline, the suggested row from the earlier analysis stays in the list until someone rejects it. A new analysis adds no duplicate (same date and type). Found in step 25, part 3. |
 | Deadlines of an analysed document without a case | `POST /documents/{id}/analyze` on a document without a case keeps its checked deadlines in `raw_response` (`outcome: no_case`) and stores no rows; approving it later does not add them. Neither button nor the worker analyses such a document. Found in step 25, part 3. |
 | Deadlines without a fixed date in older analyses | Analyses from before prompt v12 have no `undated_deadlines`; their relative and dropped deadlines remain only as text in `uncertainty_notes`, which KI-Prüfung does not show. A new analysis of the document lists them. Found in the part 3 follow-up. |

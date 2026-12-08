@@ -345,8 +345,6 @@ export default function KITab({
     uncertainty_notes: "",
     latest_development: "",
     next_required_action: "",
-    open_deadline: "",
-    deadline_comment: "",
     risk: "" as "" | RiskLevel,
     risk_comment: "",
     status: "" as "" | CaseStatus,
@@ -410,8 +408,6 @@ export default function KITab({
       uncertainty_notes: (visibleSummary.uncertainty_notes || []).join("\n"),
       latest_development: cleanAIText(visibleSummary.latest_development),
       next_required_action: cleanAIText(visibleSummary.next_required_action).replace(/^(?:Als\s+)?KI[- ]Vorschlag\s*:\s*/i, ""),
-      open_deadline: visibleSummary.open_deadline || "",
-      deadline_comment: cleanAIText(visibleSummary.deadline_comment),
       risk: (visibleSummary.suggested_risk || "") as "" | RiskLevel,
       risk_comment: cleanAIText(visibleSummary.risk_comment),
       status: (visibleSummary.suggested_status || "") as "" | CaseStatus,
@@ -526,8 +522,6 @@ export default function KITab({
         uncertainty_notes: summaryForm.uncertainty_notes.split("\n").map((v) => v.trim()).filter(Boolean),
         latest_development: summaryForm.latest_development || null,
         next_required_action: summaryForm.next_required_action || null,
-        open_deadline: summaryForm.open_deadline || null,
-        deadline_comment: summaryForm.deadline_comment || null,
         risk: isManager && summaryForm.risk ? summaryForm.risk : null,
         risk_comment: summaryForm.risk_comment || null,
         status: isManager && summaryForm.status ? summaryForm.status : null,
@@ -802,13 +796,6 @@ export default function KITab({
                       <p className="mt-2 text-xs leading-5 text-slate-500">{cleanAIText(pendingSummary.status_reason)}</p>
                     )}
                   </div>
-                  <div className="rounded-xl border border-violet-100 bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Frist</p>
-                    <div className="mt-2 grid grid-cols-2 gap-3 text-sm">
-                      <div><p className="text-xs text-slate-500">Aktuell</p><p className="mt-1 font-semibold">{formatDate(caseItem.primary_deadline)}</p></div>
-                      <div><p className="text-xs text-violet-600">KI-Vorschlag</p><p className="mt-1 font-semibold text-violet-900">{formatDate(pendingSummary.open_deadline)}</p></div>
-                    </div>
-                  </div>
                   <div className="rounded-xl border border-violet-100 bg-white p-4 md:col-span-2">
                     <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Nächste Maßnahme</p>
                     <div className="mt-2 grid gap-3 md:grid-cols-2 text-sm">
@@ -950,24 +937,23 @@ export default function KITab({
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3 text-sm disabled:bg-slate-50"
               />
             </label>
-            <label>
-              <span className="text-sm font-semibold text-slate-700">Offene Frist</span>
-              <input
-                type="date"
-                disabled={!pendingSummary || !canEdit}
-                value={summaryForm.open_deadline}
-                onChange={(event) =>
-                  setSummaryForm((current) => ({
-                    ...current,
-                    open_deadline: event.target.value,
-                  }))
-                }
-                className="mt-2 w-full rounded-xl border border-slate-300 p-3 text-sm disabled:bg-slate-50"
-              />
-              <p className="mt-1 text-xs text-slate-400">
-                {formatDate(visibleSummary.open_deadline)}
-              </p>
-            </label>
+            {/* The summary has no deadline of its own: deadlines are
+                confirmed in the deadline list (step 25). */}
+            <div>
+              <p className="text-sm font-semibold text-slate-700">Fristen</p>
+              <div className="mt-2 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                <p>Fristen: siehe Fristenliste unter „Was ist zu tun?“</p>
+                {onOpenDeadlines && (
+                  <button
+                    type="button"
+                    onClick={onOpenDeadlines}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Zur Fristenliste
+                  </button>
+                )}
+              </div>
+            </div>
             <label>
               <span className="text-sm font-semibold text-slate-700">Vorgeschlagenes Risiko</span>
               <select

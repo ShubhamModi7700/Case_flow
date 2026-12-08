@@ -1051,8 +1051,8 @@ class ManagementSummaryAnalysis(BaseModel):
     action_justification: str | None = None
     latest_development: str | None = None
     next_required_action: str | None = None
-    open_deadline: date | None = None
-    deadline_comment: str | None = None
+    # No deadline field: deadlines are kept in the case's deadline list
+    # (case_deadlines), not in the management summary.
     suggested_risk: RiskLevel
     risk_comment: str
     suggested_status: CaseStatus
@@ -1071,6 +1071,9 @@ class ManagementSummaryAnalysis(BaseModel):
 
 
 class CaseAISummaryApproval(BaseModel):
+    """An ``open_deadline`` sent by an older browser tab is ignored as an
+    unknown field: deadlines are confirmed in the deadline list."""
+
     short_case_summary: str | None = None
     document_facts: list[str] = Field(default_factory=list)
     interpretation: str | None = None
@@ -1079,8 +1082,6 @@ class CaseAISummaryApproval(BaseModel):
     uncertainty_notes: list[str] = Field(default_factory=list)
     latest_development: str | None = None
     next_required_action: str | None = None
-    open_deadline: date | None = None
-    deadline_comment: str | None = None
 
     risk: RiskLevel | None = None
     risk_comment: str | None = None
@@ -1181,8 +1182,8 @@ class CaseAISummaryResponse(BaseModel):
     uncertainty_notes: list[str] = Field(default_factory=list)
     latest_development: str | None = None
     next_required_action: str | None = None
-    open_deadline: date | None = None
-    deadline_comment: str | None = None
+    # open_deadline / deadline_comment of older summaries stay in the table
+    # but are not returned (deadlines: case_deadlines).
     suggested_risk: str | None = None
     risk_comment: str | None = None
     suggested_status: str | None = None

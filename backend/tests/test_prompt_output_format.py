@@ -94,9 +94,11 @@ def test_analysis_format_rules_apply_to_intelligence_only():
 
 def test_prompt_versions_raised():
     expected = {
+        # Raised again by "summary without Offene Frist"
+        # (test_summary_without_deadline.py).
         management.MANAGEMENT_PROMPT_VERSION: (
+            "management-v20-no-deadline",
             "management-v19-short-action-risk",
-            "management-v18-compact-critical-risk",
         ),
         # Raised again by the part 3 follow-up, relative deadlines
         # (test_undated_deadlines.py).

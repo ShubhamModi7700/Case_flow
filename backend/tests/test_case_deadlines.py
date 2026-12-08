@@ -441,7 +441,9 @@ def test_approval_by_a_user_role_does_not_add_a_deadline(world):
     assert world.primary(case_id) is None
 
 
-def test_summary_approval_adds_its_open_deadline_to_the_list(world):
+def test_summary_approval_does_not_add_the_old_open_deadline(world):
+    # Deadlines are confirmed in the deadline list only; the summary's former
+    # "Offene Frist" of an older summary is kept in its row but not applied.
     case_id = world.new_case(primary_deadline=d(3))
     [summary_id] = world.add(models.CaseAISummary(
         case_id=case_id, short_case_summary="Kurz", open_deadline=d(9),
@@ -450,9 +452,44 @@ def test_summary_approval_adds_its_open_deadline_to_the_list(world):
     response = world.client.post(f"/case-ai-summaries/{summary_id}/approve", json={})
     assert response.status_code == 200, response.text
     assert world.primary(case_id) == d(3).isoformat()
-    rows = {row["due_date"]: row for row in world.deadlines(case_id)}
-    assert rows[d(9).isoformat()]["status"] == "confirmed"
-    assert rows[d(9).isoformat()]["description"] == "Klageerwiderung"
+    assert [row["due_date"] for row in world.deadlines(case_id)] == [d(3).isoformat()]
+    history = world.history(case_id)
+    assert history, "the approval writes its history entry"
+    assert not any("Offene Frist" in f"{change} {note}" for change, note in history)
+    with world.factory() as db:
+        stored = db.get(models.CaseAISummary, summary_id)
+        assert stored.open_deadline == d(9)
+        assert stored.deadline_comment == "Klageerwiderung"
+        assert stored.status == "Approved"
+
+
+def test_summary_approval_ignores_an_open_deadline_sent_by_an_old_tab(world):
+    case_id = world.new_case()
+    [summary_id] = world.add(models.CaseAISummary(
+        case_id=case_id, short_case_summary="Kurz", status="Pending", created_at=OLD,
+    ))
+    response = world.client.post(
+        f"/case-ai-summaries/{summary_id}/approve",
+        json={"open_deadline": d(12).isoformat(), "deadline_comment": "Antwort"},
+    )
+    assert response.status_code == 200, response.text
+    assert world.deadlines(case_id) == []
+    assert world.primary(case_id) is None
+    with world.factory() as db:
+        assert db.get(models.CaseAISummary, summary_id).open_deadline is None
+
+
+def test_summary_response_hides_the_old_open_deadline(world):
+    case_id = world.new_case()
+    world.add(models.CaseAISummary(
+        case_id=case_id, short_case_summary="Kurz", open_deadline=d(9),
+        deadline_comment="Klageerwiderung", status="Approved", created_at=OLD,
+        reviewed_at=OLD,
+    ))
+    for body in (world.get(f"/cases/{case_id}/management-summaries")[0],
+                 world.get(f"/cases/{case_id}/management-summaries/latest-approved")):
+        assert "open_deadline" not in body
+        assert "deadline_comment" not in body
 
 
 def test_summary_approval_completing_the_case_keeps_the_deadlines(world):

@@ -48,7 +48,7 @@ function summary(extra: Partial<CaseAISummary> = {}): CaseAISummary {
     interpretation: "Lieferverzug ist belegt.", responsible_role: "Partnerin",
     action_justification: "Zahlung steht aus.", uncertainty_notes: ["Zugang des Schreibens unklar."],
     latest_development: null, next_required_action: "Stellungnahme vorbereiten",
-    open_deadline: "2026-12-01", deadline_comment: null, suggested_risk: null, risk_comment: null,
+    suggested_risk: null, risk_comment: null,
     suggested_status: null, status_reason: null, relevant_document_ids: [1, 2],
     relevant_chunk_ids: [30], unavailable_chunk_ids: [10], status: "Approved",
     created_at: "2026-11-16T10:00:00Z", reviewed_at: "2026-11-16T11:00:00Z", ...extra,
@@ -242,10 +242,24 @@ describe("Was ist zu tun?: numbered list", () => {
     expect(card.getByRole("region", { name: "Einordnung" }).textContent).toContain("Lieferverzug ist belegt.");
     expect(card.getByRole("region", { name: "Unsicherheit / noch zu prüfen" }).textContent).toContain("Zugang des Schreibens unklar.");
     expect(card.getByRole("region", { name: "Verantwortlich" }).textContent).toContain("Partnerin");
-    expect(card.getByRole("region", { name: "Frist" }).textContent).toContain("01.12.2026");
     const facts = within(card.getByRole("region", { name: "Bestätigte Fakten aus den Dokumenten" }));
     expect(facts.getByText("Lieferung vereinbart.")).toBeTruthy();
     expect(facts.getAllByRole("button", { name: "Dokument öffnen" })).toHaveLength(2);
+  });
+
+  it("points to the deadline list instead of the summary's former Offene Frist", async () => {
+    // An older summary may still carry the value; it is not shown.
+    responses["/cases/1/management-summaries/latest-approved"] = {
+      ...summary(), open_deadline: "2026-12-01", deadline_comment: "Klageerwiderung",
+    };
+    renderTab();
+    const card = await item("Stellungnahme vorbereiten");
+    await userEvent.click(card.getByRole("button", { name: "Details zur Empfehlung anzeigen" }));
+
+    const deadline = card.getByRole("region", { name: "Frist" });
+    expect(deadline.textContent).toBe("FristFristen: siehe Fristenliste unter „Was ist zu tun?“");
+    expect(deadline.textContent).not.toContain("01.12.2026");
+    expect(card.queryByText("Klageerwiderung")).toBeNull();
   });
 });
 

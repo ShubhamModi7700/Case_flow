@@ -66,10 +66,6 @@ def _clean_risk_comment(value: str | None) -> str | None:
     return _clean_text(value)
 
 
-def _clean_deadline_comment(value: str | None) -> str | None:
-    return _clean_text(value)
-
-
 _STOPWORDS = {
     "der", "die", "das", "den", "dem", "des", "ein", "eine", "einer",
     "eines", "einem", "einen", "und", "oder", "zu", "zur", "zum", "von",
@@ -177,7 +173,6 @@ def _clean_result(result: schemas.ManagementSummaryAnalysis) -> schemas.Manageme
     result.next_required_action = _clean_action(result.next_required_action)
     result.risk_comment = _clean_risk_comment(result.risk_comment)
     result.status_reason = _clean_text(result.status_reason)
-    result.deadline_comment = _clean_deadline_comment(result.deadline_comment)
     return result
 
 

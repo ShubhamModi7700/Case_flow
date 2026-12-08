@@ -44,8 +44,7 @@ export type ManagementSummaryApprovalPayload = {
   uncertainty_notes: string[];
   latest_development: string | null;
   next_required_action: string | null;
-  open_deadline: string | null;
-  deadline_comment: string | null;
+  // No deadline: deadlines are confirmed in the deadline list (Was ist zu tun?).
 
   risk: RiskLevel | null;
   risk_comment: string | null;

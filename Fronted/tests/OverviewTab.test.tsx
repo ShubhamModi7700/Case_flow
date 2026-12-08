@@ -63,7 +63,7 @@ function summary(extra: Partial<CaseAISummary> = {}): CaseAISummary {
   return {
     id: 3, case_id: 1, short_case_summary: null, document_facts: [], document_fact_sources: [],
     interpretation: null, responsible_role: null, action_justification: null, uncertainty_notes: [],
-    latest_development: null, next_required_action: null, open_deadline: null, deadline_comment: null,
+    latest_development: null, next_required_action: null,
     suggested_risk: null, risk_comment: null, suggested_status: null, status_reason: null,
     relevant_document_ids: [], relevant_chunk_ids: [], status: "Approved",
     created_at: "2026-11-16T10:00:00Z", reviewed_at: "2026-11-16T11:00:00Z", ...extra,

@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { api } from "../../api";
 import type { CaseAISummary, DocumentItem } from "../../types";
 import { cleanAIText } from "../../utils/aiText";
-import { formatApiDate } from "../../utils/apiDate";
 import { UnavailableSourceNote } from "../sources/UnavailableSource";
 
 // Full content of the approved management summary, opened from item 01 in
@@ -80,15 +79,9 @@ export default function RecommendationDetails({
             {cleanAIText(summary.responsible_role) || "Nicht eindeutig festgelegt"}
           </p>
         </Block>
+        {/* No deadline of its own: the deadline list sits at the top of this tab. */}
         <Block title="Frist">
-          <p className="font-semibold text-ink">
-            {summary.open_deadline
-              ? formatApiDate(summary.open_deadline)
-              : "Keine klare Frist aus dem Dokument erkennbar"}
-          </p>
-          {summary.deadline_comment && (
-            <p className="mt-1 text-ink-soft">{cleanAIText(summary.deadline_comment)}</p>
-          )}
+          <p className="text-ink-soft">Fristen: siehe Fristenliste unter „Was ist zu tun?“</p>
         </Block>
       </div>
 

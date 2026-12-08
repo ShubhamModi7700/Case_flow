@@ -328,8 +328,7 @@ export type CaseAISummary = {
   uncertainty_notes: string[];
   latest_development: string | null;
   next_required_action: string | null;
-  open_deadline: string | null;
-  deadline_comment: string | null;
+  // No deadline: the summary points to the deadline list (case_deadlines).
   suggested_risk: RiskLevel | null;
   risk_comment: string | null;
   suggested_status: CaseStatus | null;

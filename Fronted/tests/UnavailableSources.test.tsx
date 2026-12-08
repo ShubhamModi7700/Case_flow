@@ -63,7 +63,7 @@ const APPROVED_SUMMARY: CaseAISummary = {
   document_fact_sources: [SOURCE_A, SOURCE_B],
   interpretation: null, responsible_role: null, action_justification: "Zahlung steht aus.",
   uncertainty_notes: [], latest_development: null, next_required_action: "Stellungnahme vorbereiten",
-  open_deadline: null, deadline_comment: null, suggested_risk: null, risk_comment: null,
+  suggested_risk: null, risk_comment: null,
   suggested_status: null, status_reason: null, relevant_document_ids: [1, 2],
   relevant_chunk_ids: [30], unavailable_chunk_ids: [10], status: "Approved",
   created_at: "2026-11-16T10:00:00Z", reviewed_at: "2026-11-16T11:00:00Z",
