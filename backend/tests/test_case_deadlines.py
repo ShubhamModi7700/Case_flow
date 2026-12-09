@@ -148,14 +148,25 @@ def world(monkeypatch):
 @pytest.mark.parametrize(
     ("due", "lead", "expected"),
     [
-        (date(2026, 11, 20), 3, date(2026, 11, 17)),  # Fri - 3 working days = Tue
+        (date(2026, 11, 13), 3, date(2026, 11, 10)),  # Fri - 3 working days = Tue
         (date(2026, 11, 23), 1, date(2026, 11, 20)),  # Mon - 1 = Fri before
         (date(2026, 11, 21), 1, date(2026, 11, 20)),  # Sat - 1 = Fri
-        (date(2026, 11, 21), 0, date(2026, 11, 21)),  # lead 0: the due date
-        (date(2026, 11, 27), 10, date(2026, 11, 13)),  # two weekends skipped
+        (date(2026, 11, 20), 0, date(2026, 11, 20)),  # lead 0 on a working day: the due date
+        (date(2026, 11, 21), 0, date(2026, 11, 20)),  # lead 0 on Saturday: Fri before
+        (date(2026, 11, 13), 10, date(2026, 10, 30)),  # two weekends skipped
+        # Buß- und Bettag (Wed 18.11.2026) is not a working day.
+        (date(2026, 11, 20), 3, date(2026, 11, 16)),
+        (date(2026, 11, 27), 10, date(2026, 11, 12)),
+        # Easter 2026: Ostermontag 06.04. and Karfreitag 03.04. skipped.
+        (date(2026, 4, 8), 3, date(2026, 4, 1)),
+        # January deadline, start in late December: 06.01., 01.01., 31.12. skipped.
+        (date(2027, 1, 7), 3, date(2026, 12, 30)),
+        # Over Christmas: 31.12., 26.-24.12. skipped.
+        (date(2027, 1, 4), 2, date(2026, 12, 29)),
+        (date(2026, 12, 30), 3, date(2026, 12, 23)),
     ],
 )
-def test_preparation_start_counts_back_working_days_monday_to_friday(due, lead, expected):
+def test_preparation_start_counts_back_working_days(due, lead, expected):
     from app.services.case_deadlines import preparation_start
 
     assert preparation_start(due, lead) == expected
@@ -200,11 +211,25 @@ def test_manager_adds_a_confirmed_deadline_with_default_lead(world):
     assert body["status"] == "confirmed"
     assert body["description"] == "Stellungnahme"
     assert body["preparation_lead_days"] == 3
-    assert body["preparation_start"] == "2026-11-17"
+    assert body["preparation_start"] == "2026-11-16"  # Buß- und Bettag 18.11. skipped
     assert body["created_by_name"] == body["confirmed_by_name"] == "Maria Manager"
     assert body["confirmed_at"] is not None
     assert world.primary(case_id) == "2026-11-20"
     assert ("Frist angelegt", "Antwortfrist am 20.11.2026 – Stellungnahme") in world.history(case_id)
+
+
+def test_api_preparation_start_skips_christmas_and_new_year(world):
+    # Due Thu 07.01.2027, 3 working days: 06.01., 01.01., 31.12. and the
+    # weekend are skipped, so preparation starts Wed 30.12.2026. The due date stays.
+    case_id = world.new_case()
+    response = world.client.post(
+        f"/cases/{case_id}/deadlines", json={"due_date": "2027-01-07", "deadline_type": "Antwortfrist"}
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["due_date"], body["preparation_start"]) == ("2027-01-07", "2026-12-30")
+    listed = world.client.get(f"/cases/{case_id}/deadlines").json()
+    assert [(row["due_date"], row["preparation_start"]) for row in listed] == [("2027-01-07", "2026-12-30")]
 
 
 def test_a_later_deadline_keeps_the_earlier_hauptfrist(world):

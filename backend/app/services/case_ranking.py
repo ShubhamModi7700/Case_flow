@@ -7,7 +7,8 @@ relevant date and the deadline that decides the row.
 
 Every open deadline of a case counts, confirmed and suggested (step 25, part
 2). The relevant date of a deadline is its preparation start
-(services/case_deadlines.preparation_start), not its due date.
+(services/case_deadlines.preparation_start, which skips weekends, public
+holidays and firm days off), not its due date.
 
 The classification rule is provisional (docs/plan.md, "Provisional ranking
 rule"). Every threshold and weight sits in the marked block below; callers only

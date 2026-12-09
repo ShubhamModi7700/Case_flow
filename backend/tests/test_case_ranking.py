@@ -233,21 +233,31 @@ def single(deadlines, tasks=(), **changes):
 
 
 @pytest.mark.parametrize("due,type,lead,preparation,expected_class,expected_reasons", [
-    # Verjährung due in 15 days: 20 working days back is 05.11., so Hoch now.
-    (d(15), "Verjährung", 20, date(2026, 11, 5), "Hoch", ["Frist am 03.12.2026"]),
+    # Verjährung due in 15 days: 20 working days back (Buß- und Bettag 18.11.
+    # skipped) is 04.11., so Hoch now.
+    (d(15), "Verjährung", 20, date(2026, 11, 4), "Hoch", ["Frist am 03.12.2026"]),
     (d(15), "Gerichtsfrist", 10, d(1), "Hoch", ["Frist am 03.12.2026"]),
     (d(19), "Gerichtsfrist", 10, d(5), "Mittel", ["Frist am 07.12.2026"]),
     (d(21), "Gerichtsfrist", 10, d(7), "Mittel", ["Frist am 09.12.2026"]),
     (d(22), "Gerichtsfrist", 10, d(8), "Geplant", ["Nächster Termin am 10.12.2026"]),
-    # Lead 0: the thresholds themselves are unchanged (3 days Hoch, 7 days Mittel).
-    (d(3), "Sonstige", 0, d(3), "Hoch", ["Frist am 21.11.2026"]),
-    (d(4), "Sonstige", 0, d(4), "Mittel", ["Frist am 22.11.2026"]),
+    # Lead 0: the start is the due date, or the working day before it when the
+    # due date is not a working day (Sat 21.11. -> Fri 20.11.).
+    (d(3), "Sonstige", 0, d(2), "Hoch", ["Frist am 21.11.2026"]),
+    (d(5), "Sonstige", 0, d(5), "Mittel", ["Frist am 23.11.2026"]),
 ])
 def test_preparation_start_sets_the_class(due, type, lead, preparation, expected_class, expected_reasons):
     item = single([deadline(due=due, type=type, lead=lead)])
     assert item.deadline.preparation_start == preparation
     assert (item.classification, item.reasons) == (expected_class, expected_reasons)
     assert item.next_date == due and item.next_date_kind == "deadline"
+
+
+def test_date_thresholds_are_unchanged():
+    # 3 days Hoch, 7 days Mittel. A preparation start of TODAY + 3 or + 4 is a
+    # weekend here, so the boundary is checked on the date rule directly.
+    from app.services.case_ranking import _date_class
+
+    assert [_date_class(d(n), TODAY) for n in (3, 4, 7, 8)] == ["Hoch", "Mittel", "Mittel", None]
 
 
 def test_overdue_and_today_still_go_by_the_due_date():

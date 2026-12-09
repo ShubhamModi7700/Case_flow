@@ -2453,6 +2453,51 @@ Counts: backend 1115 → 1135 passing, frontend 764 → 768, type check clean.
 
 Noticed, not changed: a network error on the login page still shows "E-Mail oder Passwort nicht korrekt.".
 
+## Preparation start skips public holidays (done in code on 9 December)
+
+The preparation start ("Vorbereitung ab …") counted back the lead in working days Monday to Friday only. Over Christmas, Easter or a public holiday it could land on a day nobody works, so the case appeared too late on Heute wichtig and Diese Woche.
+
+**Rule:** the lead stays N working days (`DEFAULT_LEAD_DAYS` and the stored `preparation_lead_days` keep their meaning, and the UI keeps saying "Arbeitstage"). A working day is now Monday to Friday and not a public holiday or a firm day off. They are skipped while counting back, so the start is always a working day. With lead 0 the start is the due date, or the working day before it if the due date is not a working day. **The due date itself never moves** (no §193 BGB).
+
+Decided on 9 December: skip while counting (and not "count Monday to Friday, then move"). The brief said "calendar days", but the code already counted Monday to Friday, so that count stays.
+
+**Module** `backend/app/services/working_days.py`: `is_non_working_day(date)` and `working_day_before(date)` (the latest working day strictly before). There is no env var or setting. The constants are in marked blocks:
+- Nationwide: Neujahr, Karfreitag, Ostermontag, Tag der Arbeit, Christi Himmelfahrt, Pfingstmontag, Tag der Deutschen Einheit, 1. and 2. Weihnachtstag.
+- Bavaria: Heilige Drei Könige, Fronleichnam, Mariä Himmelfahrt, Allerheiligen. The Augsburger Friedensfest is deliberately left out (city of Augsburg only).
+- Other Bundesländer: Frauentag, Weltkindertag, Reformationstag, Buß- und Bettag (the Wednesday before 23.11.). `INCLUDE_OTHER_STATES = False` switches off the whole group.
+- Firm practice: 24.12. and 31.12. (`FIRM_DAYS_OFF`).
+
+Easter-based dates (anonymous Gregorian algorithm) and Buß- und Bettag are computed for any year, so lookups across the year boundary work: a deadline on Thu 07.01.2027 with 3 days starts on Wed 30.12.2026. No new dependency.
+
+**One function for every place:** `case_deadlines.preparation_start` uses the module. Every place goes through it:
+- the deadline list API (`routes/deadlines.py`);
+- the ranking for Heute wichtig, Diese Woche and Alle Vorgänge (`case_ranking.py`, including the Hauptfrist without a row);
+- the dashboard rows' `deadline.preparation_start`.
+
+Extraction, case refresh and the worker store only `preparation_lead_days`. The frontend computes no date; it shows `preparation_start` from the API (`rankingDisplay.tsx`, `DeadlineList.tsx`), so no frontend code changed.
+
+**Tests:**
+- New `tests/test_working_days.py`:
+  - Easter 2026–2030 and Buß- und Bettag 2026/2027;
+  - every holiday of the three groups plus 24.12. and 31.12. in 2026 and 2027;
+  - the Augsburger Friedensfest is not counted (08.08. is a weekend in 2026 and 2027, so 2028 checks it as a weekday);
+  - `working_day_before`: Saturday → Friday, 24.12. → 23.12., Ostermontag → Gründonnerstag, Weltkindertag 20.09.2027 → 17.09.2027, the chain 28.12. → 23.12. / 01.01. and 04.01.2027 → 30.12.2026 / 07.01. → 05.01.2027;
+  - the switch for the other states.
+- `test_case_deadlines.py`: new cases for Buß- und Bettag, Easter, Christmas and a January deadline starting in December, plus an API test (due 07.01.2027 → start 30.12.2026).
+- `test_case_ranking_api.py`: a dashboard test on 28.12.2026 (start 30.12., Hoch, listed under 30.12. on Diese Woche).
+
+Existing expectations changed because the test dates lie around Buß- und Bettag (18.11.2026):
+- Antwortfrist due 20.11.2026: start 16.11. (was 17.11.);
+- due 22.11. on the dashboard: start 17.11. (was 18.11.);
+- Verjährung due 03.12.: start 04.11. (was 05.11.);
+- lead 0 on Saturday 21.11.: start 20.11. (was 21.11.).
+
+A start of today + 3 or + 4 now falls on a weekend, so the Hoch/Mittel threshold is checked on `_date_class` directly (`test_date_thresholds_are_unchanged`).
+
+Old-code check on a scratch copy of HEAD with only the new and changed test files: 13 tests fail, and `test_working_days.py` fails on import.
+
+Counts: backend 1135 → 1206 passing, frontend 768 (unchanged), type check clean.
+
 ## To verify on staging
 
 Eight checks decide whether the P1 fixes can be deployed. Each one covers something the automated tests could only imitate.
@@ -2542,6 +2587,7 @@ Checks for ranking and dashboards (same section, part 2):
 
 - [ ] On real data, Heute wichtig and Diese Woche show the deciding deadline with type, "Vorbereitung ab …" and, for a suggested one, "unbestätigt". A Verjährung or Gerichtsfrist whose preparation has started ranks Hoch although its due date is weeks away. Check with a lawyer that this order is wanted.
 - [ ] `GET /dashboard/today` on the real PostgreSQL database: four queries, and the response time is unchanged for the number of cases in production.
+- [ ] A real deadline in early January shows "Vorbereitung ab" in late December on a working day (not 24., 25., 26. or 31.12.), in Was ist zu tun? and on Heute wichtig / Diese Woche alike (section "Preparation start skips public holidays").
 
 Checks for the extraction (same section, part 3):
 
@@ -2611,7 +2657,7 @@ Needed for phase 1:
 Needed during phase 1:
 
 - [ ] Whether deadlines get a "confirmed" status, as p. 2 implies, and who confirms. Provisional since 7 December (step 25): yes; only Managers with edit rights on the case confirm, edit, reject, add or close deadlines, as with the Hauptfrist before. A Hauptfrist entered when a case is created counts as confirmed by its creator.
-- [ ] Preparation lead per deadline type (step 25). Provisional, in the marked block of `services/case_deadlines.py`: Antwortfrist 3, Zahlungsfrist 3, Gerichtsfrist 10, Gerichtstermin 10, Vertragsfrist 10, Verjährung 20, Sonstige 3 working days. Public holidays are not yet counted out. Confirm or correct the values and the list of types.
+- [ ] Preparation lead per deadline type (step 25). Provisional, in the marked block of `services/case_deadlines.py`: Antwortfrist 3, Zahlungsfrist 3, Gerichtsfrist 10, Gerichtstermin 10, Vertragsfrist 10, Verjährung 20, Sonstige 3 working days. Since 9 December, public holidays of all Bundesländer and the firm days off 24.12./31.12. are counted out (section "Preparation start skips public holidays"). Confirm or correct the values and the list of types.
 - [ ] Whether unconfirmed deadlines appear on Heute wichtig (step 25, part 2). Default for part 2: yes, ranked like confirmed ones and marked "unbestätigt". Built since 7 December; `RANK_SUGGESTED_DEADLINES` in the marked block of `services/case_ranking.py` turns it off, then for Heute wichtig, Diese Woche and Alle Vorgänge alike.
 - [ ] Whether clause-level sources ("Ziff. 4.2") are required for the pilot or page-level sources are sufficient.
 - [ ] Content of Einstellungen.

@@ -12,13 +12,14 @@ Only Managers change deadlines (decision of 7 December 2026, provisional).
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app import models
 from app.clock import format_calendar_date
+from app.services.working_days import is_non_working_day, working_day_before
 
 SUGGESTED, CONFIRMED, REJECTED, DONE = "suggested", "confirmed", "rejected", "done"
 DEADLINE_STATUSES = (SUGGESTED, CONFIRMED, REJECTED, DONE)
@@ -39,8 +40,9 @@ DEADLINE_TYPES = (
 # =====================================================================
 # === PROVISIONAL PREPARATION LEAD: replace here only (docs/plan.md) ===
 # =====================================================================
-# Working days (Monday to Friday) before the due date on which preparation
-# starts. Public holidays are not counted out yet. Open decision.
+# Working days before the due date on which preparation starts. A working day
+# is Monday to Friday without public holidays (all Bundesländer) and firm days
+# off; see services/working_days.py. The values are an open decision.
 DEFAULT_LEAD_DAYS = {
     "Antwortfrist": 3,
     "Zahlungsfrist": 3,
@@ -68,13 +70,17 @@ def default_lead_days(deadline_type: str) -> int:
 
 
 def preparation_start(due: date, lead_days: int) -> date:
-    """The day ``lead_days`` working days (Mon-Fri) before ``due``."""
+    """The day ``lead_days`` working days before ``due`` (services/working_days:
+    Mon-Fri without public holidays of all Bundesländer and firm days off).
+
+    Always a working day: with lead 0 a due date on a non-working day moves to
+    the working day before. The due date itself is never moved.
+    """
     day = due
-    remaining = lead_days
-    while remaining > 0:
-        day -= timedelta(days=1)
-        if day.weekday() < 5:
-            remaining -= 1
+    for _ in range(lead_days):
+        day = working_day_before(day)
+    if is_non_working_day(day):
+        day = working_day_before(day)
     return day
 
 

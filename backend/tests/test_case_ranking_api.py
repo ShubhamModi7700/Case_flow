@@ -368,14 +368,15 @@ def test_dashboard_rows_show_the_deciding_deadline(world):
     world.add(new_case("Fristen"), new_case("Ohne"), new_case("Alt", primary_deadline=d(9)))
     fristen = world.ids["Fristen"]
     world.add(
-        # Suggested Antwortfrist due Sun 22.11., preparation from Wed 18.11.
+        # Suggested Antwortfrist due Sun 22.11., 3 working days: 20., 19. and
+        # (Buß- und Bettag 18.11. skipped) Tue 17.11.
         deadline(fristen, d(4), "Antwortfrist", status="suggested"),
         deadline(fristen, d(30), "Gerichtsfrist", lead=10),
         deadline(fristen, d(-1), status="done"),
         deadline(fristen, d(-2), status="rejected"),
     )
     expected = {"due_date": d(4).isoformat(), "deadline_type": "Antwortfrist",
-                "preparation_start": d(0).isoformat(), "status": "suggested"}
+                "preparation_start": d(-1).isoformat(), "status": "suggested"}
 
     items = {world.names([item], "case_id")[0]: item for item in world.get("/dashboard/today", limit=10)["items"]}
     row = items["Fristen"]
@@ -398,6 +399,25 @@ def test_dashboard_rows_show_the_deciding_deadline(world):
 
     # The case list keeps its fields; the deadline is a dashboard field only.
     assert all("deadline" not in item for item in world.get("/cases/", sort="priority"))
+
+
+def test_dashboard_preparation_start_skips_christmas_and_new_year(world, monkeypatch):
+    # Today Mon 28.12.2026. Antwortfrist due Thu 07.01.2027: 3 working days back,
+    # skipping 06.01., 01.01., 31.12. and the weekend, is Wed 30.12.2026.
+    today = date(2026, 12, 28)
+    monkeypatch.setattr(dashboard, "berlin_today", lambda: today)
+    world.add(new_case("Januar"))
+    world.add(deadline(world.ids["Januar"], date(2027, 1, 7), "Antwortfrist"))
+
+    row = world.get("/dashboard/today", limit=10)["items"][0]
+    assert row["deadline"] == {"due_date": "2027-01-07", "deadline_type": "Antwortfrist",
+                               "preparation_start": "2026-12-30", "status": "confirmed"}
+    assert row["classification"] == "Hoch"  # was Mittel with the start on 04.01.
+
+    week = world.get("/dashboard/week")
+    assert [(group["day"], world.names(group["items"], "case_id")) for group in week["groups"]] == [
+        ("2026-12-30", ["Januar"])
+    ]
 
 
 def test_later_suggested_deadline_with_near_preparation_raises_a_case(world):
